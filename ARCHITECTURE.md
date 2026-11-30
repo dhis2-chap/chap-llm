@@ -172,7 +172,7 @@ The LLM returns a JSON dict. The schema is defined in the system prompt via a JS
 ### Rules enforced in the system prompt (and re-checked by the output check)
 
 - Never mention a number that is not in `source_facts`.
-- Never name a location — only placeholders like "District A".
+- Never name a location that is not in `source_facts`.
 - Never explain what CRPS is to a decision maker.
 - If a metric is marked `unknown` or `too_few_outbreaks`, say so — do not omit or invent.
 
@@ -198,61 +198,42 @@ The LLM returns a JSON dict. The schema is defined in the system prompt via a JS
 | Contract includes `n_outbreaks`, `n_alerts`, `n_evaluated` | Rates on few events are misleading without counts |
 | `baseline_years_used` computed from actual data, not header | Header `historical_context_periods` overstates the data available |
 | XAI contract designed only after inspecting LIME output | Avoid designing for an unseen format |
-| Provider-agnostic LLM client | Chap runs locally in countries; data sovereignty and cost |
+| Provider-agnostic LLM client (any local backend) | Chap runs locally in countries; data sovereignty and cost |
 | `source_facts` returned in every response | Enables output check and prompt debugging without re-running |
 | chap_llm returns JSON, frontend renders | Separation of concerns; Modeling App uses Highcharts |
-| Local LLM or Claude API with anonymized data only | Data sovereignty — no raw case data or identifiable locations to external API |
+| Local LLM only; no anonymization; external API only for dev with example data | Team decision 2026-11-26: data stays on the deployer's infrastructure, so location names are kept. Client warns on a non-local host |
 
-## Privacy — what is sent to an external LLM
+## Privacy — where the LLM runs
 
-**Rule: nothing identifiable or raw leaves the system when using an external LLM provider.**
+**Rule: chap_llm sends facts only to an LLM the deployer controls (local / on-premise). External LLM APIs are not a supported deployment mode for now**
 
-The facts layer is the privacy boundary. Everything passed to the LLM client must already be anonymized and aggregated. The LLM client itself does no anonymization — it only sends what the facts layer gives it.
+The countries that run Chap choose and operate their own local LLM; chap_llm does not call external APIs on their behalf. Because the data stays on the deployer's infrastructure, chap_llm does **no anonymization**: location names are kept, and the prompts may use them.
 
-### What must be anonymized before the LLM call
+The facts layer is still the data-minimization boundary. It gives the LLM client derived, aggregated facts only.
 
-| Data type | Raw form | Anonymized form |
+### What the facts layer sends
+
+| Data type | Example | Sent? |
 |---|---|---|
-| Location names | "Vientiane", "Attapeu" | "District A", "District B" (or omitted) |
-| Model name | "chap_ewars_v2" | can be kept — not health data |
-| Case counts | 142 cases | never sent — only derived metrics |
-| Metric values | CRPS=0.45, MAE=12.3 | kept as-is — aggregated, not individual |
-| Sensitivity/specificity | 0.80 / None | kept — no individual records |
-| Baseline years | 2010–2011 | kept — calendar metadata only |
-| Split dates | "2012-11-01" | kept — temporal metadata only |
-| Alert counts | tp=4, fp=1 | kept — aggregated counts |
+| Location names | "Vientiane" | yes, in per-location detail (epidemiologist audience) |
+| Model name / version | "chap_ewars_v2" | yes — not health data |
+| Case counts | 142 cases | never — only derived metrics |
+| Metric values | CRPS=0.45, MAE=12.3 | yes — aggregated |
+| Sensitivity / specificity | 0.80 / None | yes — no individual records |
+| Baseline years, split dates | 2010–2011 | yes — calendar metadata |
+| Alert counts | tp=4, fp=1 | yes — aggregated counts |
+| Patient-level or individual data, model training data | — | never |
 
-### Two deployment modes
+### LLM client requirements
 
-```
-Mode A — fully local (strict)
-  facts layer → Ollama/Mistral on the same server
-  Nothing leaves the country. Works offline.
-  No anonymization needed — model runs locally.
+The client is provider-agnostic: any local server (Ollama, vLLM, llama.cpp, or any OpenAI-compatible endpoint) behind one interface. Two requirements follow from the rule above:
 
-Mode B — external with anonymization (pragmatic)
-  facts layer → anonymizer → Claude API (or other)
-  Location names replaced. Raw counts never included.
-  Only aggregated, classified metrics are sent.
-```
+1. **Document the rule in the client config.** The config (and its docstring/README section) states that `base_url` must point to an LLM under the deployer's control, and that the deployer is responsible for where it runs.
+2. **Warn on a non-local host.** At client start-up, if the `base_url` host is not loopback (`localhost`, `127.0.0.1`, `::1`) and not in an explicit `trusted_hosts` list in the config, log a warning that facts will be sent off this machine. It is a warning, not a block: on-premise servers on the local network are legitimate.
 
-The caller sets the mode via the LLM client configuration. The facts layer output is identical in both modes — the anonymizer is a thin wrapper applied only in Mode B before the prompt is built.
+### Development and prototyping
 
-### What the prompt MAY contain (Mode B)
-
-- Metric values: CRPS, MAE, ratio_above_truth, coverage, sensitivity, specificity
-- Qualitative classifications: "moderate accuracy", "low sensitivity"
-- Counts: n_splits, n_evaluated, tp, fp, fn, tn
-- Temporal metadata: n years of baseline, max horizon
-- Anonymized location placeholders if per-location breakdown is included
-- Audience identifier
-
-### What the prompt must NEVER contain (Mode B)
-
-- Real location names or district identifiers
-- Raw case counts (individual or aggregate)
-- Patient-level or individual-level data of any kind
-- Model training data
+Developers may use an external API (for example Claude) while prototyping, **only with the example data** (the Laos `eval.nc`), never with real country data. This is a development convenience, not a deployment mode; production use goes through a local LLM.
 
 ## Keeping up with chap-core changes
 
@@ -297,7 +278,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 
 1. Exact Highcharts JSON schema the Modeling App frontend expects for `chart_data`.
 2. REST API or CLI or both as the delivery mechanism for chap_llm.
-3. Which fields count as "identifying" for the privacy/anonymization rule?
+3. Which local LLM backends and models do we recommend for production (Ollama/Mistral, vLLM, other)?
 4. LIME: should chap_llm call `explain_lime()` itself, or consume pre-computed output?
 5. **Context-dependent thresholds (CLIM-1881).** Classification bands in `_thresholds.py` are currently global constants. Whether one set of bands fits all diseases (malaria vs dengue), countries, and temporal resolutions (weekly vs monthly) is an open question for the reference group. If context-dependent thresholds are needed, the classifiers in `facts/evaluation.py` will need to accept a context parameter. The current design supports this change without touching the contract or prompt layers.
 
@@ -306,7 +287,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [x] chap-core v2.7.0.dev0 installed from clone; example evaluation run
 - [x] `load_evaluation()` — global, per-location, per-horizon metrics, alert data, metadata
 - [x] Tests: global metrics match `metrics.csv`; per-location averages match global; `specificity=None` case; short-baseline flag
-- [x] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/thresholds.py` are provisional
+- [x] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/_thresholds.py` are provisional
 - [x] Prompt templates (all three audiences) — `chap_llm/prompt/`
 - [ ] Provider-agnostic LLM client
 - [ ] `ExplanationResponse` contract + output check
