@@ -1,14 +1,13 @@
 """Facts layer for evaluation results.
 
-Turns an ``EvaluationResult`` into a classified, anonymized, audience-filtered
-facts dict. Everything here is plain code: no LLM call, no prose.
+Turns an ``EvaluationResult`` into a classified, audience-filtered facts dict. Everything here is plain code: no LLM call, no prose.
 
 Conventions for the returned dict:
 - A key that is *absent* means "not relevant for this audience".
 - A value of ``None`` means "missing in the data" (never 0 or "").
 - Every classification is a machine-readable code; the prompt turns it into words.
-- No real location names and no raw case counts (privacy boundary, see
-  ARCHITECTURE.md "Privacy").
+- Derived metrics only: no raw case counts. The LLM runs where the deployer
+  controls it (see ARCHITECTURE.md "Privacy"), so location names are kept.
 """
 
 from __future__ import annotations
@@ -23,13 +22,17 @@ from chap_llm.contracts.evaluation import (
     OutbreakMetrics,
 )
 from chap_llm.facts import _thresholds as t
-from chap_llm.facts._anonymize import location_aliases
 
 DECIMALS = 3
+_EPS = 1e-9  # float slack so values exactly on a band edge stay inside it
 
 
 def _r(x: Optional[float]) -> Optional[float]:
     return None if x is None else round(x, DECIMALS)
+
+
+# Classifiers compare the ROUNDED value, i.e. exactly the number placed in the
+# facts. Otherwise 0.2996 would be shown as 0.3 but classified as below 0.3.
 
 
 # ── Classifiers (pure functions, individually tested) ─────────────────────────
@@ -39,6 +42,7 @@ def classify_error(crps_norm: Optional[float]) -> str:
     """Classify forecast accuracy from crps_norm (CRPS / observed range, lower is better)."""
     if crps_norm is None:
         return "unknown"
+    crps_norm = round(crps_norm, DECIMALS)
     if crps_norm < t.CRPS_NORM_LOW_ERROR:
         return "low_error"
     if crps_norm < t.CRPS_NORM_MODERATE_ERROR:
@@ -52,9 +56,10 @@ def classify_bias(ratio_above_truth: float) -> str:
     ratio_above_truth = share of samples above the observed value (0.5 = unbiased).
     Above 0.5 + tolerance → overestimates; below 0.5 − tolerance → underestimates.
     """
-    if ratio_above_truth > 0.5 + t.BIAS_TOLERANCE:
+    deviation = round(ratio_above_truth, DECIMALS) - 0.5
+    if deviation > t.BIAS_TOLERANCE + _EPS:
         return "overestimates"
-    if ratio_above_truth < 0.5 - t.BIAS_TOLERANCE:
+    if -deviation > t.BIAS_TOLERANCE + _EPS:
         return "underestimates"
     return "unbiased"
 
@@ -64,28 +69,62 @@ def classify_coverage(observed: float, nominal: float) -> str:
 
     Too wide → overdispersed (uninformative); too narrow → underdispersed (overconfident).
     """
-    if observed > nominal + t.COVERAGE_TOLERANCE:
+    deviation = round(observed, DECIMALS) - nominal
+    if deviation > t.COVERAGE_TOLERANCE + _EPS:
         return "intervals_too_wide"
-    if observed < nominal - t.COVERAGE_TOLERANCE:
+    if -deviation > t.COVERAGE_TOLERANCE + _EPS:
         return "intervals_too_narrow"
     return "well_calibrated"
 
 
-def classify_rate(rate: Optional[float], n_events: int, too_few_code: str) -> str:
-    """Classify sensitivity/specificity.
+def _classify_rate(
+    rate: Optional[float],
+    n_events: int,
+    *,
+    min_events: int,
+    high: float,
+    moderate: float,
+    too_few_code: str,
+) -> str:
+    """Shared logic for sensitivity and specificity (each passes its own bands).
 
     ``unknown``  -> rate is None (no events at all; must never be read as 0 or 1)
     ``too_few_*`` -> a rate exists but rests on too few events to judge
     """
     if rate is None:
         return "unknown"
-    if n_events < t.MIN_EVENTS_FOR_RATE:
+    if n_events < min_events:
         return too_few_code
-    if rate >= t.RATE_HIGH:
+    rate = round(rate, DECIMALS)
+    if rate >= high:
         return "high"
-    if rate >= t.RATE_MODERATE:
+    if rate >= moderate:
         return "moderate"
     return "low"
+
+
+def classify_sensitivity(rate: Optional[float], n_outbreaks: int) -> str:
+    """Share of real outbreaks that triggered an alert."""
+    return _classify_rate(
+        rate,
+        n_outbreaks,
+        min_events=t.MIN_OUTBREAKS_TO_JUDGE,
+        high=t.SENSITIVITY_HIGH,
+        moderate=t.SENSITIVITY_MODERATE,
+        too_few_code="too_few_outbreaks",
+    )
+
+
+def classify_specificity(rate: Optional[float], n_non_outbreaks: int) -> str:
+    """Share of non-outbreak periods that correctly raised no alert (1 - false-alarm rate)."""
+    return _classify_rate(
+        rate,
+        n_non_outbreaks,
+        min_events=t.MIN_NON_OUTBREAKS_TO_JUDGE,
+        high=t.SPECIFICITY_HIGH,
+        moderate=t.SPECIFICITY_MODERATE,
+        too_few_code="too_few_non_outbreaks",
+    )
 
 
 def classify_horizon_trend(per_horizon: list[HorizonResult]) -> str:
@@ -94,7 +133,7 @@ def classify_horizon_trend(per_horizon: list[HorizonResult]) -> str:
     if len(per_horizon) < 2:
         return "unknown"
     ordered = sorted(per_horizon, key=lambda h: h.horizon_distance)
-    first, last = ordered[0].metrics.crps, ordered[-1].metrics.crps
+    first, last = round(ordered[0].metrics.crps, DECIMALS), round(ordered[-1].metrics.crps, DECIMALS)
     if first <= 0:
         return "unknown"
     return "degrades_with_horizon" if last / first >= t.HORIZON_DEGRADATION_RATIO else "stable"
@@ -155,10 +194,9 @@ def _horizons(r: EvaluationResult) -> dict[str, Any]:
 
 
 def _locations(r: EvaluationResult) -> list[dict[str, Any]]:
-    alias = location_aliases(r.locations)
     return [
         {
-            "location": alias[loc.location],
+            "location": loc.location,
             "n_evaluated": loc.n_evaluated,
             "crps": _r(loc.metrics.crps),
             "mae": _r(loc.metrics.mae),
@@ -167,34 +205,45 @@ def _locations(r: EvaluationResult) -> list[dict[str, Any]]:
                 loc.metrics.coverage_10_90, t.COVERAGE_NOMINAL_10_90
             ),
         }
-        for loc in sorted(r.per_location, key=lambda x: alias[x.location])
+        for loc in sorted(r.per_location, key=lambda x: x.location)
     ]
 
 
-def _outbreak(o: OutbreakMetrics, *, with_counts: bool, with_rates: bool) -> dict[str, Any]:
+def _outbreak(
+    o: OutbreakMetrics, *, with_counts: bool, with_rates: bool, full_policy: bool = True
+) -> dict[str, Any]:
     c = o.counts
     n_outbreaks, n_non_outbreaks = c.tp + c.fn, c.tn + c.fp
     p = o.alert_policy
-    out: dict[str, Any] = {
-        "n_outbreaks": n_outbreaks,
-        "n_non_outbreaks": n_non_outbreaks,
-        "n_alerts": c.tp + c.fp,
-        "n_evaluated": o.n_evaluated,
-        "sensitivity_status": classify_rate(o.sensitivity, n_outbreaks, "too_few_outbreaks"),
-        "specificity_status": classify_rate(o.specificity, n_non_outbreaks, "too_few_non_outbreaks"),
+    out: dict[str, Any] = {}
+    if with_counts:  # event counts and the confusion matrix; decision_maker gets neither
+        out |= {
+            "n_outbreaks": n_outbreaks,
+            "n_non_outbreaks": n_non_outbreaks,
+            "n_alerts": c.tp + c.fp,
+            "n_evaluated": o.n_evaluated,
+        }
+    out |= {
+        "sensitivity_status": classify_sensitivity(o.sensitivity, n_outbreaks),
+        "specificity_status": classify_specificity(o.specificity, n_non_outbreaks),
     }
     if with_rates:
         out |= {"sensitivity": _r(o.sensitivity), "specificity": _r(o.specificity)}
     if with_counts:
         out["counts"] = {"tp": c.tp, "fp": c.fp, "fn": c.fn, "tn": c.tn}
-    out["alert_policy"] = {  # always stated: the threshold strategy changes conclusions
+    # Always stated: the threshold strategy changes conclusions. The decision maker
+    # gets the strategy and baseline length only, not the technical parameters.
+    out["alert_policy"] = {
         "strategy": p.strategy,
-        "quantile": p.quantile,
         "baseline_years_requested": p.baseline_years_requested,
         "baseline_years_used": p.baseline_years_used,
-        "exceedance_threshold": p.exceedance_threshold,
-        "source": p.source,
     }
+    if full_policy:
+        out["alert_policy"] |= {
+            "quantile": p.quantile,
+            "exceedance_threshold": p.exceedance_threshold,
+            "source": p.source,
+        }
     return out
 
 
@@ -203,15 +252,17 @@ def _caveats(r: EvaluationResult) -> list[str]:
     o, c = r.outbreak_metrics, r.outbreak_metrics.counts
     n_outbreaks, n_non_outbreaks = c.tp + c.fn, c.tn + c.fp
     codes = ["backtest_only"]  # explains past performance, not live alerts
+    if not t.BANDS_VALIDATED:
+        codes.append("thresholds_unvalidated")  # our classification bands are provisional
     if o.alert_policy.baseline_years_used < o.alert_policy.baseline_years_requested:
         codes.append("short_baseline")
     if n_outbreaks == 0:
         codes.append("no_outbreaks")
-    elif n_outbreaks < t.MIN_EVENTS_FOR_RATE:
+    elif n_outbreaks < t.MIN_OUTBREAKS_TO_JUDGE:
         codes.append("few_outbreaks")
     if n_non_outbreaks == 0:
         codes.append("no_non_outbreaks")
-    elif n_non_outbreaks < t.MIN_EVENTS_FOR_RATE:
+    elif n_non_outbreaks < t.MIN_NON_OUTBREAKS_TO_JUDGE:
         codes.append("few_non_outbreaks")
     if o.n_evaluated < t.MIN_EVALUATED:
         codes.append("small_evaluation_sample")
@@ -258,7 +309,7 @@ def build_evaluation_facts(result: EvaluationResult, audience: str) -> dict[str,
         facts["accuracy"] = _accuracy(g, with_numbers=False)
         facts["calibration"] = _calibration(g, with_numbers=False)
         facts["outbreak_detection"] = _outbreak(
-            result.outbreak_metrics, with_counts=False, with_rates=False
+            result.outbreak_metrics, with_counts=False, with_rates=False, full_policy=False
         )
 
     facts["caveats"] = _caveats(result)
