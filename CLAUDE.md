@@ -22,4 +22,5 @@ Sjekk `FINDINGS.md` (gitignored, lokal) for funn fra tidligere økter.
 ## Jira og PR
 
 - Se `.claude/commands/jira.md` for prosjekt, komponenter og labels.
-- PR reviewer: Knut Rand. Følg chap-core sin PR-mal (Summary / Review needed / Test plan).
+- PR-beskrivelser følger malen i `.github/PULL_REQUEST_TEMPLATE.md`: Summary / Review needed / Test plan. Fyll alltid ut `Review needed` (`quick-merge`, `check: <hva>` eller `full`), siden den styrer reviewdybden.
+- Review-prosessen og sjekkpunkter for chap-llm står i `docs/contributor/pr_review.md`. `pr-review`-skillen (`.claude/skills/pr-review/SKILL.md`) følger den.
