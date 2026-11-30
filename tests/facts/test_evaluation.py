@@ -1,6 +1,6 @@
 """build_evaluation_facts: audience filtering, caveats, privacy, and the Laos
-end-to-end check. Hand-made results cover edge cases; Laos data is skipped when
-chap-core is not next to this repo."""
+end-to-end check. Hand-made results cover edge cases; the Laos example
+(tests/data/) checks that real chap-core output flows through."""
 
 import json
 
