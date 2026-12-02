@@ -12,6 +12,7 @@ Conventions for the returned dict:
 
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from chap_llm.contracts.audience import Audience, validate_audience
@@ -27,8 +28,13 @@ DECIMALS = 3
 _EPS = 1e-9  # float slack so values exactly on a band edge stay inside it
 
 
+def _missing(x: Optional[float]) -> bool:
+    """None or NaN. NaN makes every comparison False, so it must never reach a band check."""
+    return x is None or math.isnan(x)
+
+
 def _r(x: Optional[float]) -> Optional[float]:
-    return None if x is None else round(x, DECIMALS)
+    return None if _missing(x) else round(x, DECIMALS)
 
 
 # Classifiers compare the ROUNDED value, i.e. exactly the number placed in the
@@ -40,7 +46,7 @@ def _r(x: Optional[float]) -> Optional[float]:
 
 def classify_error(crps_norm: Optional[float]) -> str:
     """Classify forecast accuracy from crps_norm (CRPS / observed range, lower is better)."""
-    if crps_norm is None:
+    if _missing(crps_norm):
         return "unknown"
     crps_norm = round(crps_norm, DECIMALS)
     if crps_norm < t.CRPS_NORM_LOW_ERROR:
@@ -50,12 +56,14 @@ def classify_error(crps_norm: Optional[float]) -> str:
     return "high_error"
 
 
-def classify_bias(ratio_above_truth: float) -> str:
+def classify_bias(ratio_above_truth: Optional[float]) -> str:
     """Classify systematic forecast bias from ratio_above_truth.
 
     ratio_above_truth = share of samples above the observed value (0.5 = unbiased).
     Above 0.5 + tolerance → overestimates; below 0.5 − tolerance → underestimates.
     """
+    if _missing(ratio_above_truth):
+        return "unknown"
     deviation = round(ratio_above_truth, DECIMALS) - 0.5
     if deviation > t.BIAS_TOLERANCE + _EPS:
         return "overestimates"
@@ -64,11 +72,13 @@ def classify_bias(ratio_above_truth: float) -> str:
     return "unbiased"
 
 
-def classify_coverage(observed: float, nominal: float) -> str:
+def classify_coverage(observed: Optional[float], nominal: float) -> str:
     """Classify prediction-interval coverage by distance from the nominal target.
 
     Too wide → overdispersed (uninformative); too narrow → underdispersed (overconfident).
     """
+    if _missing(observed):
+        return "unknown"
     deviation = round(observed, DECIMALS) - nominal
     if deviation > t.COVERAGE_TOLERANCE + _EPS:
         return "intervals_too_wide"
@@ -91,7 +101,7 @@ def _classify_rate(
     ``unknown``  -> rate is None (no events at all; must never be read as 0 or 1)
     ``too_few_*`` -> a rate exists but rests on too few events to judge
     """
-    if rate is None:
+    if _missing(rate):
         return "unknown"
     if n_events < min_events:
         return too_few_code
@@ -133,6 +143,8 @@ def classify_horizon_trend(per_horizon: list[HorizonResult]) -> str:
     if len(per_horizon) < 2:
         return "unknown"
     ordered = sorted(per_horizon, key=lambda h: h.horizon_distance)
+    if _missing(ordered[0].metrics.crps) or _missing(ordered[-1].metrics.crps):
+        return "unknown"
     first, last = round(ordered[0].metrics.crps, DECIMALS), round(ordered[-1].metrics.crps, DECIMALS)
     if first <= 0:
         return "unknown"
@@ -268,6 +280,8 @@ def _caveats(r: EvaluationResult) -> list[str]:
         codes.append("small_evaluation_sample")
     if r.n_splits < t.MIN_SPLITS:
         codes.append("few_splits")
+    if r.global_metrics.crps_norm is None:
+        codes.append("accuracy_unclassified")  # error_level is "unknown"; say why
     if r.model_version is None:
         codes.append("model_version_unknown")
     return codes

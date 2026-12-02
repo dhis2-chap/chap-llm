@@ -26,7 +26,7 @@ The facts layer classifies all numbers in code before anything reaches the LLM. 
 
 ## Privacy
 
-The LLM runs locally, under the control of whoever deploys Chap (team decision 2026-11-26). `chap-llm` does not call external LLM APIs and does not anonymize location names. The facts layer sends derived, aggregated metrics only — never raw case counts or patient data.
+The LLM runs locally, under the control of whoever deploys Chap (team decision 2026-11-25). `chap-llm` does not call external LLM APIs and does not anonymize location names. The facts layer sends derived, aggregated metrics only — never raw case counts or patient data.
 
 The LLM client must document this rule in its config and log a warning when its `base_url` is not a local host. For development, an external API may be used with example data only. See "Privacy" in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 

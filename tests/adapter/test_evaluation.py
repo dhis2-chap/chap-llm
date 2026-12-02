@@ -1,4 +1,4 @@
-"""Tests for the evaluation adapter (uses the Laos example data; skipped without it)."""
+"""Tests for the evaluation adapter (uses the committed Laos example data; needs chap-core installed to read it)."""
 
 import pytest
 

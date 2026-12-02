@@ -109,6 +109,12 @@ def test_short_baseline_and_missing_version_caveats():
     assert facts["metadata"]["model_version"] is None
 
 
+def test_missing_crps_norm_gives_unknown_error_level_and_caveat():
+    facts = build_evaluation_facts(make_result(global_kw={"crps_norm": None}), "decision_maker")
+    assert facts["accuracy"]["error_level"] == "unknown"
+    assert "accuracy_unclassified" in facts["caveats"]
+
+
 @pytest.mark.parametrize("audience", AUDIENCES)
 def test_backtest_only_and_unvalidated_caveats_for_every_audience(audience):
     caveats = build_evaluation_facts(make_result(), audience)["caveats"]

@@ -71,7 +71,7 @@ These come from `CLAUDE.md` and `ARCHITECTURE.md` and are worth a look in every 
 - **Code computes, the LLM phrases.** Numbers and classifications are produced in the
   facts layer, never in a prompt or left for the LLM to work out.
 - **Local LLM only.** The LLM runs where the deployer controls it (team decision
-  2026-11-26). No calls to external LLM APIs, and no anonymization of location names.
+  2026-11-25). No calls to external LLM APIs, and no anonymization of location names.
   The facts layer sends derived, aggregated metrics only: no raw case counts, no
   patient-level data. Check that any new field in the facts or prompt respects this.
   The LLM client must document the rule in its config and warn when the host is not

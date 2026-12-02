@@ -146,7 +146,7 @@ Three separate system prompt files — one per audience. Audiences differ enough
 
 | Part | Contains | Must NOT contain |
 |---|---|---|
-| System prompt | Role definition, output schema, rules (never invent numbers, never name locations) | Any facts from this evaluation |
+| System prompt | Role definition, output schema, rules (never invent numbers, never name a location that is not in `source_facts`) | Any facts from this evaluation |
 | User prompt | The `source_facts` dict for this specific evaluation, injected as structured text | Instructions or rules |
 
 ### Output format
@@ -201,7 +201,7 @@ The LLM returns a JSON dict. The schema is defined in the system prompt via a JS
 | Provider-agnostic LLM client (any local backend) | Chap runs locally in countries; data sovereignty and cost |
 | `source_facts` returned in every response | Enables output check and prompt debugging without re-running |
 | chap_llm returns JSON, frontend renders | Separation of concerns; Modeling App uses Highcharts |
-| Local LLM only; no anonymization; external API only for dev with example data | Team decision 2026-11-26: data stays on the deployer's infrastructure, so location names are kept. Client warns on a non-local host |
+| Local LLM only; no anonymization; external API only for dev with example data | Team decision 2026-11-25: data stays on the deployer's infrastructure, so location names are kept. Client warns on a non-local host |
 
 ## Privacy — where the LLM runs
 

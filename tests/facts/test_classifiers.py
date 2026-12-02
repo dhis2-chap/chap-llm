@@ -4,6 +4,8 @@ Classifiers compare the ROUNDED value (the number placed in the facts), and valu
 exactly on a band edge stay inside the band. Those cases are marked below.
 """
 
+import json
+
 import pytest
 
 from chap_llm.facts.evaluation import (
@@ -14,6 +16,7 @@ from chap_llm.facts.evaluation import (
     classify_sensitivity,
     classify_specificity,
 )
+from chap_llm.facts import build_evaluation_facts
 from tests.factories import make_result
 
 
@@ -89,3 +92,36 @@ def test_specificity_bands(rate, expected):
 ])
 def test_horizon_trend(horizons, expected):
     assert classify_horizon_trend(make_result(horizons=horizons).per_horizon) == expected
+
+
+# ── NaN is missing data, never a healthy value ────────────────────────────────
+
+NAN = float("nan")
+
+
+@pytest.mark.parametrize("call", [
+    lambda: classify_error(NAN),
+    lambda: classify_bias(NAN),
+    lambda: classify_bias(None),
+    lambda: classify_coverage(NAN, 0.8),
+    lambda: classify_coverage(None, 0.8),
+    lambda: classify_sensitivity(NAN, 10),
+    lambda: classify_specificity(NAN, 10),
+])
+def test_missing_value_is_unknown(call):
+    assert call() == "unknown"
+
+
+def test_nan_in_slices_gives_unknown_and_valid_json():
+    r = make_result()
+    r.per_location[0].metrics.ratio_above_truth = NAN
+    r.per_location[0].metrics.coverage_10_90 = NAN
+    r.per_location[0].metrics.crps = NAN
+    r.per_horizon[-1].metrics.crps = NAN
+    facts = build_evaluation_facts(r, "epidemiologist")
+    loc = next(x for x in facts["locations"] if x["location"] == r.per_location[0].location)
+    assert loc["bias"] == "unknown"
+    assert loc["coverage_10_90_class"] == "unknown"
+    assert loc["crps"] is None
+    assert facts["horizons"]["trend"] == "unknown"
+    json.dumps(facts, allow_nan=False)  # NaN must not leak into the LLM prompt
