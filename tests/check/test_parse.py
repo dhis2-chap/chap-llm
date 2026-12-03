@@ -1,0 +1,116 @@
+"""Tests for the output check, step 1: valid JSON in the agreed shape.
+
+The broken replies in tests/check/data/ are real replies from claude-sonnet-5-5
+(FINDINGS.md section 11).
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from chap_llm.check import check_reply
+from tests.check.helpers import epidemiologist_sections
+
+DATA = Path(__file__).parent / "data"
+
+
+def read(name: str) -> str:
+    return (DATA / name).read_text()
+
+
+def reply_with(**overrides) -> str:
+    """A small valid reply, with fields replaced for the case under test."""
+    data = {
+        "summary": "A short summary.",
+        "sections": epidemiologist_sections("Some text."),
+        "caveats": "Some caveats.",
+    } | overrides
+    return json.dumps(data)
+
+
+# ── valid replies ─────────────────────────────────────────────────────────────
+
+def test_real_valid_reply_passes():
+    result = check_reply(read("qwen_decision_maker_valid.json"), "decision_maker")
+    assert result.status == "ok"
+    assert result.problems == []
+    assert result.explanation.sections == []
+    assert result.explanation.summary.startswith("The system has low forecast error")
+
+
+def test_reply_wrapped_in_a_code_fence_passes():
+    fenced = "```json\n" + reply_with() + "\n```"
+    result = check_reply(fenced, "epidemiologist")
+    assert result.status == "ok"
+    assert result.explanation.sections[0].heading == "Accuracy"
+
+
+# ── JSON syntax errors: the failure path ──────────────────────────────────────
+
+def test_missing_closing_bracket_fails_and_says_where():
+    reply = read("claude_district_health_officer_missing_bracket.txt")
+    result = check_reply(reply, "district_health_officer")
+    assert result.status == "failed"
+    assert result.explanation is None
+    assert len(result.problems) == 1
+    assert "not valid JSON" in result.problems[0] and "line 1, column" in result.problems[0]
+    assert result.raw_reply == reply  # kept for debugging
+
+
+def test_trailing_comma_fails():
+    result = check_reply(read("claude_decision_maker_trailing_comma.txt"), "decision_maker")
+    assert result.status == "failed"
+    assert "not valid JSON" in result.problems[0]
+
+
+def test_prose_around_the_json_is_not_stripped():
+    result = check_reply("Here is the explanation:\n" + reply_with(), "epidemiologist")
+    assert result.status == "failed"
+
+
+# ── shape errors ──────────────────────────────────────────────────────────────
+
+def test_reply_that_is_not_an_object_fails():
+    result = check_reply("[1, 2, 3]", "epidemiologist")
+    assert result.status == "failed"
+    assert "JSON object" in result.problems[0]
+
+
+def test_missing_and_wrong_type_fields_are_named():
+    result = check_reply(json.dumps({"summary": "ok", "sections": "not a list"}), "epidemiologist")
+    assert result.status == "failed"
+    assert any(p.startswith("sections:") for p in result.problems)
+    assert any(p.startswith("caveats:") for p in result.problems)
+
+
+def test_empty_text_fields_fail():
+    result = check_reply(reply_with(summary="   "), "epidemiologist")
+    assert result.status == "failed"
+    assert any(p.startswith("summary:") for p in result.problems)
+
+
+# ── audience rule ─────────────────────────────────────────────────────────────
+
+def test_decision_maker_with_sections_fails():
+    result = check_reply(reply_with(), "decision_maker")
+    assert result.status == "failed"
+    assert "empty sections" in result.problems[0]
+
+
+def test_epidemiologist_with_sections_passes():
+    assert check_reply(reply_with(), "epidemiologist").status == "ok"
+
+
+def test_unknown_audience_raises():
+    with pytest.raises(ValueError):
+        check_reply(reply_with(), "journalist")
+
+
+# ── privacy ───────────────────────────────────────────────────────────────────
+
+def test_problem_messages_never_contain_the_reply_text():
+    """A wrong type for a field must not echo the value (it can hold a location name)."""
+    result = check_reply(reply_with(summary=["Vientiane"]), "epidemiologist")
+    assert result.status == "failed"
+    assert "Vientiane" not in " ".join(result.problems)

@@ -1,0 +1,70 @@
+"""Run the whole pipeline once on an evaluation file: adapter -> facts -> prompt -> LLM -> JSON check.
+
+    uv run python scripts/explain_evaluation.py --model qwen2.5:3b --audience epidemiologist
+
+Defaults to the committed Laos example and a local Ollama server (use --backend claude
+for Claude, with example data only). Development only: the output check so far tests
+that the reply is valid JSON in the agreed shape, that every number is in the facts,
+that outbreak counts (tp, fp, fn, tn) carry the right label, that every status word is
+in the facts, that every caveat code is mentioned and that the threshold strategy and
+baseline years are stated, and that the section headings are the ones for the audience.
+It does not yet check overclaiming or audience jargon, so read the reply yourself.
+"""
+
+import argparse
+import logging
+import os
+import sys
+
+from pydantic import SecretStr
+
+from chap_llm.adapter.evaluation import load_evaluation
+from chap_llm.check import check_reply
+from chap_llm.facts import build_evaluation_facts
+from chap_llm.llm.client import LLMError, OpenAICompatibleClient
+from chap_llm.llm.config import LLMConfig
+from chap_llm.prompt import build_prompt
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--audience", default="epidemiologist")
+    parser.add_argument("--nc", default="tests/data/eval.nc")
+    parser.add_argument("--backend", choices=["ollama", "claude"], default="ollama")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    facts = build_evaluation_facts(load_evaluation(args.nc), args.audience)
+    system, user = build_prompt(facts, args.audience)
+
+    # A longer read timeout and room for the JSON: a small local model is slow.
+    if args.backend == "claude":
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            sys.exit("ANTHROPIC_API_KEY is not set. Claude is for example data only (the Laos file).")
+        config = LLMConfig(
+            base_url="https://api.anthropic.com/v1", model=args.model, api_key=SecretStr(key),
+            max_tokens=1500, max_retries=1, temperature=None,  # this Claude model rejects temperature
+        )
+    else:
+        config = LLMConfig(
+            base_url="http://localhost:11434/v1", model=args.model, read_timeout=300, max_tokens=1500
+        )
+    try:
+        with OpenAICompatibleClient(config) as client:
+            reply = client.complete(system, user)
+    except LLMError as exc:
+        sys.exit(f"LLM call failed: {exc}")
+
+    print("--- RAW REPLY ---")
+    print(reply)
+    print("--- OUTPUT CHECK ---")
+    result = check_reply(reply, args.audience, facts)
+    if result.status == "failed":
+        sys.exit("FAILED:\n" + "\n".join(f"- {p}" for p in result.problems))
+    print(f"ok. sections: {[s.heading for s in result.explanation.sections]}")
+
+
+if __name__ == "__main__":
+    main()

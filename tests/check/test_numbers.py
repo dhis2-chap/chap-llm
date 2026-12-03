@@ -1,0 +1,139 @@
+"""Tests for the output check, step 2: every number in the text must be in the facts."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from chap_llm.check import check_reply
+from tests.check.helpers import epidemiologist_sections
+from chap_llm.facts import build_evaluation_facts
+
+DATA = Path(__file__).parent / "data"
+
+# Small hand-made facts: only the numbers these tests need.
+FACTS = {
+    "audience": "epidemiologist",
+    "metadata": {"n_splits": 2, "n_locations": 3, "model_name": "chap_ewars_v2"},
+    "accuracy": {"crps": 44.556, "crps_norm": 0.123},
+    "interval_coverage": {"coverage_10_90": 0.833, "coverage_10_90_nominal": 0.8},
+    "locations": [{"location": "Region 12", "n_evaluated": 2}],
+    "outbreak_detection": {
+        "sensitivity": 0.833,
+        "counts": {"tp": 5, "fn": 1},
+        "quantile": 0.75,  # not inside alert_policy: these tests are about numbers only
+    },
+    "baseline_years": [5, 2],
+    "population": 1234,
+}
+
+
+def check(summary="Fine.", body="Fine.", caveats="Fine."):
+    reply = json.dumps({
+        "summary": summary,
+        "sections": epidemiologist_sections(body),
+        "caveats": caveats,
+    })
+    return check_reply(reply, "epidemiologist", FACTS)
+
+
+# ── numbers that are fine ─────────────────────────────────────────────────────
+
+def test_numbers_that_are_in_the_facts_pass():
+    result = check(
+        summary="CRPS is 44.556 over 2 splits and 3 locations.",
+        body="Sensitivity is 0.833: 5 caught, 1 missed. The threshold uses quantile 0.75, with 2 of 5 baseline years.",
+    )
+    assert result.status == "ok", result.problems
+
+
+def test_same_value_written_differently_passes():
+    assert check(body="The nominal coverage is 0.80 and CRPS 44.5560.").status == "ok"
+
+
+def test_thousands_separator_passes():
+    assert check(body="The population figure is 1,234.").status == "ok"
+
+
+def test_interval_names_are_labels_not_numbers():
+    assert check(body="The 10-90 and 25–75 intervals were checked.").status == "ok"
+
+
+def test_digits_inside_a_facts_text_value_are_allowed():
+    assert check(body="Region 12 had 2 evaluated cases.").status == "ok"
+
+
+def test_digits_glued_to_a_word_are_not_numbers():
+    assert check(body="The model chap_ewars_v2 was used.").status == "ok"
+
+
+# ── numbers that fail ─────────────────────────────────────────────────────────
+
+def test_percentage_conversion_is_caught_and_names_the_original():
+    result = check(body="The model caught 83.3% of outbreaks.")
+    assert result.status == "failed"
+    assert result.problems == [
+        "sections.0.body: 83.3 is not in the facts. It looks like 0.833 converted "
+        "(do not round, convert or compute numbers)."
+    ]
+
+
+def test_75th_percentile_is_a_conversion_of_quantile_0_75():
+    result = check(body="The threshold is the 75th percentile.")
+    assert result.status == "failed"
+    assert "looks like 0.75 converted" in result.problems[0]
+
+
+def test_a_computed_number_is_caught():
+    result = check(summary="There were 11 cases in total.")
+    assert result.status == "failed"
+    assert result.problems == ["summary: 11 does not appear in the facts."]
+
+
+def test_rounded_number_is_caught():
+    assert check(body="CRPS is about 44.6.").status == "failed"
+
+
+def test_each_wrong_number_is_reported_once_per_field():
+    result = check(body="It was 9 then 9 then 7.")
+    assert len(result.problems) == 2  # 9 once, 7 once
+
+
+def test_problem_names_the_field_and_never_quotes_the_text():
+    result = check(caveats="Vientiane saw 99 alerts.")
+    assert result.problems == ["caveats: 99 does not appear in the facts."]
+    assert "Vientiane" not in result.problems[0]
+
+
+# ── when it runs ──────────────────────────────────────────────────────────────
+
+def test_without_facts_the_numbers_are_not_checked():
+    reply = json.dumps({"summary": "99", "sections": [], "caveats": "88"})
+    assert check_reply(reply, "decision_maker").status == "ok"
+
+
+def test_a_reply_that_fails_to_parse_is_reported_without_a_number_check():
+    result = check_reply("not json", "epidemiologist", FACTS)
+    assert result.status == "failed"
+    assert "not valid JSON" in result.problems[0]
+
+
+# ── real replies against the real Laos facts (needs chap-core installed) ──────
+
+@pytest.fixture(scope="module")
+def laos_facts(laos_evaluation):
+    return build_evaluation_facts(laos_evaluation, "epidemiologist")
+
+
+def test_real_3b_reply_is_caught_for_both_conversions(laos_facts):
+    reply = (DATA / "qwen_epidemiologist.json").read_text()
+    result = check_reply(reply, "epidemiologist", laos_facts)
+    assert result.status == "failed"
+    number_problems = [p for p in result.problems if " is not in the facts" in p]
+    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3", "sections.3.body: 75"]
+
+
+def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):
+    reply = (DATA / "claude_epidemiologist.json").read_text()
+    result = check_reply(reply, "epidemiologist", laos_facts)
+    assert result.status == "ok", result.problems
