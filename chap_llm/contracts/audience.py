@@ -8,6 +8,15 @@ Audience = Literal["epidemiologist", "district_health_officer", "decision_maker"
 
 AUDIENCES: tuple[str, ...] = get_args(Audience)
 
+# The section headings each audience's reply must have, in this order. The prompts
+# tell the model to use them, and the output check rejects any other headings.
+# The decision_maker reply has no sections, only a summary and caveats.
+SECTION_HEADINGS: dict[str, tuple[str, ...]] = {
+    "epidemiologist": ("Accuracy", "Calibration", "Interval coverage", "Outbreak detection"),
+    "district_health_officer": ("Alert reliability", "Limitations"),
+    "decision_maker": (),
+}
+
 
 def validate_audience(audience: str) -> Audience:
     """Audience is always set by the caller, never inferred. Fail loudly."""
