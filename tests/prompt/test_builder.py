@@ -5,16 +5,10 @@ import re
 
 import pytest
 
-from chap_llm.contracts.audience import AUDIENCES
+from chap_llm.contracts.audience import AUDIENCES, SECTION_HEADINGS
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.prompt import build_prompt
 from tests.factories import make_result
-
-EXPECTED_HEADINGS = {
-    "epidemiologist": ["Accuracy", "Calibration", "Interval coverage", "Outbreak detection"],
-    "district_health_officer": ["Alert reliability", "Limitations"],
-    "decision_maker": [],
-}
 
 
 def _prompts(audience, **kw):
@@ -47,11 +41,11 @@ def test_system_prompt_states_core_rules(audience):
     assert '"summary"' in system and '"caveats"' in system and '"sections"' in system
 
 
-@pytest.mark.parametrize("audience,headings", EXPECTED_HEADINGS.items())
+@pytest.mark.parametrize("audience,headings", SECTION_HEADINGS.items())
 def test_system_prompt_defines_audience_sections(audience, headings):
     _, system, _ = _prompts(audience)
     found = re.findall(r'"heading": "([^"]+)"', system)
-    assert found == headings
+    assert tuple(found) == headings  # the prompt and the output check share SECTION_HEADINGS
 
 
 def test_every_caveat_code_the_facts_layer_can_emit_is_defined_in_the_prompt():
