@@ -29,7 +29,8 @@ from chap_llm.llm.example_data import is_approved_example
 from chap_llm.prompt import build_prompt
 
 
-APPROVED_LIST = Path(__file__).resolve().parent.parent / "tests" / "data" / "example_hashes.txt"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+APPROVED_LIST = REPO_ROOT / "tests" / "data" / "example_hashes.txt"
 
 
 def require_approved_example(nc_path: str) -> None:
@@ -57,7 +58,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True)
     parser.add_argument("--audience", choices=AUDIENCES, default="epidemiologist")
-    parser.add_argument("--nc", default="tests/data/eval.nc")
+    parser.add_argument("--nc", default=str(REPO_ROOT / "tests" / "data" / "eval.nc"))
     parser.add_argument("--backend", choices=["ollama", "claude"], default="ollama")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")

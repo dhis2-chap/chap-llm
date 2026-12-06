@@ -133,10 +133,24 @@ def test_an_extra_key_in_the_reply_fails():
     reply = json.dumps({"summary": "ok", "sections": [], "caveats": "ok", "note": "Sensitivity was 93.3 %"})
     result = parse_reply(reply, "decision_maker")
     assert result.status == "failed"
-    assert "note" in result.problems[0] and "93.3" not in result.problems[0]
+    assert result.problems == ["reply: unexpected key."]
 
 
 def test_an_extra_key_in_a_section_fails():
     sections = [{"heading": h, "body": "ok", "extra": "x"} for h in SECTION_HEADINGS["district_health_officer"]]
     reply = json.dumps({"summary": "ok", "sections": sections, "caveats": "ok"})
-    assert parse_reply(reply, "district_health_officer").status == "failed"
+    result = parse_reply(reply, "district_health_officer")
+    assert result.status == "failed"
+    assert all(p.endswith("unexpected key.") and "extra" not in p for p in result.problems)
+
+
+def test_a_very_long_number_fails_instead_of_crashing():
+    result = parse_reply('{"summary": ' + "9" * 5000 + "}", "decision_maker")
+    assert result.status == "failed"
+    assert "number in it is too long" in result.problems[0]
+
+
+def test_a_key_that_looks_like_data_is_not_repeated_in_the_problem():
+    reply = json.dumps({"summary": "x", "sections": [], "caveats": "y", "Vientiane 99 alerts": "z"})
+    result = parse_reply(reply, "decision_maker")
+    assert "Vientiane" not in " ".join(result.problems)

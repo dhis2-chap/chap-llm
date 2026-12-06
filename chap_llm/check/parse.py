@@ -91,6 +91,9 @@ def _parse_json(reply: str, problems: list[str]):
     except RecursionError:
         problems.append("The reply is not valid JSON: it is nested too deeply.")
         return None
+    except ValueError:  # for example an integer with more than 4300 digits
+        problems.append("The reply is not valid JSON: a number in it is too long.")
+        return None
 
 
 def _validate_shape(data, problems: list[str]) -> Explanation | None:
@@ -100,8 +103,13 @@ def _validate_shape(data, problems: list[str]) -> Explanation | None:
     try:
         return Explanation.model_validate(data)
     except ValidationError as exc:
-        # Use only the field path and the generic message, never the input value.
+        # Use only the field path and a generic message, never the input value.
         for error in exc.errors():
+            if error["type"] == "extra_forbidden":
+                # The last part of the path is a key the model wrote: it is not repeated.
+                path = ".".join(str(part) for part in error["loc"][:-1]) or "reply"
+                problems.append(f"{path}: unexpected key.")
+                continue
             path = ".".join(str(part) for part in error["loc"])
             problems.append(f"{path}: {error['msg']}")
         return None
