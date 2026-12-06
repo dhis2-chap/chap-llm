@@ -1,0 +1,8 @@
+# Data files approved to be sent to an external LLM (Claude), development only.
+# Only example or synthetic data belongs here, never real country data.
+# To approve a new file: run `shasum -a 256 <file>`, add a line below, and explain in
+# the pull request why the file is example or synthetic data. A reviewer must check it.
+# A file that is edited or regenerated has a new hash and must be approved again.
+#
+# <sha256>  <note>
+304c8a2b7fae93e8d0cdb16b3d0a2a5b647fff837a5479c9129ef393c8cd8494  tests/data/eval.nc (Laos example evaluation)

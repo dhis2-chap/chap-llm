@@ -1,0 +1,87 @@
+"""Output check, step 2: every number in the text must come from the facts.
+
+The prompt rules say: use only numbers that appear in the facts, quote them exactly,
+never round, convert (0.833 -> 83.3 %) or compute new numbers. This checks that rule.
+
+What it catches: a number in the text that is not among the numbers in the facts.
+What it does not catch: a real number used wrongly (for example calling fn=1 a false
+alarm), numbers written as words ("five"), or the sign of a number. Other checks and
+the prompt rules cover those.
+"""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import Any
+
+from chap_llm.check.parse import Explanation
+
+# "1,234.5" with thousands separators, or a plain "12" / "0.833".
+# Digits glued to a word or a dot ("v2", "chap_ewars_v2", "a.1") are not numbers.
+# An ordinal such as "4th" or "3rd" is a position, not a value, so it is skipped.
+# "75th percentile" is kept: it is a value that must match the quantile in the facts.
+_NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?!\s+percentile))")
+
+# The names of the two prediction intervals, used as labels, not as values.
+_INTERVAL_NAMES = re.compile(
+    r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to)\s*(?:90|75)(?:st|nd|rd|th)?\b", re.IGNORECASE
+)
+
+
+def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
+    """Return one problem per number in the text that is not in the facts."""
+    allowed = _numbers_in_facts(facts)
+    problems: list[str] = []
+    for where, text in text_fields(explanation):
+        seen: set[Decimal] = set()
+        for value, token in numbers_in_text(text):
+            if value in allowed or value in seen:
+                continue
+            seen.add(value)
+            problems.append(f"{where}: {_explain(token, value, allowed)}")
+    return problems
+
+
+def _explain(token: str, value: Decimal, allowed: set[Decimal]) -> str:
+    converted_from = value / 100
+    if converted_from in allowed:
+        return (
+            f"{token} is not in the facts. It looks like {format(converted_from, 'f')} "
+            "converted (do not round, convert or compute numbers)."
+        )
+    return f"{token} does not appear in the facts."
+
+
+def text_fields(explanation: Explanation):
+    yield "summary", explanation.summary
+    for i, section in enumerate(explanation.sections):
+        yield f"sections.{i}.heading", section.heading
+        yield f"sections.{i}.body", section.body
+    yield "caveats", explanation.caveats
+
+
+def numbers_in_text(text: str):
+    text = _INTERVAL_NAMES.sub(" ", text)
+    for match in _NUMBER.finditer(text):
+        token = match.group(0)
+        yield Decimal(token.replace(",", "")), token
+
+
+def _numbers_in_facts(facts: Any) -> set[Decimal]:
+    """Every number in the facts: numeric values, and digits inside text values
+    (a location called "Region 12" makes 12 an allowed number)."""
+    found: set[Decimal] = set()
+    if isinstance(facts, bool):
+        return found
+    if isinstance(facts, (int, float)):
+        found.add(Decimal(str(facts)))
+    elif isinstance(facts, str):
+        found.update(value for value, _ in numbers_in_text(facts))
+    elif isinstance(facts, dict):
+        for value in facts.values():  # keys are field names, not values
+            found |= _numbers_in_facts(value)
+    elif isinstance(facts, (list, tuple)):
+        for value in facts:
+            found |= _numbers_in_facts(value)
+    return found

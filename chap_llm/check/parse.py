@@ -1,0 +1,115 @@
+"""Output check, step 1: is the reply valid JSON in the agreed shape?
+
+Strict on purpose. The only clean-up is removing a code fence that wraps the whole
+reply. Broken syntax (a missing bracket, a trailing comma) is never repaired: guessing
+at the structure of a health explanation could silently change its meaning.
+
+On failure the result says why. Problem messages never contain the reply text, because
+the reply holds location names and metrics.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from chap_llm.contracts.audience import SECTION_HEADINGS, validate_audience
+
+NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+# A reply that is nothing but one fenced block: ```json ... ``` (or ``` ... ```).
+_WHOLE_REPLY_FENCE = re.compile(r"\A\s*```(?:json)?[ \t]*\n(.*?)\n?```\s*\Z", re.DOTALL)
+
+
+class Section(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # extra keys would escape every other check
+
+    heading: NonEmptyText
+    body: NonEmptyText
+
+
+class Explanation(BaseModel):
+    """The JSON structure the system prompts ask the LLM for."""
+
+    model_config = ConfigDict(extra="forbid")  # extra keys would escape every other check
+
+    summary: NonEmptyText
+    sections: list[Section]
+    caveats: NonEmptyText
+
+
+class CheckResult(BaseModel):
+    status: Literal["ok", "failed"]
+    explanation: Explanation | None = None  # set only when status is "ok"
+    problems: list[str] = Field(default_factory=list)  # why it failed; empty when ok
+    # Kept for debugging. It holds location names, so it is left out of repr and model_dump.
+    raw_reply: str = Field(repr=False, exclude=True)
+
+
+def parse_reply(reply: str, audience: str) -> CheckResult:
+    """Parse the LLM reply and check its shape for the given audience."""
+    aud = validate_audience(audience)
+    problems: list[str] = []
+
+    data = _parse_json(reply, problems)
+    explanation = _validate_shape(data, problems) if not problems else None
+    if explanation is not None:
+        problems.extend(_check_headings(explanation, aud))
+
+    if problems:
+        return CheckResult(status="failed", problems=problems, raw_reply=reply)
+    return CheckResult(status="ok", explanation=explanation, raw_reply=reply)
+
+
+def _check_headings(explanation: Explanation, aud: str) -> list[str]:
+    """The sections must have exactly the headings for this audience, in order.
+
+    The problem names the expected headings, not the ones found (reply text is never quoted).
+    """
+    expected = SECTION_HEADINGS[aud]
+    found = tuple(section.heading for section in explanation.sections)
+    if found == expected:
+        return []
+    if not expected:
+        return [f"sections: the {aud} reply must have an empty sections list"]
+    return [f"sections: the {aud} reply must have exactly these headings, in this order: {', '.join(expected)}."]
+
+
+def _parse_json(reply: str, problems: list[str]):
+    text = reply
+    fenced = _WHOLE_REPLY_FENCE.match(reply)
+    if fenced:
+        text = fenced.group(1)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        problems.append(f"The reply is not valid JSON: {exc.msg} (line {exc.lineno}, column {exc.colno}).")
+        return None
+    except RecursionError:
+        problems.append("The reply is not valid JSON: it is nested too deeply.")
+        return None
+    except ValueError:  # for example an integer with more than 4300 digits
+        problems.append("The reply is not valid JSON: a number in it is too long.")
+        return None
+
+
+def _validate_shape(data, problems: list[str]) -> Explanation | None:
+    if not isinstance(data, dict):
+        problems.append(f"The reply must be a JSON object, not {type(data).__name__}.")
+        return None
+    try:
+        return Explanation.model_validate(data)
+    except ValidationError as exc:
+        # Use only the field path and a generic message, never the input value.
+        for error in exc.errors():
+            if error["type"] == "extra_forbidden":
+                # The last part of the path is a key the model wrote: it is not repeated.
+                path = ".".join(str(part) for part in error["loc"][:-1]) or "reply"
+                problems.append(f"{path}: unexpected key.")
+                continue
+            path = ".".join(str(part) for part in error["loc"])
+            problems.append(f"{path}: {error['msg']}")
+        return None
