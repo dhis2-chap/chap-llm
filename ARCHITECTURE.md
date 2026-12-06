@@ -291,7 +291,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [X] Tests: global metrics match `metrics.csv`; per-location averages match global; `specificity=None` case; short-baseline flag
 - [X] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/_thresholds.py` are provisional
 - [X] Prompt templates (all three audiences) — `chap_llm/prompt/`
-- [ ] Provider-agnostic LLM client
+- [X] Provider-agnostic LLM client
 - [ ] `ExplanationResponse` contract + output check
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
 - [ ] `load_alarm()` + alarm facts + alarm prompt

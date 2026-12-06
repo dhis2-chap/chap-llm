@@ -124,13 +124,17 @@ def test_read_timeout_names_the_timeout_and_value():
         client.complete(SYSTEM, USER)
 
 
-def test_non_200_gives_status_and_body_cut_to_500_characters():
-    client = make_client(always(status=500, text="x" * 2000))
+def test_non_200_gives_the_status_but_not_the_server_body():
+    client = make_client(always(status=400, text="the server echoes Vientiane"))
     with pytest.raises(LLMError) as info:
         client.complete(SYSTEM, USER)
     message = str(info.value)
-    assert "HTTP 500" in message
-    assert "x" * 500 in message and "x" * 501 not in message
+    assert "HTTP 400" in message
+    assert "Vientiane" not in message
+
+
+def test_a_usage_field_that_is_not_an_object_does_not_break_a_good_reply():
+    assert make_client(always(json_body=reply("ok", usage="n/a"))).complete(SYSTEM, USER) == "ok"
 
 
 @pytest.mark.parametrize("handler", [
@@ -188,6 +192,17 @@ def test_no_retries_by_default():
     with pytest.raises(LLMError, match="HTTP 429"):
         make_client(handler).complete(SYSTEM, USER)
     assert handler.calls == 1
+
+
+@pytest.mark.parametrize("header, expected", [("7", 7.0), ("9999", 60.0), ("soon", 2.0)])
+def test_retry_waits_for_retry_after_capped_at_60_seconds(monkeypatch, header, expected):
+    waits = []
+    monkeypatch.setattr("chap_llm.llm.client.time.sleep", waits.append)
+    answers = iter([httpx.Response(429, headers={"retry-after": header}, json={}), httpx.Response(200, json=reply())])
+    config = LLMConfig(base_url="http://localhost:11434/v1", model="m", max_retries=1, retry_delay=2.0)
+    client = OpenAICompatibleClient(config, transport=httpx.MockTransport(lambda request: next(answers)))
+    client.complete(SYSTEM, USER)
+    assert waits == [expected]
 
 
 def test_when_retries_run_out_the_last_status_is_reported():

@@ -58,3 +58,17 @@ def test_other_hosts_are_not_trusted(base_url):
 def test_host_listed_in_trusted_hosts_is_trusted():
     config = make_config(base_url="http://ollama:11434/v1", trusted_hosts=["ollama"])
     assert config.is_trusted_host()
+
+
+def test_api_key_is_refused_over_plain_http_to_an_untrusted_host():
+    with pytest.raises(ValidationError, match="only sent over https"):
+        make_config(base_url="http://api.example.com/v1", api_key=SecretStr("sk-test"))
+
+
+@pytest.mark.parametrize("base_url, trusted", [
+    ("https://api.example.com/v1", []),
+    ("http://localhost:11434/v1", []),
+    ("http://ollama:11434/v1", ["ollama"]),
+])
+def test_api_key_is_allowed_over_https_or_to_a_trusted_host(base_url, trusted):
+    assert make_config(base_url=base_url, trusted_hosts=trusted, api_key=SecretStr("sk-test")).api_key is not None

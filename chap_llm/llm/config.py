@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
 
 class LLMConfig(BaseModel):
@@ -42,6 +42,12 @@ class LLMConfig(BaseModel):
         if not urlparse(value).hostname:
             raise ValueError("base_url must include a host, for example http://localhost:11434/v1")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _key_only_over_https_or_trusted_host(self) -> LLMConfig:
+        if self.api_key is not None and not self.is_trusted_host() and urlparse(self.base_url).scheme != "https":
+            raise ValueError("An api_key is only sent over https, or to a local or trusted host.")
+        return self
 
     @property
     def host(self) -> str:

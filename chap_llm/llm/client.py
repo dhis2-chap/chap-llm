@@ -18,7 +18,7 @@ from chap_llm.llm.config import LLMConfig
 logger = logging.getLogger(__name__)
 
 RETRY_STATUS_CODES = {429, 503, 529}  # rate limited / unavailable / overloaded
-MAX_ERROR_BODY_CHARS = 500
+MAX_RETRY_WAIT = 60.0  # never wait longer than this, whatever Retry-After says
 
 
 class LLMError(Exception):
@@ -96,10 +96,18 @@ class OpenAICompatibleClient:
                 return response
             can_retry = response.status_code in RETRY_STATUS_CODES and attempt < self._config.max_retries
             if not can_retry:
-                text = response.text[:MAX_ERROR_BODY_CHARS]
-                raise LLMError(f"LLM server at {self._config.base_url} returned HTTP {response.status_code}: {text}")
+                # The server's error body is left out: some servers echo the rejected input.
+                raise LLMError(f"LLM server at {self._config.base_url} returned HTTP {response.status_code}.")
             attempt += 1
-            time.sleep(self._config.retry_delay)
+            time.sleep(self._retry_wait(response))
+
+    def _retry_wait(self, response: httpx.Response) -> float:
+        """Seconds to wait: Retry-After if the server sent a number, else retry_delay."""
+        try:
+            wait = float(response.headers["retry-after"])
+        except (KeyError, ValueError):
+            return self._config.retry_delay
+        return min(max(wait, 0.0), MAX_RETRY_WAIT)
 
     def _post_once(self, body: dict) -> httpx.Response:
         c = self._config
@@ -138,7 +146,9 @@ class OpenAICompatibleClient:
         return content
 
     def _log_call(self, response: httpx.Response, started: float) -> None:
-        usage = response.json().get("usage") or {}
+        usage = response.json().get("usage")
+        if not isinstance(usage, dict):
+            usage = {}
         logger.info(
             "LLM call: host=%s model=%s duration_ms=%d prompt_tokens=%s completion_tokens=%s",
             self._config.host,
