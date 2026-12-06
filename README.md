@@ -26,9 +26,47 @@ The facts layer classifies all numbers in code before anything reaches the LLM. 
 
 ## Privacy
 
-The LLM runs locally, under the control of whoever deploys Chap (team decision 2026-11-25). `chap-llm` does not call external LLM APIs and does not anonymize location names. The facts layer sends derived, aggregated metrics only — never raw case counts or patient data.
+The LLM runs locally, under the control of whoever deploys Chap (team decision 2026-11-25). In production `chap-llm` does not call external LLM APIs, and it does not anonymize location names. The facts layer sends derived, aggregated metrics only — never raw case counts or patient data.
 
-The LLM client must document this rule in its config and log a warning when its `base_url` is not a local host. For development, an external API may be used with example data only. See "Privacy" in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+The LLM client must document this rule in its config and log a warning when its `base_url` is not a local host. In production the LLM runs only on a host the deployer controls. During development two backends are allowed: a local Ollama server, or Claude through Anthropic's OpenAI-compatible endpoint. Claude is only for example or synthetic data (such as the Laos example, or larger data we generate ourselves), never real country data. See "Privacy" in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+## Development backends
+
+Both backends use the same code and the same protocol (`POST {base_url}/chat/completions`). Switching between them, or to a production host, is a config change only.
+
+Local Ollama (no API key):
+
+```python
+from chap_llm.llm.config import LLMConfig
+
+config = LLMConfig(base_url="http://localhost:11434/v1", model="<ollama-model>")
+```
+
+Claude, with example or synthetic data only:
+
+```python
+from pydantic import SecretStr
+from chap_llm.llm.config import LLMConfig
+
+config = LLMConfig(
+    base_url="https://api.anthropic.com/v1",
+    model="<claude-model>",
+    api_key=SecretStr("<your key, read from the environment, never committed>"),
+    temperature=None,  # newer Claude models reject the temperature parameter
+    max_retries=1,
+)
+```
+
+Check a backend by hand with the smoke script. It sends one tiny prompt with no data in it and prints the reply, duration and token counts:
+
+```bash
+uv run python scripts/smoke_llm.py --backend ollama --model qwen2.5:3b
+ANTHROPIC_API_KEY=... uv run python scripts/smoke_llm.py --backend claude --model <claude-model>
+```
+
+For Ollama, start the server and pull the model first (`ollama pull qwen2.5:3b`). Never commit a key; `.env` is gitignored.
+
+Creating a client for a host that is not local logs a warning. Against `api.anthropic.com` that warning is expected during development.
 
 ## Development
 

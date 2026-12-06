@@ -37,15 +37,15 @@ flowchart LR
     H -.tests.-> G
 ```
 
-| Layer | Responsibility | Must NOT |
-|---|---|---|
-| Adapter | Read Chap output, call Chap's own code, fill the contract | Interpret results, call an LLM |
-| Contract | Pydantic models: the only format the rest of the system knows | Contain prose |
-| Facts layer | Turn numbers into facts in code ("underestimates", "too few outbreaks to judge") | Call an LLM |
-| Prompt | Audience profile + template + selected facts | Compute anything |
-| LLM client | Provider-agnostic call, structured JSON output | Be tied to one vendor |
-| Output check | Verify numbers and alert status in the text match the input; fallback | |
-| Eval harness | Deterministic checks → LLM-as-judge with rubric → human calibration | |
+| Layer        | Responsibility                                                                   | Must NOT                       |
+| ------------ | -------------------------------------------------------------------------------- | ------------------------------ |
+| Adapter      | Read Chap output, call Chap's own code, fill the contract                        | Interpret results, call an LLM |
+| Contract     | Pydantic models: the only format the rest of the system knows                    | Contain prose                  |
+| Facts layer  | Turn numbers into facts in code ("underestimates", "too few outbreaks to judge") | Call an LLM                    |
+| Prompt       | Audience profile + template + selected facts                                     | Compute anything               |
+| LLM client   | Provider-agnostic call, returns the model's reply as a string (JSON text, not parsed here) | Be tied to one vendor, parse or check the reply |
+| Output check | Verify numbers and alert status in the text match the input; fallback            |                                |
+| Eval harness | Deterministic checks → LLM-as-judge with rubric → human calibration            |                                |
 
 ## Principles
 
@@ -61,11 +61,11 @@ flowchart LR
 
 Audience is a parameter passed by the caller — never inferred automatically.
 
-| Value | Reader | Focus |
-|---|---|---|
-| `epidemiologist` | Technical — understands CRPS, sensitivity, baselines | Full metric detail, caveats, methodology |
-| `district_health_officer` | Operational — acts on alerts | Whether the model can be trusted for decisions, what alerts mean |
-| `decision_maker` | Strategic — allocates resources | High-level reliability, what the system does and doesn't know |
+| Value                       | Reader                                                | Focus                                                            |
+| --------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
+| `epidemiologist`          | Technical — understands CRPS, sensitivity, baselines | Full metric detail, caveats, methodology                         |
+| `district_health_officer` | Operational — acts on alerts                         | Whether the model can be trusted for decisions, what alerts mean |
+| `decision_maker`          | Strategic — allocates resources                      | High-level reliability, what the system does and doesn't know    |
 
 The facts layer filters which facts are included per audience. The prompt template sets tone and detail level.
 
@@ -120,6 +120,7 @@ Both a CLI adapter (reads `.nc` files) and an API adapter (reads live `AlertPoli
 `load_evaluation()` steps: open and validate the `.nc` file → `calculate_metrics()` (global, per location, per horizon) → thresholds and alerts via `label_cells()` / `score()` with an in-memory `AlertLevel` → metadata → contract.
 
 Chap imports used:
+
 ```python
 from chap_core.assessment.evaluation import Evaluation
 from chap_core.assessment.metrics import available_metrics, calculate_metrics
@@ -144,10 +145,10 @@ Three separate system prompt files — one per audience. Audiences differ enough
 
 ### System prompt vs user prompt
 
-| Part | Contains | Must NOT contain |
-|---|---|---|
+| Part          | Contains                                                                                                            | Must NOT contain               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | System prompt | Role definition, output schema, rules (never invent numbers, never name a location that is not in `source_facts`) | Any facts from this evaluation |
-| User prompt | The `source_facts` dict for this specific evaluation, injected as structured text | Instructions or rules |
+| User prompt   | The `source_facts` dict for this specific evaluation, injected as structured text                                 | Instructions or rules          |
 
 ### Output format
 
@@ -165,6 +166,7 @@ The LLM returns a JSON dict. The schema is defined in the system prompt via a JS
 ```
 
 `sections` is audience-dependent:
+
 - `epidemiologist` — Accuracy, Calibration, Interval coverage, Outbreak detection
 - `district_health_officer` — Alert reliability, Limitations
 - `decision_maker` — `sections` is empty; only `summary` and `caveats` are used
@@ -189,19 +191,19 @@ The LLM returns a JSON dict. The schema is defined in the system prompt via a JS
 
 ## Decisions
 
-| Decision | Reason |
-|---|---|
-| Build against chap-core v2.7.0.dev0 (editable install) | Code read = code run |
-| Do not use `outbreak_detection.py` (mean + 2×std) | Removed from dev; current Chap uses `AlertPolicy` |
-| Alerts use `local_default` policy (percentile 75, baseline 5 years, exceedance 0.5) | No DB/API yet; recorded explicitly in the contract via `AlertPolicyInfo.source` |
-| Adapter reads `.nc`, not `metrics.csv` | The CSV loses per-location and per-horizon detail |
-| Contract includes `n_outbreaks`, `n_alerts`, `n_evaluated` | Rates on few events are misleading without counts |
-| `baseline_years_used` computed from actual data, not header | Header `historical_context_periods` overstates the data available |
-| XAI contract designed only after inspecting LIME output | Avoid designing for an unseen format |
-| Provider-agnostic LLM client (any local backend) | Chap runs locally in countries; data sovereignty and cost |
-| `source_facts` returned in every response | Enables output check and prompt debugging without re-running |
-| chap_llm returns JSON, frontend renders | Separation of concerns; Modeling App uses Highcharts |
-| Local LLM only; no anonymization; external API only for dev with example data | Team decision 2026-11-25: data stays on the deployer's infrastructure, so location names are kept. Client warns on a non-local host |
+| Decision                                                                              | Reason                                                                                                                              |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Build against chap-core v2.7.0.dev0 (editable install)                                | Code read = code run                                                                                                                |
+| Do not use `outbreak_detection.py` (mean + 2×std)                                  | Removed from dev; current Chap uses `AlertPolicy`                                                                                 |
+| Alerts use `local_default` policy (percentile 75, baseline 5 years, exceedance 0.5) | No DB/API yet; recorded explicitly in the contract via `AlertPolicyInfo.source`                                                   |
+| Adapter reads `.nc`, not `metrics.csv`                                            | The CSV loses per-location and per-horizon detail                                                                                   |
+| Contract includes `n_outbreaks`, `n_alerts`, `n_evaluated`                      | Rates on few events are misleading without counts                                                                                   |
+| `baseline_years_used` computed from actual data, not header                         | Header `historical_context_periods` overstates the data available                                                                 |
+| XAI contract designed only after inspecting LIME output                               | Avoid designing for an unseen format                                                                                                |
+| Provider-agnostic LLM client (any local backend)                                      | Chap runs locally in countries; data sovereignty and cost                                                                           |
+| `source_facts` returned in every response                                           | Enables output check and prompt debugging without re-running                                                                        |
+| chap_llm returns JSON, frontend renders                                               | Separation of concerns; Modeling App uses Highcharts                                                                                |
+| Local LLM only in production; in development local Ollama or Claude (example or synthetic data only), no anonymization | Team decision 2026-11-25: data stays on the deployer's infrastructure, so location names are kept. Client warns on a non-local host |
 
 ## Privacy — where the LLM runs
 
@@ -213,16 +215,16 @@ The facts layer is still the data-minimization boundary. It gives the LLM client
 
 ### What the facts layer sends
 
-| Data type | Example | Sent? |
-|---|---|---|
-| Location names | "Vientiane" | yes, in per-location detail (epidemiologist audience) |
-| Model name / version | "chap_ewars_v2" | yes — not health data |
-| Case counts | 142 cases | never — only derived metrics |
-| Metric values | CRPS=0.45, MAE=12.3 | yes — aggregated |
-| Sensitivity / specificity | 0.80 / None | yes — no individual records |
-| Baseline years, split dates | 2010–2011 | yes — calendar metadata |
-| Alert counts | tp=4, fp=1 | yes — aggregated counts |
-| Patient-level or individual data, model training data | — | never |
+| Data type                                             | Example             | Sent?                                                 |
+| ----------------------------------------------------- | ------------------- | ----------------------------------------------------- |
+| Location names                                        | "Vientiane"         | yes, in per-location detail (epidemiologist audience) |
+| Model name / version                                  | "chap_ewars_v2"     | yes — not health data                                |
+| Case counts                                           | 142 cases           | never — only derived metrics                         |
+| Metric values                                         | CRPS=0.45, MAE=12.3 | yes — aggregated                                     |
+| Sensitivity / specificity                             | 0.80 / None         | yes — no individual records                          |
+| Baseline years, split dates                           | 2010–2011          | yes — calendar metadata                              |
+| Alert counts                                          | tp=4, fp=1          | yes — aggregated counts                              |
+| Patient-level or individual data, model training data | —                  | never                                                 |
 
 ### LLM client requirements
 
@@ -233,7 +235,7 @@ The client is provider-agnostic: any local server (Ollama, vLLM, llama.cpp, or a
 
 ### Development and prototyping
 
-Developers may use an external API (for example Claude) while prototyping, **only with the example data** (the Laos `eval.nc`), never with real country data. This is a development convenience, not a deployment mode; production use goes through a local LLM.
+Developers may use either a local Ollama server or Claude (through Anthropic's OpenAI-compatible endpoint) while prototyping. Claude is allowed **only with example or synthetic data** (the Laos `eval.nc`, or larger data we generate ourselves), never with real country data. The code is the same for both backends: switching is a config change. This is a development convenience, not a deployment mode; production use goes through a local LLM on a host the deployer controls.
 
 ## Keeping up with chap-core changes
 
@@ -284,12 +286,12 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 
 ## Status
 
-- [x] chap-core v2.7.0.dev0 installed from clone; example evaluation run
-- [x] `load_evaluation()` — global, per-location, per-horizon metrics, alert data, metadata
-- [x] Tests: global metrics match `metrics.csv`; per-location averages match global; `specificity=None` case; short-baseline flag
-- [x] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/_thresholds.py` are provisional
-- [x] Prompt templates (all three audiences) — `chap_llm/prompt/`
-- [ ] Provider-agnostic LLM client
+- [X] chap-core v2.7.0.dev0 installed from clone; example evaluation run
+- [X] `load_evaluation()` — global, per-location, per-horizon metrics, alert data, metadata
+- [X] Tests: global metrics match `metrics.csv`; per-location averages match global; `specificity=None` case; short-baseline flag
+- [X] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/_thresholds.py` are provisional
+- [X] Prompt templates (all three audiences) — `chap_llm/prompt/`
+- [X] Provider-agnostic LLM client
 - [ ] `ExplanationResponse` contract + output check
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
 - [ ] `load_alarm()` + alarm facts + alarm prompt

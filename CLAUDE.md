@@ -9,7 +9,7 @@ Sjekk `FINDINGS.md` (gitignored, lokal) for funn fra tidligere økter.
 - **Gjenbruk chap-core.** Metrikker, terskler og scoring reimplementeres ikke.
 - **Koden regner, LLM-en formulerer.** Alle tall og klassifiseringer gjøres i kode (facts-laget) før LLM-kallet.
 - **Ingen leverandørbinding.** LLM-klienten er leverandøruavhengig og støtter alle lokale LLM-backends (Ollama, vLLM, llama.cpp, OpenAI-kompatible endepunkt) — ikke lås til én.
-- **Privacy.** LLM-en kjører lokalt, under driftsansvarliges kontroll (teamvedtak 2026-11-25). chap_llm kaller ikke eksterne LLM-API-er og anonymiserer ikke stedsnavn. Facts-laget sender kun avledede, aggregerte metrikker — aldri rå caseantall eller pasientdata. Klienten dokumenterer dette i config og logger en advarsel når host ikke er lokal. Eksternt API (f.eks. Claude) kun i utvikling, kun med eksempeldata. Se "Privacy" i `ARCHITECTURE.md`.
+- **Privacy.** LLM-en kjører lokalt, under driftsansvarliges kontroll (teamvedtak 2026-11-25). I produksjon kaller chap_llm ikke eksterne LLM-API-er, og den anonymiserer ikke stedsnavn. Facts-laget sender kun avledede, aggregerte metrikker — aldri rå caseantall eller pasientdata. Klienten dokumenterer dette i config og logger en advarsel når host ikke er lokal. I utvikling kan klienten bruke lokal Ollama eller Claude via det OpenAI-kompatible endepunktet; Claude kun med eksempel- eller syntetiske data, aldri ekte landdata. Byttet er kun config. Se "Privacy" i `ARCHITECTURE.md`.
 - **Test før du går videre.** Ny kode → pytest-tester → grønt → neste steg.
 - **Visualisering.** `chap_llm` returnerer JSON. Frontend renderer. Ingen PNG/HTML her.
 

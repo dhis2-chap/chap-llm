@@ -75,7 +75,9 @@ These come from `CLAUDE.md` and `ARCHITECTURE.md` and are worth a look in every 
   The facts layer sends derived, aggregated metrics only: no raw case counts, no
   patient-level data. Check that any new field in the facts or prompt respects this.
   The LLM client must document the rule in its config and warn when the host is not
-  local.
+  local. Development exception: Claude (through the OpenAI-compatible endpoint) is
+  allowed during development with example or synthetic data only, never real country
+  data. Production config must point to a host the deployer controls.
 - **No vendor lock-in.** The LLM client works with any local backend (Ollama, vLLM,
   llama.cpp, OpenAI-compatible endpoints). No provider-specific code outside the
   client's adapters.
