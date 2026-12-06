@@ -31,7 +31,7 @@ def check_statuses(explanation: Explanation, facts: dict[str, Any]) -> list[str]
             if word in allowed or word in reported:
                 continue
             reported.add(word)
-            problems.append(f"{where}: '{word}' is not a status, code or field in the facts.")
+            problems.append(f"{where}: a snake_case word is not a status, code or field in the facts.")
     return problems
 
 

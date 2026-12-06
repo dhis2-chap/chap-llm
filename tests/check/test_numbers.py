@@ -107,9 +107,9 @@ def test_problem_names_the_field_and_never_quotes_the_text():
 
 # ── when it runs ──────────────────────────────────────────────────────────────
 
-def test_without_facts_the_numbers_are_not_checked():
-    reply = json.dumps({"summary": "99", "sections": [], "caveats": "88"})
-    assert check_reply(reply, "decision_maker").status == "ok"
+def test_facts_are_required():
+    with pytest.raises(TypeError):
+        check_reply("{}", "decision_maker")
 
 
 def test_a_reply_that_fails_to_parse_is_reported_without_a_number_check():
@@ -137,3 +137,11 @@ def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):
     reply = (DATA / "claude_epidemiologist.json").read_text()
     result = check_reply(reply, "epidemiologist", laos_facts)
     assert result.status == "ok", result.problems
+
+
+@pytest.mark.parametrize("text", [
+    "The 10th to 90th percentile interval was checked.",
+    "The 10—90 and 25/75 intervals were checked.",
+])
+def test_other_spellings_of_the_interval_names_are_not_numbers(text):
+    assert check(body=text).status == "ok"

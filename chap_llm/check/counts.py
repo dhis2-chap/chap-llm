@@ -36,7 +36,7 @@ _NUMBER_BEFORE_PHRASE = re.compile(
 )
 
 # The short codes: the number comes right after them ("fp 0", "fp: 0", "fp=0").
-_CODE_THEN_NUMBER = re.compile(r"\b(tp|fp|fn|tn)\b\s*[:=]?\s*(\d+)(?![\w.])", re.IGNORECASE)
+_CODE_THEN_NUMBER = re.compile(r"\b(tp|fp|fn|tn)\b\s*[:=]?\s*(\d+)(?!\w|\.\d)", re.IGNORECASE)
 
 
 def check_counts(explanation: Explanation, facts: dict[str, Any]) -> list[str]:

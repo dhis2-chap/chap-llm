@@ -16,11 +16,11 @@ FACTS = {
     "accuracy": {"crps_status": "low_error", "crps_norm": 0.123},
     "interval_coverage": {"status_10_90": "well_calibrated"},
     "outbreak_detection": {"counts": {"tp": 5, "fp": 0, "fn": 1, "tn": 0}},
-    "caveats": [{"code": "short_baseline"}],
+    "caveats": ["short_baseline"],
 }
 
 
-def check(body="Fine.", summary="Fine.", caveats="Fine."):
+def check(body="Fine.", summary="Fine.", caveats="The baseline is short."):
     reply = json.dumps({
         "summary": summary,
         "sections": epidemiologist_sections(body),
@@ -70,7 +70,7 @@ def test_status_codes_and_field_names_from_the_facts_pass():
 
 def test_an_invented_status_is_caught():
     result = check(body="The error level is high_error.")
-    assert result.problems == ["sections.0.body: 'high_error' is not a status, code or field in the facts."]
+    assert result.problems == ["sections.0.body: a snake_case word is not a status, code or field in the facts."]
 
 
 def test_each_invented_status_is_reported_once_per_field():
@@ -92,3 +92,13 @@ def laos_facts(laos_evaluation):
 def test_real_claude_reply_has_no_false_alarms_from_counts_or_statuses(laos_facts):
     reply = (DATA / "claude_epidemiologist.json").read_text()
     assert check_reply(reply, "epidemiologist", laos_facts).status == "ok"
+
+
+def test_a_wrong_count_before_a_full_stop_is_caught():
+    result = check(body="Counts: tp 5, fn 3.")
+    assert result.status == "failed"
+    assert any("fn" in p and "= 1" in p for p in result.problems)
+
+
+def test_a_count_before_a_decimal_is_not_read_as_a_count():
+    assert check(body="The fn 0.123 value is the crps_norm.").status == "ok"

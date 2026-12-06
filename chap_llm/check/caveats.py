@@ -20,8 +20,8 @@ from chap_llm.check.parse import Explanation
 
 # Regex alternatives that count as mentioning each code (case-insensitive).
 _MENTIONS = {
-    "backtest_only": r"backtest|past performance|historical",
-    "thresholds_unvalidated": r"unvalidated|not (?:yet )?validated|provisional",
+    "backtest_only": r"backtest|past performance|historical|retrospective",
+    "thresholds_unvalidated": r"unvalidated|unverified|not (?:\w+ ){0,3}(?:validated|verified)|provisional|preliminary",
     "short_baseline": r"baseline|\d+ years? of (?:past |historical )?data|years? requested|requested years?",
     "no_outbreaks": r"no outbreaks?|no cases? (?:was|were) (?:an )?outbreaks?|outbreaks? (?:did not|never) occur",
     "few_outbreaks": r"few (?:\w+ )?outbreaks?|only \d+ outbreaks?|small number of outbreaks",
@@ -40,6 +40,7 @@ def check_caveats(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     for code in facts.get("caveats") or []:
         if not isinstance(code, str):
+            problems.append("caveats: the facts hold a caveat that is not a plain code, so it cannot be checked.")
             continue
         words = [code, code.replace("_", " ")]
         if code in _MENTIONS:

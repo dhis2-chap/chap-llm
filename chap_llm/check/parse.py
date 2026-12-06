@@ -41,7 +41,8 @@ class CheckResult(BaseModel):
     status: Literal["ok", "failed"]
     explanation: Explanation | None = None  # set only when status is "ok"
     problems: list[str] = Field(default_factory=list)  # why it failed; empty when ok
-    raw_reply: str  # kept for debugging. It holds location names: do not log it.
+    # Kept for debugging. It holds location names, so it is left out of repr and model_dump.
+    raw_reply: str = Field(repr=False, exclude=True)
 
 
 def parse_reply(reply: str, audience: str) -> CheckResult:

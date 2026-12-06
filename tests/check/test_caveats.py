@@ -71,3 +71,20 @@ def test_real_3b_reply_misses_the_baseline_and_model_version_caveats(laos_facts)
     problems = check_reply(reply, "epidemiologist", laos_facts).problems
     missed = [p.split("'")[1] for p in problems if p.startswith("caveats:") and "mention" in p]
     assert missed == ["short_baseline", "model_version_unknown"]
+
+
+@pytest.mark.parametrize("text", [
+    "These labels have not been validated by experts.",
+    "The bands are unverified.",
+    "The bands are preliminary.",
+])
+def test_other_ways_of_saying_unvalidated_pass(text):
+    reply = json.dumps({"summary": "Fine.", "sections": [], "caveats": text})
+    assert check_reply(reply, "decision_maker", {"caveats": ["thresholds_unvalidated"]}).status == "ok"
+
+
+def test_a_caveat_that_is_not_a_plain_code_is_reported():
+    reply = json.dumps({"summary": "Fine.", "sections": [], "caveats": "Fine."})
+    result = check_reply(reply, "decision_maker", {"caveats": [{"code": "short_baseline"}]})
+    assert result.status == "failed"
+    assert "cannot be checked" in result.problems[0]

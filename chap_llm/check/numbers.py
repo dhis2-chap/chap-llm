@@ -22,7 +22,9 @@ from chap_llm.check.parse import Explanation
 _NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)")
 
 # The names of the two prediction intervals, used as labels, not as values.
-_INTERVAL_NAMES = re.compile(r"\b(?:10\s*[-–]\s*90|25\s*[-–]\s*75)\b")
+_INTERVAL_NAMES = re.compile(
+    r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to)\s*(?:90|75)(?:st|nd|rd|th)?\b", re.IGNORECASE
+)
 
 
 def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:

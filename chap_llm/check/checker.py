@@ -12,11 +12,11 @@ from chap_llm.check.policy import check_policy
 from chap_llm.check.statuses import check_statuses
 
 
-def check_reply(reply: str, audience: str, facts: dict[str, Any] | None = None) -> CheckResult:
+def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult:
     """Check an LLM reply.
 
     Step 1 (always): valid JSON in the agreed shape. If this fails, nothing else runs.
-    Steps 2-6 (when ``facts`` is given), all run so the reader sees every problem at once:
+    Steps 2-6 (``facts`` is required, so none is skipped), all run so the reader sees every problem at once:
       2. every number in the text is in the facts
       3. outbreak counts (tp, fp, fn, tn) are used with the right label
       4. every snake_case status or code word is in the facts
@@ -24,7 +24,7 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any] | None = None) 
       6. the threshold strategy, and the baseline years when fewer were used, are stated
     """
     result = parse_reply(reply, audience)
-    if result.status == "failed" or facts is None:
+    if result.status == "failed":
         return result
 
     explanation = result.explanation
