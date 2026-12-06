@@ -102,3 +102,16 @@ def test_a_wrong_count_before_a_full_stop_is_caught():
 
 def test_a_count_before_a_decimal_is_not_read_as_a_count():
     assert check(body="The fn 0.123 value is the crps_norm.").status == "ok"
+
+
+def test_a_count_with_a_thousands_separator_is_read_whole():
+    facts = {**FACTS, "outbreak_detection": {"counts": {"tp": 5, "fp": 0, "fn": 1, "tn": 1234}}}
+    reply = json.dumps({
+        "summary": "Fine.",
+        "sections": epidemiologist_sections("There were 1,234 true negatives. tn 1,234."),
+        "caveats": "The baseline is short.",
+    })
+    assert check_reply(reply, "epidemiologist", facts).status == "ok"
+    wrong = reply.replace("1,234 true", "1,235 true")
+    problems = check_reply(wrong, "epidemiologist", facts).problems
+    assert any("1,235" in p and "tn = 1234" in p for p in problems)

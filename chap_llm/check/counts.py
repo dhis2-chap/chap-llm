@@ -30,13 +30,16 @@ _PHRASES = {
     "tn": r"true negatives?",
 }
 
+# A count may have thousands separators ("1,234"), as the number check allows.
+_COUNT = r"\d{1,3}(?:,\d{3})+|\d+"
+
 _NUMBER_BEFORE_PHRASE = re.compile(
-    r"(?<![\w.])(\d+)\s+(" + "|".join(f"(?P<{key}>{words})" for key, words in _PHRASES.items()) + r")\b",
+    r"(?<![\w.])(" + _COUNT + r")\s+(" + "|".join(f"(?P<{key}>{words})" for key, words in _PHRASES.items()) + r")\b",
     re.IGNORECASE,
 )
 
 # The short codes: the number comes right after them ("fp 0", "fp: 0", "fp=0").
-_CODE_THEN_NUMBER = re.compile(r"\b(tp|fp|fn|tn)\b\s*[:=]?\s*(\d+)(?!\w|\.\d)", re.IGNORECASE)
+_CODE_THEN_NUMBER = re.compile(r"\b(tp|fp|fn|tn)\b\s*[:=]?\s*(" + _COUNT + r")(?!\w|\.\d)", re.IGNORECASE)
 
 
 def check_counts(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
@@ -46,7 +49,7 @@ def check_counts(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     for where, text in text_fields(explanation):
         for key, number, label in _counts_in_text(text):
             actual = counts.get(key)
-            if actual is None or Decimal(number) == Decimal(str(actual)):
+            if actual is None or Decimal(number.replace(",", "")) == Decimal(str(actual)):
                 continue
             problems.append(f"{where}: {label} is given as {number}, but the facts say {key} = {actual}.")
     return problems
