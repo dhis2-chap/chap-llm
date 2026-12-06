@@ -3,7 +3,7 @@
     uv run python scripts/explain_evaluation.py --model qwen2.5:3b --audience epidemiologist
 
 Defaults to the committed Laos example and a local Ollama server (use --backend claude
-for Claude, with example data only). Development only: the output check so far tests
+for Claude: it only runs on files listed in tests/data/example_hashes.txt). Development only: the output check so far tests
 that the reply is valid JSON in the agreed shape, that every number is in the facts,
 that outbreak counts (tp, fp, fn, tn) carry the right label, that every status word is
 in the facts, that every caveat code is mentioned and that the threshold strategy and
@@ -15,6 +15,7 @@ import argparse
 import logging
 import os
 import sys
+from pathlib import Path
 
 from pydantic import SecretStr
 
@@ -23,7 +24,28 @@ from chap_llm.check import check_reply
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMError, OpenAICompatibleClient
 from chap_llm.llm.config import LLMConfig
+from chap_llm.llm.example_data import is_approved_example
 from chap_llm.prompt import build_prompt
+
+
+APPROVED_LIST = Path(__file__).resolve().parent.parent / "tests" / "data" / "example_hashes.txt"
+
+
+def require_approved_example(nc_path: str) -> None:
+    """Stop unless the file is on the approved example list: Claude never gets real data."""
+    if not Path(nc_path).is_file():
+        sys.exit(f"STOPPED: {nc_path} does not exist.")
+    if not is_approved_example(nc_path, APPROVED_LIST):
+        sys.exit(
+            f"STOPPED: nothing was sent. {nc_path} is not on the approved example list.\n"
+            "Claude is an external service and may only get example or synthetic data, never real\n"
+            "country data (privacy rule, CLAUDE.md). If this file is example or synthetic data:\n"
+            f"  1. run: shasum -a 256 {nc_path}\n"
+            "  2. add the hash and a note to tests/data/example_hashes.txt\n"
+            "  3. explain in the pull request why it is not real data, so a reviewer checks it.\n"
+            "If it is real data, use --backend ollama (local) instead."
+        )
+    print(f"{nc_path} is on the approved example list. Its facts will be sent to Claude.")
 
 
 def main() -> None:
@@ -34,6 +56,9 @@ def main() -> None:
     parser.add_argument("--backend", choices=["ollama", "claude"], default="ollama")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    if args.backend == "claude":
+        require_approved_example(args.nc)
 
     facts = build_evaluation_facts(load_evaluation(args.nc), args.audience)
     system, user = build_prompt(facts, args.audience)
