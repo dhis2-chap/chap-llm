@@ -14,7 +14,7 @@ import json
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chap_llm.contracts.audience import SECTION_HEADINGS, validate_audience
 
@@ -25,12 +25,16 @@ _WHOLE_REPLY_FENCE = re.compile(r"\A\s*```(?:json)?[ \t]*\n(.*?)\n?```\s*\Z", re
 
 
 class Section(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # extra keys would escape every other check
+
     heading: NonEmptyText
     body: NonEmptyText
 
 
 class Explanation(BaseModel):
     """The JSON structure the system prompts ask the LLM for."""
+
+    model_config = ConfigDict(extra="forbid")  # extra keys would escape every other check
 
     summary: NonEmptyText
     sections: list[Section]
@@ -83,6 +87,9 @@ def _parse_json(reply: str, problems: list[str]):
         return json.loads(text)
     except json.JSONDecodeError as exc:
         problems.append(f"The reply is not valid JSON: {exc.msg} (line {exc.lineno}, column {exc.colno}).")
+        return None
+    except RecursionError:
+        problems.append("The reply is not valid JSON: it is nested too deeply.")
         return None
 
 

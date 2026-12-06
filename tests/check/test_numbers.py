@@ -145,3 +145,11 @@ def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):
 ])
 def test_other_spellings_of_the_interval_names_are_not_numbers(text):
     assert check(body=text).status == "ok"
+
+
+def test_an_ordinal_is_not_a_number():
+    assert check(body="The 4th split and the 3rd and 14th horizons were used.").status == "ok"
+
+
+def test_a_wrong_number_next_to_an_ordinal_is_still_caught():
+    assert check(body="The 4th split had 99 cases.").status == "failed"

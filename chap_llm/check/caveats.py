@@ -38,11 +38,14 @@ def check_caveats(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return one problem per caveat code in the facts that the caveats text does not mention."""
     text = explanation.caveats.lower()
     problems: list[str] = []
-    for code in facts.get("caveats") or []:
+    codes = facts.get("caveats") or []
+    if isinstance(codes, str):
+        codes = [codes]
+    for code in codes:
         if not isinstance(code, str):
             problems.append("caveats: the facts hold a caveat that is not a plain code, so it cannot be checked.")
             continue
-        words = [code, code.replace("_", " ")]
+        words = [re.escape(code), re.escape(code.replace("_", " "))]
         if code in _MENTIONS:
             words.append(_MENTIONS[code])
         if not re.search("|".join(words), text, re.IGNORECASE):

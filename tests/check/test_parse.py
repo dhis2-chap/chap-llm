@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from chap_llm.check.parse import parse_reply
+from chap_llm.contracts.audience import SECTION_HEADINGS
 from tests.check.helpers import epidemiologist_sections
 
 DATA = Path(__file__).parent / "data"
@@ -120,3 +121,22 @@ def test_raw_reply_is_not_in_repr_or_model_dump():
     result = parse_reply("Vientiane, not json", "epidemiologist")
     assert "Vientiane" not in repr(result)
     assert "raw_reply" not in result.model_dump()
+
+
+def test_a_deeply_nested_reply_fails_instead_of_crashing():
+    result = parse_reply("[" * 100000, "epidemiologist")
+    assert result.status == "failed"
+    assert "nested too deeply" in result.problems[0]
+
+
+def test_an_extra_key_in_the_reply_fails():
+    reply = json.dumps({"summary": "ok", "sections": [], "caveats": "ok", "note": "Sensitivity was 93.3 %"})
+    result = parse_reply(reply, "decision_maker")
+    assert result.status == "failed"
+    assert "note" in result.problems[0] and "93.3" not in result.problems[0]
+
+
+def test_an_extra_key_in_a_section_fails():
+    sections = [{"heading": h, "body": "ok", "extra": "x"} for h in SECTION_HEADINGS["district_health_officer"]]
+    reply = json.dumps({"summary": "ok", "sections": sections, "caveats": "ok"})
+    assert parse_reply(reply, "district_health_officer").status == "failed"

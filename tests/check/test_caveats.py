@@ -88,3 +88,15 @@ def test_a_caveat_that_is_not_a_plain_code_is_reported():
     result = check_reply(reply, "decision_maker", {"caveats": [{"code": "short_baseline"}]})
     assert result.status == "failed"
     assert "cannot be checked" in result.problems[0]
+
+
+def test_caveats_given_as_one_string_are_checked_as_one_code():
+    reply = json.dumps({"summary": "Fine.", "sections": [], "caveats": "Fine."})
+    result = check_reply(reply, "decision_maker", {"caveats": "backtest_only"})
+    assert len(result.problems) == 1 and "backtest_only" in result.problems[0]
+
+
+def test_a_code_with_a_regex_character_does_not_crash():
+    reply = json.dumps({"summary": "Fine.", "sections": [], "caveats": "Fine."})
+    result = check_reply(reply, "decision_maker", {"caveats": ["x(y"]})
+    assert result.status == "failed"

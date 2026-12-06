@@ -21,6 +21,7 @@ from pydantic import SecretStr
 
 from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.check import check_reply
+from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMError, OpenAICompatibleClient
 from chap_llm.llm.config import LLMConfig
@@ -32,7 +33,11 @@ APPROVED_LIST = Path(__file__).resolve().parent.parent / "tests" / "data" / "exa
 
 
 def require_approved_example(nc_path: str) -> None:
-    """Stop unless the file is on the approved example list: Claude never gets real data."""
+    """Stop unless the file is on the approved example list: Claude never gets real data.
+
+    The guard covers this script only: the client and LLMConfig do not check the data.
+    The file is hashed here and read again by load_evaluation, so do not change it in between.
+    """
     if not Path(nc_path).is_file():
         sys.exit(f"STOPPED: {nc_path} does not exist.")
     if not is_approved_example(nc_path, APPROVED_LIST):
@@ -51,7 +56,7 @@ def require_approved_example(nc_path: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True)
-    parser.add_argument("--audience", default="epidemiologist")
+    parser.add_argument("--audience", choices=AUDIENCES, default="epidemiologist")
     parser.add_argument("--nc", default="tests/data/eval.nc")
     parser.add_argument("--backend", choices=["ollama", "claude"], default="ollama")
     args = parser.parse_args()
