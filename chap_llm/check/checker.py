@@ -25,6 +25,10 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
     codes in ``facts["caveats"]`` (in the audience's wording) are attached to the result.
     Bad caveat codes in the facts are a bug and raise ValueError, whatever the reply is.
+
+    Known gap: for the decision maker, nothing checks that the reply leaves the alert
+    policy out. A reply that states it differently from the code-written sentence can
+    pass if its numbers are in the facts (for example "a 5-year baseline").
     """
     alert_policy = (facts.get("outbreak_detection") or {}).get("alert_policy")
     caveats = build_caveats(facts.get("caveats", []), audience, alert_policy)

@@ -69,7 +69,7 @@ def test_a_decision_maker_reply_does_not_have_to_state_the_alert_policy():
     facts = {"caveats": ["short_baseline"], "outbreak_detection": {"alert_policy": POLICY}}
     result = check_reply(json.dumps({"summary": "Fine.", "sections": []}), "decision_maker", facts)
     assert result.status == "ok", result.problems
-    assert [c.code for c in result.caveats] == ["alert_policy", "short_baseline"]
+    assert [c.code for c in result.caveats] == ["alert_policy"]  # it replaces short_baseline
 
 
 def test_other_audiences_still_have_to_state_it():

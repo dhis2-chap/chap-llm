@@ -106,7 +106,14 @@ def test_bad_caveat_codes_stop_before_the_llm_call(codes):
 @pytest.mark.parametrize("audience", AUDIENCES)
 def test_only_audiences_that_write_the_alert_policy_are_told_to(audience):
     from chap_llm.facts.caveats import POLICY_STATED_BY_CODE
-    from chap_llm.prompt._shared import POLICY_RULE
 
     _, system, _ = _prompts(audience)
-    assert (POLICY_RULE in system) == (audience not in POLICY_STATED_BY_CODE)
+    told = "Always state the threshold strategy" in system
+    assert told == (audience not in POLICY_STATED_BY_CODE)
+
+
+def test_the_district_health_officer_limitations_still_ask_for_the_baseline_years():
+    """It must not tell the model to leave out what the policy check asks for."""
+    _, system, _ = _prompts("district_health_officer")
+    assert "Do not repeat or reword the caveat codes" not in system
+    assert "baseline years used and requested" in system

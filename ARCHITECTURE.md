@@ -183,7 +183,7 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 ```
 
 - The same code and audience always give the same text. An empty list means no caveats apply.
-- The decision maker reply is a two-sentence summary, so code also writes how outbreaks were defined as its first caveat (code `alert_policy`, with the baseline years from the facts), and the output check does not ask the reply to state it.
+- The decision maker reply is a two-sentence summary, so code also writes how outbreaks were defined as its first caveat (code `alert_policy`, with the baseline years from the facts), and the output check does not ask the reply to state it. This sentence is computed, so it is not in `CAVEAT_TEXTS`, and it replaces `short_baseline` for that audience.
 - Every code the facts layer can emit needs a sentence for every audience. A test enforces it.
 - This replaces the earlier `caveats` string written by the LLM and the output check step that looked for words about each code. The shape of `caveats` changed from a string to a list, so this needs a `schema_version` bump once `ExplanationResponse` exists.
 

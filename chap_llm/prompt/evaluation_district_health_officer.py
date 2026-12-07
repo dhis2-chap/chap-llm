@@ -35,7 +35,7 @@ Rules:
   "summary": "One or two plain sentences: can the alerts be trusted for decisions?",
   "sections": [
     {{"heading": "Alert reliability", "body": "How many outbreaks were caught or missed, how often alerts were false alarms, and how sure we can be."}},
-    {{"heading": "Limitations", "body": "How outbreaks were defined (the threshold strategy and baseline years) and what that means for the alerts. Do not repeat or reword the caveat codes: they are added separately."}}
+    {{"heading": "Limitations", "body": "How outbreaks were defined: the threshold strategy and, when fewer were used than requested, the baseline years used and requested. Then what that means for the alerts. The other limitations are added separately in fixed wording, so do not list them here."}}
   ]
 }}
 Use exactly these two section headings, in this order.

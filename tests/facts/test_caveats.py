@@ -10,7 +10,7 @@ import pytest
 
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
-from chap_llm.facts.caveats import CAVEAT_TEXTS, POLICY_STATED_BY_CODE, Caveat, build_caveats, validate_caveat_codes
+from chap_llm.facts.caveats import ALERT_POLICY_CODE, CAVEAT_TEXTS, POLICY_STATED_BY_CODE, Caveat, build_caveats, validate_caveat_codes
 from tests.factories import make_result
 
 # One scenario per code that the facts layer can emit (see the same list in tests/prompt).
@@ -107,6 +107,29 @@ def test_the_policy_sentence_when_all_requested_years_were_used():
         code="alert_policy",
         text="Outbreaks were defined with a percentile threshold based on 5 years of past data.",
     )]
+
+
+def test_the_policy_sentence_replaces_short_baseline_for_the_decision_maker():
+    """Both would say the same thing: the policy sentence already gives the years."""
+    caveats = build_caveats(["backtest_only", "short_baseline"], "decision_maker", alert_policy=SHORT)
+    assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]
+
+
+def test_short_baseline_stays_for_the_decision_maker_without_an_alert_policy():
+    caveats = build_caveats(["short_baseline"], "decision_maker", alert_policy=None)
+    assert [c.code for c in caveats] == ["short_baseline"]
+
+
+def test_one_year_is_singular():
+    one = {"strategy": "percentile", "baseline_years_requested": 1, "baseline_years_used": 1}
+    assert build_caveats([], "decision_maker", alert_policy=one)[0].text == (
+        "Outbreaks were defined with a percentile threshold based on 1 year of past data."
+    )
+
+
+def test_the_policy_code_has_no_entry_in_the_fixed_sentences():
+    """alert_policy is computed from the facts, so it is not in CAVEAT_TEXTS."""
+    assert ALERT_POLICY_CODE == "alert_policy" and ALERT_POLICY_CODE not in CAVEAT_TEXTS
 
 
 def test_no_policy_sentence_without_an_alert_policy():
