@@ -96,7 +96,10 @@ def test_the_decision_maker_gets_the_policy_sentence_first():
     caveats = build_caveats(["backtest_only"], "decision_maker", alert_policy=SHORT)
     assert caveats[0] == Caveat(
         code="alert_policy",
-        text="Outbreaks were defined with a percentile threshold based on 2 of the 5 requested years of past data.",
+        text=(
+            "Outbreaks were defined with a percentile threshold based on 2 of the 5 requested years "
+            "of past data, so the outbreak level may be less reliable."
+        ),
     )
     assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]
 
@@ -110,7 +113,7 @@ def test_the_policy_sentence_when_all_requested_years_were_used():
 
 
 def test_the_policy_sentence_replaces_short_baseline_for_the_decision_maker():
-    """Both would say the same thing: the policy sentence already gives the years."""
+    """Both would say the same thing: the policy sentence gives the years and the warning."""
     caveats = build_caveats(["backtest_only", "short_baseline"], "decision_maker", alert_policy=SHORT)
     assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]
 

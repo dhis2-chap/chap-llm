@@ -140,11 +140,16 @@ def build_caveats(codes: Any, audience: str, alert_policy: dict[str, Any] | None
 
 def _policy_sentence(policy: dict[str, Any]) -> str:
     """For example: "Outbreaks were defined with a percentile threshold based on 2 of
-    the 5 requested years of past data." The numbers come straight from the facts."""
+    the 5 requested years of past data, so the outbreak level may be less reliable."
+    The numbers come straight from the facts. The warning at the end is what the
+    short_baseline caveat would have said (this sentence replaces it)."""
     sentence = f"Outbreaks were defined with a {policy['strategy'].replace('_', ' ')} threshold"
     used, requested = policy.get("baseline_years_used"), policy.get("baseline_years_requested")
     if used is not None and requested is not None and used < requested:
-        sentence += f" based on {used} of the {requested} requested years of past data"
+        sentence += (
+            f" based on {used} of the {requested} requested years of past data,"
+            " so the outbreak level may be less reliable"
+        )
     elif used is not None:
         sentence += f" based on {used} year{'' if used == 1 else 's'} of past data"
     return sentence + "."
