@@ -22,7 +22,9 @@ COMMON_RULES = """\
 - Always state the threshold strategy used for outbreaks and alerts (the
   alert_policy in the facts), including baseline_years_used when it is lower than
   baseline_years_requested.
-- Every code in "caveats" must be reflected in the "caveats" text.
+- The codes in "caveats" are turned into fixed sentences by code and added to your
+  reply separately. Do not write a "caveats" field, and do not say anything that
+  contradicts them.
 - The evaluation is a backtest: it describes past performance, not future alerts.
 - Do not give medical or policy instructions. Describe what the model can and
   cannot be trusted for."""

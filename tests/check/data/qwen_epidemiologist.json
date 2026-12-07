@@ -17,6 +17,5 @@
       "heading": "Outbreak detection",
       "body": "The model had a high sensitivity, catching 83.3% of outbreaks, but specificity could not be judged due to lack of non-outbreaks. The threshold strategy used is based on the 75th percentile of past values."
     }
-  ],
-  "caveats": "The evaluation is a backtest and thus describes past performance. The thresholds are unvalidated, the sample size is small, and there are few non-outbreaks and few splits, limiting the conclusions that can be drawn."
+  ]
 }

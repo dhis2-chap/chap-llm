@@ -58,7 +58,6 @@ def text_fields(explanation: Explanation):
     for i, section in enumerate(explanation.sections):
         yield f"sections.{i}.heading", section.heading
         yield f"sections.{i}.body", section.body
-    yield "caveats", explanation.caveats
 
 
 def numbers_in_text(text: str):

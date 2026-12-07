@@ -34,8 +34,7 @@ Rules:
   "sections": [
     {{"heading": "Alert reliability", "body": "How many outbreaks were caught or missed, how often alerts were false alarms, and how sure we can be."}},
     {{"heading": "Limitations", "body": "What the evaluation could not show and what to be careful about."}}
-  ],
-  "caveats": "Short list-in-a-sentence of the main reasons for caution."
+  ]
 }}
 Use exactly these two section headings, in this order.
 """

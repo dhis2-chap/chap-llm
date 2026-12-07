@@ -12,7 +12,6 @@ def reply_with_headings(headings):
     return json.dumps({
         "summary": "Fine.",
         "sections": [{"heading": h, "body": "Fine."} for h in headings],
-        "caveats": "Fine.",
     })
 
 

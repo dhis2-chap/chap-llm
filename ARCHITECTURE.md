@@ -82,7 +82,7 @@ class ExplanationResponse(BaseModel):
     source_facts: dict             # the facts dict passed to the LLM — for audit and output check
 ```
 
-`explanation` is a structured JSON dict produced by the LLM following the schema defined in the system prompt (see `## Prompt` below). `source_facts` is the classified facts dict the prompt injected — returned for audit and so the output check can verify numbers match.
+`explanation` is a structured JSON dict: `summary` and `sections` produced by the LLM following the schema defined in the system prompt (see `## Prompt` below), and `caveats` written by code, as a list of `{code, text}` (see "Caveats" below). `source_facts` is the classified facts dict the prompt injected — returned for audit and so the output check can verify numbers match.
 
 ## Sequence: evaluation explanation request
 
@@ -160,16 +160,31 @@ The LLM returns a JSON dict. The schema is defined in the system prompt via a JS
   "sections": [
     { "heading": "Accuracy", "body": "..." },
     { "heading": "Outbreak detection", "body": "..." }
-  ],
-  "caveats": "Limitations, uncertainty, or what the model cannot say."
+  ]
 }
 ```
+
+The reply has no `caveats` field. Code writes the caveats (see "Caveats" below), so the LLM cannot drop or reword one.
 
 `sections` is audience-dependent:
 
 - `epidemiologist` — Accuracy, Calibration, Interval coverage, Outbreak detection
 - `district_health_officer` — Alert reliability, Limitations
-- `decision_maker` — `sections` is empty; only `summary` and `caveats` are used
+- `decision_maker` — `sections` is empty; only `summary` is used
+
+### Caveats
+
+Caveats are written by code, not by the LLM (decision 2026-12-07). The facts layer lists the codes that apply (`facts["caveats"]`, for example `short_baseline`). `chap_llm.facts.caveats.build_caveats(codes, audience)` turns each code into one fixed sentence in the audience's wording. `check_reply` attaches them to the result when the reply is ok.
+
+```json
+"caveats": [
+  { "code": "backtest_only", "text": "This is a backtest of past performance, not an assessment of live alerts." }
+]
+```
+
+- The same code and audience always give the same text. An empty list means no caveats apply.
+- Every code the facts layer can emit needs a sentence for every audience. A test enforces it.
+- This replaces the earlier `caveats` string written by the LLM and the output check step that looked for words about each code. The shape of `caveats` changed from a string to a list, so this needs a `schema_version` bump once `ExplanationResponse` exists.
 
 ### Rules enforced in the system prompt (and re-checked by the output check)
 
