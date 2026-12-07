@@ -1,12 +1,15 @@
 """The caveats are written by code. The reply must not have them, and a good reply gets them attached."""
 
 import json
+from pathlib import Path
 
 import pytest
 
 from chap_llm.check import check_reply
 from chap_llm.facts.caveats import CAVEAT_TEXTS, Caveat
 from tests.check.helpers import epidemiologist_sections
+
+DATA = Path(__file__).parent / "data"
 
 FACTS = {"audience": "epidemiologist", "caveats": ["backtest_only", "few_splits"]}
 
@@ -49,11 +52,36 @@ def test_a_failed_reply_has_no_caveats():
     assert result.status == "failed" and result.caveats == []
 
 
-def test_the_caveats_are_in_the_model_dump_of_a_good_reply():
-    ok = check_reply(good_reply(), "epidemiologist", FACTS)
-    assert [c["code"] for c in ok.model_dump()["caveats"]] == ["backtest_only", "few_splits"]
+@pytest.mark.parametrize("codes", [["no_such_code"], "backtest_only", [{"code": "backtest_only"}]])
+def test_bad_caveat_codes_in_the_facts_raise_even_when_the_reply_is_broken(codes):
+    """The facts come from code, so bad codes are a bug: raise, whatever the reply is."""
+    for reply in (good_reply(), "not json"):
+        with pytest.raises(ValueError):
+            check_reply(reply, "epidemiologist", {"caveats": codes})
 
 
-def test_a_caveat_code_that_the_facts_layer_does_not_know_raises():
-    with pytest.raises(ValueError, match="no_such_code"):
-        check_reply(good_reply(), "epidemiologist", {"caveats": ["no_such_code"]})
+# ── the decision maker: code states the alert policy ──────────────────────────
+
+POLICY = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_years_used": 2}
+
+
+def test_a_decision_maker_reply_does_not_have_to_state_the_alert_policy():
+    facts = {"caveats": ["short_baseline"], "outbreak_detection": {"alert_policy": POLICY}}
+    result = check_reply(json.dumps({"summary": "Fine.", "sections": []}), "decision_maker", facts)
+    assert result.status == "ok", result.problems
+    assert [c.code for c in result.caveats] == ["alert_policy"]  # it replaces short_baseline
+
+
+def test_other_audiences_still_have_to_state_it():
+    facts = {"caveats": [], "outbreak_detection": {"alert_policy": POLICY}}
+    assert check_reply(good_reply(), "epidemiologist", facts).status == "failed"
+
+
+def test_real_decision_maker_replies_pass_with_the_laos_facts(laos_evaluation):
+    from chap_llm.facts import build_evaluation_facts
+
+    facts = build_evaluation_facts(laos_evaluation, "decision_maker")
+    for name in ("claude_decision_maker.json", "qwen_decision_maker_valid.json"):
+        result = check_reply((DATA / name).read_text(), "decision_maker", facts)
+        assert result.status == "ok", (name, result.problems)
+        assert result.caveats[0].code == "alert_policy"

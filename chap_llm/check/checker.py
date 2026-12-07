@@ -9,7 +9,7 @@ from chap_llm.check.numbers import check_numbers
 from chap_llm.check.parse import CheckResult, parse_reply
 from chap_llm.check.policy import check_policy
 from chap_llm.check.statuses import check_statuses
-from chap_llm.facts.caveats import build_caveats
+from chap_llm.facts.caveats import POLICY_STATED_BY_CODE, build_caveats
 
 
 def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult:
@@ -21,9 +21,18 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult
       3. outbreak counts (tp, fp, fn, tn) are used with the right label
       4. every snake_case status or code word is in the facts
       5. the threshold strategy, and the baseline years when fewer were used, are stated
+         (skipped for audiences in POLICY_STATED_BY_CODE: code states it in the caveats)
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
     codes in ``facts["caveats"]`` (in the audience's wording) are attached to the result.
+    Bad caveat codes in the facts are a bug and raise ValueError, whatever the reply is.
+
+    Known gap: for the decision maker, nothing checks that the reply leaves the alert
+    policy out. A reply that states it differently from the code-written sentence can
+    pass if its numbers are in the facts (for example "a 5-year baseline").
     """
+    alert_policy = (facts.get("outbreak_detection") or {}).get("alert_policy")
+    caveats = build_caveats(facts.get("caveats", []), audience, alert_policy)
+
     result = parse_reply(reply, audience)
     if result.status == "failed":
         return result
@@ -33,9 +42,9 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult
         check_numbers(explanation, facts)
         + check_counts(explanation, facts)
         + check_statuses(explanation, facts)
-        + check_policy(explanation, facts)
     )
+    if audience not in POLICY_STATED_BY_CODE:
+        problems += check_policy(explanation, facts)
     if problems:
         return CheckResult(status="failed", problems=problems, raw_reply=reply)
-    caveats = build_caveats(facts.get("caveats") or [], audience)
     return result.model_copy(update={"caveats": caveats})

@@ -38,7 +38,8 @@ def test_system_prompt_states_core_rules(audience):
     assert "Return only valid JSON" in system
     assert "Refer to locations only by the names given in the facts" in system
     assert "Use only numbers that appear in the facts" in system
-    assert '"summary"' in system and '"caveats"' in system and '"sections"' in system
+    assert '"summary":' in system and '"sections":' in system
+    assert '"caveats":' not in system  # code writes the caveats, the schema has no such key
 
 
 @pytest.mark.parametrize("audience,headings", SECTION_HEADINGS.items())
@@ -93,3 +94,26 @@ def test_non_evaluation_facts_rejected():
     facts = build_evaluation_facts(make_result(), "epidemiologist") | {"result_type": "xai"}
     with pytest.raises(ValueError):
         build_prompt(facts, "epidemiologist")
+
+
+@pytest.mark.parametrize("codes", [["no_such_code"], "backtest_only"])
+def test_bad_caveat_codes_stop_before_the_llm_call(codes):
+    facts = build_evaluation_facts(make_result(), "epidemiologist") | {"caveats": codes}
+    with pytest.raises(ValueError):
+        build_prompt(facts, "epidemiologist")
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_only_audiences_that_write_the_alert_policy_are_told_to(audience):
+    from chap_llm.facts.caveats import POLICY_STATED_BY_CODE
+
+    _, system, _ = _prompts(audience)
+    told = "Always state the threshold strategy" in system
+    assert told == (audience not in POLICY_STATED_BY_CODE)
+
+
+def test_the_district_health_officer_limitations_still_ask_for_the_baseline_years():
+    """It must not tell the model to leave out what the policy check asks for."""
+    _, system, _ = _prompts("district_health_officer")
+    assert "Do not repeat or reword the caveat codes" not in system
+    assert "baseline years used and requested" in system

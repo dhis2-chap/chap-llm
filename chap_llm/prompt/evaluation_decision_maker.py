@@ -23,6 +23,8 @@ Rules:
   intervals. Use everyday words such as "forecast error" or "tends to
   overestimate".
 - Keep it short: the summary is at most two sentences.
+- Do not describe how outbreaks were defined (the threshold strategy or baseline
+  years): code adds that sentence separately.
 
 {OUTPUT_RULES}
 

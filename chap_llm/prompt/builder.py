@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from chap_llm.contracts.audience import validate_audience
+from chap_llm.facts.caveats import validate_caveat_codes
 from chap_llm.prompt import (
     evaluation_decision_maker,
     evaluation_district_health_officer,
@@ -32,5 +33,6 @@ def build_prompt(facts: dict[str, Any], audience: str) -> tuple[str, str]:
         )
     if facts.get("result_type") != "evaluation":
         raise ValueError(f"Expected evaluation facts, got {facts.get('result_type')!r}.")
+    validate_caveat_codes(facts.get("caveats", []))  # a bad code stops the run before the LLM call
     user_prompt = "Facts:\n" + json.dumps(facts, indent=2, ensure_ascii=False)
     return _SYSTEM_PROMPTS[aud], user_prompt
