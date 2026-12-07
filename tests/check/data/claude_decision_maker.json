@@ -1,5 +1,4 @@
 {
   "summary": "In this past-data test, the system's forecast error was low and it showed no clear tendency to over- or underestimate, and it caught a high share of the real outbreaks. Whether it avoids false alarms cannot be judged, because the test period contained no non-outbreak periods.",
-  "sections": [],
-  "caveats": "This is a backtest of past performance only, based on 2 test splits and a small sample, so it does not show how future alerts will behave. Outbreaks were defined with a percentile-based threshold built from 2 years of past data instead of the 5 requested, which makes the threshold unstable; the labels used here are also provisional and not yet validated by experts. The model version is unknown, and the system's ability to avoid false alarms cannot be shown at all."
+  "sections": []
 }

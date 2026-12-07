@@ -28,11 +28,10 @@ FACTS = {
 }
 
 
-def check(summary="Fine.", body="Fine.", caveats="Fine."):
+def check(summary="Fine.", body="Fine."):
     reply = json.dumps({
         "summary": summary,
         "sections": epidemiologist_sections(body),
-        "caveats": caveats,
     })
     return check_reply(reply, "epidemiologist", FACTS)
 
@@ -100,8 +99,8 @@ def test_each_wrong_number_is_reported_once_per_field():
 
 
 def test_problem_names_the_field_and_never_quotes_the_text():
-    result = check(caveats="Vientiane saw 99 alerts.")
-    assert result.problems == ["caveats: 99 does not appear in the facts."]
+    result = check(summary="Vientiane saw 99 alerts.")
+    assert result.problems == ["summary: 99 does not appear in the facts."]
     assert "Vientiane" not in result.problems[0]
 
 

@@ -25,7 +25,6 @@ def reply_with(**overrides) -> str:
     data = {
         "summary": "A short summary.",
         "sections": epidemiologist_sections("Some text."),
-        "caveats": "Some caveats.",
     } | overrides
     return json.dumps(data)
 
@@ -82,7 +81,6 @@ def test_missing_and_wrong_type_fields_are_named():
     result = parse_reply(json.dumps({"summary": "ok", "sections": "not a list"}), "epidemiologist")
     assert result.status == "failed"
     assert any(p.startswith("sections:") for p in result.problems)
-    assert any(p.startswith("caveats:") for p in result.problems)
 
 
 def test_empty_text_fields_fail():
@@ -130,7 +128,7 @@ def test_a_deeply_nested_reply_fails_instead_of_crashing():
 
 
 def test_an_extra_key_in_the_reply_fails():
-    reply = json.dumps({"summary": "ok", "sections": [], "caveats": "ok", "note": "Sensitivity was 93.3 %"})
+    reply = json.dumps({"summary": "ok", "sections": [], "note": "Sensitivity was 93.3 %"})
     result = parse_reply(reply, "decision_maker")
     assert result.status == "failed"
     assert result.problems == ["reply: unexpected key."]
@@ -138,7 +136,7 @@ def test_an_extra_key_in_the_reply_fails():
 
 def test_an_extra_key_in_a_section_fails():
     sections = [{"heading": h, "body": "ok", "extra": "x"} for h in SECTION_HEADINGS["district_health_officer"]]
-    reply = json.dumps({"summary": "ok", "sections": sections, "caveats": "ok"})
+    reply = json.dumps({"summary": "ok", "sections": sections})
     result = parse_reply(reply, "district_health_officer")
     assert result.status == "failed"
     assert all(p.endswith("unexpected key.") and "extra" not in p for p in result.problems)
@@ -151,6 +149,6 @@ def test_a_very_long_number_fails_instead_of_crashing():
 
 
 def test_a_key_that_looks_like_data_is_not_repeated_in_the_problem():
-    reply = json.dumps({"summary": "x", "sections": [], "caveats": "y", "Vientiane 99 alerts": "z"})
+    reply = json.dumps({"summary": "x", "sections": [], "Vientiane 99 alerts": "z"})
     result = parse_reply(reply, "decision_maker")
     assert "Vientiane" not in " ".join(result.problems)

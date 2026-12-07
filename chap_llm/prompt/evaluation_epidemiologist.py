@@ -31,8 +31,7 @@ Rules:
     {{"heading": "Calibration", "body": "Bias and what it means for how forecasts should be read."}},
     {{"heading": "Interval coverage", "body": "10-90 and 25-75 coverage against their intended shares."}},
     {{"heading": "Outbreak detection", "body": "Sensitivity, specificity, counts, and the threshold strategy used."}}
-  ],
-  "caveats": "Limitations, uncertainty, and what the evaluation cannot show."
+  ]
 }}
 Use exactly these four section headings, in this order.
 """

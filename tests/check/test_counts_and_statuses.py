@@ -16,15 +16,14 @@ FACTS = {
     "accuracy": {"crps_status": "low_error", "crps_norm": 0.123},
     "interval_coverage": {"status_10_90": "well_calibrated"},
     "outbreak_detection": {"counts": {"tp": 5, "fp": 0, "fn": 1, "tn": 0}},
-    "caveats": ["short_baseline"],
+    "caveats": ["short_baseline"],  # the codes the facts layer lists
 }
 
 
-def check(body="Fine.", summary="Fine.", caveats="The baseline is short."):
+def check(body="Fine.", summary="Fine."):
     reply = json.dumps({
         "summary": summary,
         "sections": epidemiologist_sections(body),
-        "caveats": caveats,
     })
     return check_reply(reply, "epidemiologist", FACTS)
 
@@ -57,7 +56,7 @@ def test_the_code_list_is_not_misread_as_number_before_label():
 
 
 def test_counts_are_not_checked_when_the_facts_have_none():
-    reply = json.dumps({"summary": "3 false alarms.", "sections": [], "caveats": "x"})
+    reply = json.dumps({"summary": "3 false alarms.", "sections": []})
     assert check_reply(reply, "decision_maker", {"n": 3, "outbreak_detection": {"counts": None}}).status == "ok"
 
 
@@ -109,7 +108,6 @@ def test_a_count_with_a_thousands_separator_is_read_whole():
     reply = json.dumps({
         "summary": "Fine.",
         "sections": epidemiologist_sections("There were 1,234 true negatives. tn 1,234."),
-        "caveats": "The baseline is short.",
     })
     assert check_reply(reply, "epidemiologist", facts).status == "ok"
     wrong = reply.replace("1,234 true", "1,235 true")

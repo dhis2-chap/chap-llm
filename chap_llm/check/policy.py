@@ -1,4 +1,4 @@
-"""Output check, step 6: the threshold strategy and baseline years must be stated.
+"""Output check, step 5: the threshold strategy and baseline years must be stated.
 
 The prompt rule is: always state the threshold strategy used for outbreaks and
 alerts (alert_policy in the facts), including baseline_years_used when it is lower

@@ -22,16 +22,14 @@ Rules:
 - Never explain or name technical metrics such as CRPS, MAE or prediction
   intervals. Use everyday words such as "forecast error" or "tends to
   overestimate".
-- Keep it short: the summary is at most two sentences and the caveats at most
-  three.
+- Keep it short: the summary is at most two sentences.
 
 {OUTPUT_RULES}
 
 {OUTPUT_SCHEMA_HEADER}
 {{
   "summary": "One or two plain sentences on how reliable the system is.",
-  "sections": [],
-  "caveats": "What the system does not know or cannot yet show."
+  "sections": []
 }}
 "sections" must always be an empty list.
 """

@@ -17,6 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from chap_llm.contracts.audience import SECTION_HEADINGS, validate_audience
+from chap_llm.facts.caveats import Caveat
 
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -32,18 +33,18 @@ class Section(BaseModel):
 
 
 class Explanation(BaseModel):
-    """The JSON structure the system prompts ask the LLM for."""
+    """The JSON structure the system prompts ask the LLM for. The caveats are not part of it: code writes them."""
 
     model_config = ConfigDict(extra="forbid")  # extra keys would escape every other check
 
     summary: NonEmptyText
     sections: list[Section]
-    caveats: NonEmptyText
 
 
 class CheckResult(BaseModel):
     status: Literal["ok", "failed"]
     explanation: Explanation | None = None  # set only when status is "ok"
+    caveats: list[Caveat] = Field(default_factory=list)  # written by code, set only when status is "ok"
     problems: list[str] = Field(default_factory=list)  # why it failed; empty when ok
     # Kept for debugging. It holds location names, so it is left out of repr and model_dump.
     raw_reply: str = Field(repr=False, exclude=True)

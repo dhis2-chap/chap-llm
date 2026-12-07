@@ -6,7 +6,7 @@ Defaults to the committed Laos example and a local Ollama server (use --backend 
 for Claude: it only runs on files listed in tests/data/example_hashes.txt). Development only: the output check so far tests
 that the reply is valid JSON in the agreed shape, that every number is in the facts,
 that outbreak counts (tp, fp, fn, tn) carry the right label, that every status word is
-in the facts, that every caveat code is mentioned and that the threshold strategy and
+in the facts, and that the threshold strategy and
 baseline years are stated, and that the section headings are the ones for the audience.
 It does not yet check overclaiming or audience jargon, so read the reply yourself.
 """
@@ -95,6 +95,9 @@ def main() -> None:
     if result.status == "failed":
         sys.exit("FAILED:\n" + "\n".join(f"- {p}" for p in result.problems))
     print(f"ok. sections: {[s.heading for s in result.explanation.sections]}")
+    print("caveats (written by code, not by the model):")
+    for caveat in result.caveats:
+        print(f"- {caveat.text}")
 
 
 if __name__ == "__main__":

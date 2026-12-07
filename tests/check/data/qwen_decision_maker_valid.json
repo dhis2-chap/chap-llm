@@ -1,5 +1,4 @@
 {
   "summary": "The system has low forecast error and is unbiased, but its performance on specific thresholds and future alerts is uncertain due to limitations in the evaluation.",
-  "sections": [],
-  "caveats": "The system's thresholds are not validated, there were few non-outbreak periods, and the sample size was small, so its performance on specific thresholds and future alerts is uncertain."
+  "sections": []
 }

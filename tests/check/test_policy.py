@@ -1,4 +1,4 @@
-"""Tests for output check step 6: the threshold strategy and baseline years are stated."""
+"""Tests for output check step 5: the threshold strategy and baseline years are stated."""
 
 import json
 from pathlib import Path
@@ -20,11 +20,10 @@ SHORT = facts_with({"strategy": "percentile", "baseline_years_requested": 5, "ba
 FULL = facts_with({"strategy": "percentile", "baseline_years_requested": 5, "baseline_years_used": 5})
 
 
-def check(facts, body="Fine.", caveats="Fine."):
+def check(facts, body="Fine."):
     reply = json.dumps({
         "summary": "Fine.",
         "sections": epidemiologist_sections(body),
-        "caveats": caveats,
     })
     return check_reply(reply, "epidemiologist", facts)
 
@@ -34,9 +33,12 @@ def test_strategy_and_years_stated_pass():
     assert result.status == "ok", result.problems
 
 
-def test_years_can_be_stated_in_the_caveats():
-    result = check(SHORT, body="A percentile threshold.", caveats="The baseline was short (2 years used versus 5 requested).")
-    assert result.status == "ok", result.problems
+def test_years_can_be_stated_in_the_summary():
+    reply = json.dumps({
+        "summary": "The baseline was short (2 years used versus 5 requested).",
+        "sections": epidemiologist_sections("A percentile threshold."),
+    })
+    assert check_reply(reply, "epidemiologist", SHORT).status == "ok"
 
 
 def test_missing_strategy_is_reported():
