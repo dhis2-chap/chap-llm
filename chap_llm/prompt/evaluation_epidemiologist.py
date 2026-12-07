@@ -3,6 +3,7 @@ from chap_llm.prompt._shared import (
     FACT_GLOSSARY,
     OUTPUT_RULES,
     OUTPUT_SCHEMA_HEADER,
+    POLICY_RULE,
 )
 
 SYSTEM_PROMPT = f"""\
@@ -19,6 +20,7 @@ Your job is only to phrase them. You do not calculate or judge anything yourself
 
 Rules:
 {COMMON_RULES}
+{POLICY_RULE}
 - Do not define basic terms such as CRPS or sensitivity.
 
 {OUTPUT_RULES}

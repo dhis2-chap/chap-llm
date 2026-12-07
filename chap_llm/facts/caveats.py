@@ -12,11 +12,15 @@ Tone per audience:
 
 A sentence has no digits and no code words (the tests enforce this). Every code the
 facts layer can emit needs a sentence for every audience (the tests enforce this too).
+
+The decision maker also gets one sentence about how outbreaks were defined (the alert
+policy, with the baseline years from the facts), because its short reply does not
+state it. See ``POLICY_STATED_BY_CODE``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -89,16 +93,49 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
 }
 
 
-def build_caveats(codes: Iterable[str], audience: str) -> list[Caveat]:
-    """The sentences for these codes, in the same order, for this audience.
+def validate_caveat_codes(codes: Any) -> list[str]:
+    """Return the codes if they are a list of known caveat codes, else raise ValueError.
 
-    Raises ValueError for an unknown audience or a code without a sentence: a caveat
-    must never be dropped silently.
+    The facts layer always gives a list of known codes, so anything else is a bug. The
+    prompt builder calls this, so a bad code stops the run before the LLM call.
     """
-    aud = validate_audience(audience)
-    caveats = []
+    if not isinstance(codes, (list, tuple)) or not all(isinstance(code, str) for code in codes):
+        raise ValueError("facts['caveats'] must be a list of caveat codes (strings).")
     for code in codes:
         if code not in CAVEAT_TEXTS:
             raise ValueError(f"No caveat sentence for the code {code!r}. Add it to CAVEAT_TEXTS.")
+    return list(codes)
+
+
+# Audiences whose reply does not state the alert policy: code writes it as the first
+# caveat instead. The decision maker reply is a two-sentence summary with no sections.
+POLICY_STATED_BY_CODE = frozenset({"decision_maker"})
+
+
+def build_caveats(codes: Any, audience: str, alert_policy: dict[str, Any] | None = None) -> list[Caveat]:
+    """The sentences for these codes, in the same order, for this audience.
+
+    For an audience in ``POLICY_STATED_BY_CODE``, a sentence about how outbreaks were
+    defined (code ``alert_policy``) comes first, built from ``alert_policy`` in the facts.
+    Raises ValueError for an unknown audience or bad codes: a caveat must never be
+    dropped silently.
+    """
+    aud = validate_audience(audience)
+    caveats = []
+    if aud in POLICY_STATED_BY_CODE and alert_policy:
+        caveats.append(Caveat(code="alert_policy", text=_policy_sentence(alert_policy)))
+    for code in validate_caveat_codes(codes):
         caveats.append(Caveat(code=code, text=CAVEAT_TEXTS[code][aud]))
     return caveats
+
+
+def _policy_sentence(policy: dict[str, Any]) -> str:
+    """For example: "Outbreaks were defined with a percentile threshold based on 2 of
+    the 5 requested years of past data." The numbers come straight from the facts."""
+    sentence = f"Outbreaks were defined with a {policy['strategy'].replace('_', ' ')} threshold"
+    used, requested = policy.get("baseline_years_used"), policy.get("baseline_years_requested")
+    if used is not None and requested is not None and used < requested:
+        sentence += f" based on {used} of the {requested} requested years of past data"
+    elif used is not None:
+        sentence += f" based on {used} years of past data"
+    return sentence + "."

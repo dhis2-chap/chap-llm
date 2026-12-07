@@ -19,15 +19,19 @@ COMMON_RULES = """\
   "too_few_non_outbreaks", say clearly that it cannot be judged. Never omit it
   and never fill it in.
 - A specificity that is "unknown" must never be described as "no false alarms".
-- Always state the threshold strategy used for outbreaks and alerts (the
-  alert_policy in the facts), including baseline_years_used when it is lower than
-  baseline_years_requested.
 - The codes in "caveats" are turned into fixed sentences by code and added to your
   reply separately. Do not write a "caveats" field, and do not say anything that
   contradicts them.
 - The evaluation is a backtest: it describes past performance, not future alerts.
 - Do not give medical or policy instructions. Describe what the model can and
   cannot be trusted for."""
+
+# Not for the decision maker: code states the alert policy for that audience
+# (POLICY_STATED_BY_CODE in chap_llm/facts/caveats.py).
+POLICY_RULE = """\
+- Always state the threshold strategy used for outbreaks and alerts (the
+  alert_policy in the facts), including baseline_years_used when it is lower than
+  baseline_years_requested."""
 
 FACT_GLOSSARY = """\
 How to read the facts (these are definitions of the codes, not facts themselves):

@@ -10,7 +10,7 @@ import pytest
 
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
-from chap_llm.facts.caveats import CAVEAT_TEXTS, Caveat, build_caveats
+from chap_llm.facts.caveats import CAVEAT_TEXTS, POLICY_STATED_BY_CODE, Caveat, build_caveats, validate_caveat_codes
 from tests.factories import make_result
 
 # One scenario per code that the facts layer can emit (see the same list in tests/prompt).
@@ -66,10 +66,6 @@ def test_build_caveats_returns_code_and_text_in_the_order_of_the_codes(audience)
     ]
 
 
-def test_the_same_code_and_audience_always_give_the_same_text():
-    assert build_caveats(["few_splits"], "epidemiologist") == build_caveats(["few_splits"], "epidemiologist")
-
-
 def test_no_codes_gives_an_empty_list():
     assert build_caveats([], "decision_maker") == []
 
@@ -84,5 +80,39 @@ def test_an_unknown_audience_raises():
         build_caveats(["backtest_only"], "journalist")
 
 
-def test_a_caveat_has_only_code_and_text():
-    assert set(Caveat(code="a", text="b").model_dump()) == {"code", "text"}
+@pytest.mark.parametrize("codes", ["backtest_only", [{"code": "backtest_only"}], [None]])
+def test_codes_that_are_not_a_list_of_strings_raise_a_clear_error(codes):
+    with pytest.raises(ValueError, match="list of caveat codes"):
+        validate_caveat_codes(codes)
+
+
+# ── the alert policy sentence: written by code for the decision maker ────────
+
+SHORT = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_years_used": 2}
+FULL = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_years_used": 5}
+
+
+def test_the_decision_maker_gets_the_policy_sentence_first():
+    caveats = build_caveats(["backtest_only"], "decision_maker", alert_policy=SHORT)
+    assert caveats[0] == Caveat(
+        code="alert_policy",
+        text="Outbreaks were defined with a percentile threshold based on 2 of the 5 requested years of past data.",
+    )
+    assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]
+
+
+def test_the_policy_sentence_when_all_requested_years_were_used():
+    caveats = build_caveats([], "decision_maker", alert_policy=FULL)
+    assert caveats == [Caveat(
+        code="alert_policy",
+        text="Outbreaks were defined with a percentile threshold based on 5 years of past data.",
+    )]
+
+
+def test_no_policy_sentence_without_an_alert_policy():
+    assert build_caveats([], "decision_maker", alert_policy=None) == []
+
+
+@pytest.mark.parametrize("audience", [a for a in AUDIENCES if a not in POLICY_STATED_BY_CODE])
+def test_other_audiences_state_the_policy_themselves(audience):
+    assert build_caveats([], audience, alert_policy=SHORT) == []

@@ -3,6 +3,7 @@ from chap_llm.prompt._shared import (
     FACT_GLOSSARY,
     OUTPUT_RULES,
     OUTPUT_SCHEMA_HEADER,
+    POLICY_RULE,
 )
 
 SYSTEM_PROMPT = f"""\
@@ -20,6 +21,7 @@ Your job is only to phrase them. You do not calculate or judge anything yourself
 
 Rules:
 {COMMON_RULES}
+{POLICY_RULE}
 - Do not discuss CRPS, prediction intervals or other metric details.
 - You may mention error_level and bias in plain words (for example "forecasts
   tend to be too high") when they help the reader judge the alerts.
@@ -33,7 +35,7 @@ Rules:
   "summary": "One or two plain sentences: can the alerts be trusted for decisions?",
   "sections": [
     {{"heading": "Alert reliability", "body": "How many outbreaks were caught or missed, how often alerts were false alarms, and how sure we can be."}},
-    {{"heading": "Limitations", "body": "What the evaluation could not show and what to be careful about."}}
+    {{"heading": "Limitations", "body": "How outbreaks were defined (the threshold strategy and baseline years) and what that means for the alerts. Do not repeat or reword the caveat codes: they are added separately."}}
   ]
 }}
 Use exactly these two section headings, in this order.
