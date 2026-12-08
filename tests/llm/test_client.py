@@ -246,3 +246,33 @@ def test_info_log_has_host_model_and_tokens_but_never_prompt_or_reply(caplog):
     assert "localhost" in caplog.text and "test-model" in caplog.text
     assert "prompt_tokens=36" in caplog.text and "completion_tokens=2" in caplog.text
     assert SYSTEM not in caplog.text and "Vientiane" not in caplog.text and "SECRET-REPLY" not in caplog.text
+
+
+# ── constrained JSON output ───────────────────────────────────────────────────
+
+SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]}
+
+
+def test_response_format_is_sent_as_a_strict_json_schema_when_configured():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=reply())
+
+    make_client(handler, response_schema=SCHEMA).complete(SYSTEM, USER)
+    assert seen["body"]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "reply", "strict": True, "schema": SCHEMA},
+    }
+
+
+def test_response_format_is_left_out_by_default():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=reply())
+
+    make_client(handler).complete(SYSTEM, USER)
+    assert "response_format" not in seen["body"]
