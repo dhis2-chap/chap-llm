@@ -77,8 +77,36 @@ def test_percentage_conversion_is_caught_and_names_the_original():
     ]
 
 
-def test_75th_percentile_is_a_conversion_of_quantile_0_75():
-    result = check(body="The threshold is the 75th percentile.")
+# The threshold quantile is 0.75; 0.5 is in the facts too, as the exceedance threshold.
+POLICY_FACTS = {"outbreak_detection": {"alert_policy": {"quantile": 0.75, "exceedance_threshold": 0.5}}}
+
+
+def percentile_check(body):
+    reply = json.dumps({"summary": "Fine.", "sections": epidemiologist_sections(body)})
+    return check_reply(reply, "epidemiologist", POLICY_FACTS)
+
+
+@pytest.mark.parametrize("body", [
+    "The threshold is the 75th percentile.", "A 75th-percentile threshold.", "Thresholds are the 75th percentiles.",
+])
+def test_the_threshold_quantile_may_be_named_as_a_percentile(body):
+    assert percentile_check(body).status == "ok", percentile_check(body).problems
+
+
+@pytest.mark.parametrize("body, number", [
+    ("The threshold is the 90th percentile.", "90"),
+    ("A 90th-percentile threshold.", "90"),
+    ("The threshold is the 50th percentile.", "50"),  # 0.5 is in the facts, but it is not the quantile
+    ("The threshold is the 90th Percentile.", "90"),  # a capital P
+])
+def test_any_other_percentile_is_caught(body, number):
+    result = percentile_check(body)
+    assert result.status == "failed"
+    assert number in result.problems[0]
+
+
+def test_75_as_a_plain_percentage_is_still_caught():
+    result = check(body="The threshold is at 75%.")
     assert result.status == "failed"
     assert "looks like 0.75 converted" in result.problems[0]
 
@@ -100,8 +128,8 @@ def test_each_wrong_number_is_reported_once_per_field():
 
 def test_problem_names_the_field_and_never_quotes_the_text():
     result = check(summary="Vientiane saw 99 alerts.")
-    assert result.problems == ["summary: 99 does not appear in the facts."]
-    assert "Vientiane" not in result.problems[0]
+    assert "summary: 99 does not appear in the facts." in result.problems  # the name check reports Vientiane too
+    assert "Vientiane" not in " ".join(result.problems)
 
 
 # ── when it runs ──────────────────────────────────────────────────────────────
@@ -124,12 +152,12 @@ def laos_facts(laos_evaluation):
     return build_evaluation_facts(laos_evaluation, "epidemiologist")
 
 
-def test_real_3b_reply_is_caught_for_both_conversions(laos_facts):
+def test_real_3b_reply_is_caught_for_the_percentage_conversion(laos_facts):
     reply = (DATA / "qwen_epidemiologist.json").read_text()
     result = check_reply(reply, "epidemiologist", laos_facts)
     assert result.status == "failed"
     number_problems = [p for p in result.problems if " is not in the facts" in p]
-    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3", "sections.3.body: 75"]
+    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3"]
 
 
 def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):

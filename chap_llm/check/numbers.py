@@ -20,8 +20,8 @@ from chap_llm.check.parse import Explanation
 # "1,234.5" with thousands separators, or a plain "12" / "0.833".
 # Digits glued to a word or a dot ("v2", "chap_ewars_v2", "a.1") are not numbers.
 # An ordinal such as "4th" or "3rd" is a position, not a value, so it is skipped.
-# "75th percentile" is kept: it is a value that must match the quantile in the facts.
-_NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?!\s+percentile))")
+# "75th percentile" (or "75th-percentile") is kept: it must match the threshold quantile.
+_NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?![\s-]+(?i:percentile)))")
 
 # The names of the two prediction intervals, used as labels, not as values.
 _INTERVAL_NAMES = re.compile(
@@ -29,11 +29,19 @@ _INTERVAL_NAMES = re.compile(
 )
 
 
+# "75th percentile" is the standard name of a quantile of 0.75, not a computed number.
+# It is allowed only for the threshold quantile in the facts (alert_policy.quantile):
+# another number that happens to be in the facts (such as 0.5) is not a percentile.
+_PERCENTILE_NAME = re.compile(r"\b(\d+(?:\.\d+)?)(?:st|nd|rd|th)[\s-]+percentiles?\b", re.IGNORECASE)
+
+
 def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return one problem per number in the text that is not in the facts."""
     allowed = _numbers_in_facts(facts)
+    quantile = _threshold_quantile(facts)
     problems: list[str] = []
     for where, text in text_fields(explanation):
+        text = _PERCENTILE_NAME.sub(lambda m: "percentile" if Decimal(m.group(1)) / 100 == quantile else m.group(0), text)
         seen: set[Decimal] = set()
         for value, token in numbers_in_text(text):
             if value in allowed or value in seen:
@@ -51,6 +59,15 @@ def _explain(token: str, value: Decimal, allowed: set[Decimal]) -> str:
             "converted (do not round, convert or compute numbers)."
         )
     return f"{token} does not appear in the facts."
+
+
+def _threshold_quantile(facts: dict[str, Any]) -> Decimal | None:
+    detection = facts.get("outbreak_detection")
+    policy = detection.get("alert_policy") if isinstance(detection, dict) else None
+    if not isinstance(policy, dict):
+        return None
+    quantile = policy.get("quantile")
+    return Decimal(str(quantile)) if isinstance(quantile, (int, float)) and not isinstance(quantile, bool) else None
 
 
 def text_fields(explanation: Explanation):

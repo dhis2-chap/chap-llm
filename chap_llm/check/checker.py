@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from chap_llm.check.counts import check_counts
+from chap_llm.check.names import check_names
 from chap_llm.check.numbers import check_numbers
 from chap_llm.check.parse import CheckResult, parse_reply
 from chap_llm.check.policy import check_policy
@@ -16,12 +17,13 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult
     """Check an LLM reply.
 
     Step 1 (always): valid JSON in the agreed shape. If this fails, nothing else runs.
-    Steps 2-5 (``facts`` is required, so none is skipped), all run so the reader sees every problem at once:
+    Steps 2-6 (``facts`` is required, so none is skipped), all run so the reader sees every problem at once:
       2. every number in the text is in the facts
       3. outbreak counts (tp, fp, fn, tn) are used with the right label
       4. every snake_case status or code word is in the facts
       5. the threshold strategy, and the baseline years when fewer were used, are stated
          (skipped for audiences in POLICY_STATED_BY_CODE: code states it in the caveats)
+      6. no capitalised place-like word that is not in the facts
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
     codes in ``facts["caveats"]`` (in the audience's wording) are attached to the result.
     Bad caveat codes in the facts are a bug and raise ValueError, whatever the reply is.
@@ -42,6 +44,7 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult
         check_numbers(explanation, facts)
         + check_counts(explanation, facts)
         + check_statuses(explanation, facts)
+        + check_names(explanation, facts)
     )
     if audience not in POLICY_STATED_BY_CODE:
         problems += check_policy(explanation, facts)
