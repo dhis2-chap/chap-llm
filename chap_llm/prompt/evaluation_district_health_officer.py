@@ -26,7 +26,8 @@ Rules:
 - You may mention error_level and bias in plain words (for example "forecasts
   tend to be too high") when they help the reader judge the alerts.
 - Talk about alerts in terms of outbreaks that were caught, missed, or falsely
-  flagged, using the counts in the facts.
+  flagged, using the counts in the facts (for example "caught X of Y outbreaks").
+  Never give sensitivity as a percentage.
 
 {OUTPUT_RULES}
 
