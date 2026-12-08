@@ -29,11 +29,16 @@ _INTERVAL_NAMES = re.compile(
 )
 
 
+# "75th percentile" is the standard name of a quantile of 0.75, not a computed number.
+_PERCENTILE_NAME = re.compile(r"\b(\d+(?:\.\d+)?)(?:st|nd|rd|th)\s+percentile\b", re.IGNORECASE)
+
+
 def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return one problem per number in the text that is not in the facts."""
     allowed = _numbers_in_facts(facts)
     problems: list[str] = []
     for where, text in text_fields(explanation):
+        text = _PERCENTILE_NAME.sub(lambda m: "percentile" if Decimal(m.group(1)) / 100 in allowed else m.group(0), text)
         seen: set[Decimal] = set()
         for value, token in numbers_in_text(text):
             if value in allowed or value in seen:

@@ -77,8 +77,18 @@ def test_percentage_conversion_is_caught_and_names_the_original():
     ]
 
 
-def test_75th_percentile_is_a_conversion_of_quantile_0_75():
-    result = check(body="The threshold is the 75th percentile.")
+def test_75th_percentile_is_allowed_when_the_quantile_in_the_facts_is_0_75():
+    assert check(body="The threshold is the 75th percentile.").status == "ok"
+
+
+def test_another_percentile_is_still_caught():
+    result = check(body="The threshold is the 90th percentile.")
+    assert result.status == "failed"
+    assert "90" in result.problems[0]
+
+
+def test_75_as_a_plain_percentage_is_still_caught():
+    result = check(body="The threshold is at 75%.")
     assert result.status == "failed"
     assert "looks like 0.75 converted" in result.problems[0]
 
@@ -124,12 +134,12 @@ def laos_facts(laos_evaluation):
     return build_evaluation_facts(laos_evaluation, "epidemiologist")
 
 
-def test_real_3b_reply_is_caught_for_both_conversions(laos_facts):
+def test_real_3b_reply_is_caught_for_the_percentage_conversion(laos_facts):
     reply = (DATA / "qwen_epidemiologist.json").read_text()
     result = check_reply(reply, "epidemiologist", laos_facts)
     assert result.status == "failed"
     number_problems = [p for p in result.problems if " is not in the facts" in p]
-    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3", "sections.3.body: 75"]
+    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3"]
 
 
 def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):
