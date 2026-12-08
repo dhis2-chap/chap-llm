@@ -66,6 +66,10 @@ CAUGHT = {
     "location_that_is_not_in_the_data": (
         "epidemiologist", EPI, lambda t: replace(t, "Bokeo has CRPS 4.211", "Luang Prabang has CRPS 4.211"),
     ),
+    "invented_name_at_the_start_of_a_sentence": (
+        "epidemiologist", EPI,
+        lambda t: replace(t, "Each location has only 2 evaluated cases.", "Phongsaly appeared only twice."),
+    ),
     "wrong_heading": ("epidemiologist", EPI, lambda t: replace(t, '"Calibration"', '"Bias"')),
     "sections_reordered": ("epidemiologist", EPI, lambda t: edit(t, lambda d: d["sections"].reverse())),
     "section_missing": ("epidemiologist", EPI, lambda t: edit(t, lambda d: d["sections"].pop())),
@@ -89,10 +93,6 @@ KNOWN_GAPS = {
         lambda t: replace(replace(t, "Bokeo has CRPS 4.211", "Bokeo has CRPS 53.298"), "Savannakhet has CRPS 53.298", "Savannakhet has CRPS 4.211"),
     ),
     # The name check needs a capital in the middle of a sentence, or a verb after the name.
-    "single_word_invented_name_at_the_start_of_a_sentence": (
-        "epidemiologist", EPI,
-        lambda t: replace(t, "Each location has only 2 evaluated cases.", "Phongsaly appeared only twice."),
-    ),
     # The status check asks "does the word exist?", not "does it belong to this metric?".
     "real_status_on_the_wrong_thing": (
         "epidemiologist", EPI, lambda t: replace(t, "classed well_calibrated. 25-75", "classed intervals_too_wide. 25-75"),

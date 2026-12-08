@@ -1,7 +1,6 @@
 """Tests for step 6 of the output check: no invented place names.
 
-The check is narrow on purpose: it reads a capitalised name only in a place position.
-A missed name is better than a false alarm on a good reply.
+Names are found with spaCy's entity recogniser, then compared with the facts.
 """
 
 import json
@@ -32,7 +31,7 @@ def names(text):
     return check_names(Explanation(summary=text, sections=[]), FACTS)
 
 
-# ── caught: an unknown name in a place position ──────────────────────────────
+# ── caught: an invented name ──────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
     "The error was larger in Luang Prabang than in Bokeo.",     # after "in"
@@ -60,6 +59,15 @@ def test_a_name_that_starts_a_clause_before_a_verb_in_a_sentence_with_a_number_f
     assert body_check(text).problems == [PROBLEM]
 
 
+@pytest.mark.parametrize("text", [
+    "Phongsaly appeared only twice.",
+    "Phongsaly has a low error.",
+    "Sekong recorded the most outbreaks.",
+])
+def test_a_name_in_any_position_fails(text):
+    assert body_check(text).problems == [PROBLEM]
+
+
 def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
     reply = json.dumps({"summary": "Fine in Attapeu.", "sections": []})
     problems = check_reply(reply, "decision_maker", FACTS).problems
@@ -67,7 +75,7 @@ def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
     assert "Attapeu" not in problems[0]
 
 
-# ── not caught: everything outside a place position ───────────────────────────
+# ── not names: ordinary capitals (the false alarms found in three reviews) ─────
 
 @pytest.mark.parametrize("text", [
     "Bokeo has CRPS 4.211. In Vientiane the intervals were too wide.",   # known names
@@ -81,17 +89,20 @@ def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
     "Bokeo Province had the lowest error in each District.",            # administrative words
     "The evaluation covers March, and reports arrive in May on Monday.",  # months and weekdays
     "In Laos the system did well. It was not tested in Viet Nam.",       # whole country names
+    "It has a CRPS of 4.211. This had 5 alerts. Performance reached 0.8 overall.",
+    "The results are for the Lao People's Democratic Republic. Errors were low in Lao provinces.",
+    "See the table in Section 2. Results in English follow.",
+    "The Ministry of Health can use it.",
 ])
 def test_ordinary_capitals_are_not_names(text):
-    assert body_check(text).status == "ok", body_check(text).problems
+    assert names(text) == []
 
 
 # ── known limits ──────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
     "The error was larger in luang prabang than in Bokeo.",   # lower case
-    "Phongsaly appeared only twice.",                          # no place word and no listed verb
-    "Phongsaly has a low error.",                              # a verb but no number in the sentence
+    "Houaphanh and Bokeo had similar errors.",                 # the model finds no entity here
     "Errors were highest along the Bokeo-Phongsaly border.",   # inside a hyphenated word
 ])
 def test_known_limits_pass(text):

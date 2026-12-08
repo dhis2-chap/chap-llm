@@ -126,8 +126,8 @@ def test_each_wrong_number_is_reported_once_per_field():
 
 def test_problem_names_the_field_and_never_quotes_the_text():
     result = check(summary="Vientiane saw 99 alerts.")
-    assert result.problems == ["summary: 99 does not appear in the facts."]
-    assert "Vientiane" not in result.problems[0]
+    assert "summary: 99 does not appear in the facts." in result.problems  # the name check reports Vientiane too
+    assert "Vientiane" not in " ".join(result.problems)
 
 
 # ── when it runs ──────────────────────────────────────────────────────────────

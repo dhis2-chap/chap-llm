@@ -8,13 +8,16 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "chap-core",
+    "en-core-web-sm",
     "httpx>=0.28",
     "pycountry>=24.6.1",
     "pydantic>=2.0",
+    "spacy>=3.8,<3.9",
 ]
 
 [tool.uv.sources]
 chap-core = { path = "../chap-core", editable = true }
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
