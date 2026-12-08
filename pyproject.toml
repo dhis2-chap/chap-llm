@@ -9,6 +9,7 @@ requires-python = ">=3.13"
 dependencies = [
     "chap-core",
     "httpx>=0.28",
+    "pycountry>=24.6.1",
     "pydantic>=2.0",
 ]
 

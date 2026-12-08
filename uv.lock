@@ -426,6 +426,7 @@ source = { editable = "." }
 dependencies = [
     { name = "chap-core" },
     { name = "httpx" },
+    { name = "pycountry" },
     { name = "pydantic" },
 ]
 
@@ -443,6 +444,7 @@ dev = [
 requires-dist = [
     { name = "chap-core", editable = "../chap-core" },
     { name = "httpx", specifier = ">=0.28" },
+    { name = "pycountry", specifier = ">=24.6.1" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
 ]

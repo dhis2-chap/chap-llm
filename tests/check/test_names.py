@@ -5,6 +5,8 @@ import json
 import pytest
 
 from chap_llm.check import check_reply
+from chap_llm.check.names import check_names
+from chap_llm.check.parse import Explanation
 from tests.check.helpers import epidemiologist_sections
 
 FACTS = {
@@ -59,6 +61,36 @@ def test_the_summary_is_checked_too():
 ])
 def test_ordinary_capitals_are_not_names(text):
     assert body_check(text).status == "ok", body_check(text).problems
+
+
+@pytest.mark.parametrize("text", [
+    "Results showed that forecast error was low.",          # an ordinary word before "showed"
+    "Most locations had few cases. Forecasts had a low error.",
+    "Key points:\n- Overall the error is low.\n• Overall it is fine.\n* Overall it is stable.",
+    "The error is low — Overall it is fine.",           # after a dash
+    "It was “Good” overall.",                      # after a curly quote
+    "The MAEs and CRPSs are similar.",                      # plural acronyms
+    "Bokeo Province had the lowest error.",                 # administrative words
+    "The Ministry of Health can use it in each District.",
+    "Reports arrive each Monday.",                          # weekdays
+    "In Laos the system did well. Viet Nam is not in this evaluation.",  # country names
+])
+def test_ordinary_words_in_real_replies_are_not_names(text):
+    assert body_check(text).status == "ok", body_check(text).problems
+
+
+def test_a_numbered_list_item_starts_a_sentence():
+    """Through check_names alone: the number check reads the 1 in "1)" as a number."""
+    explanation = Explanation(summary="Key points: 1) Overall it is stable. (2) Overall it is fine.", sections=[])
+    assert check_names(explanation, FACTS) == []
+
+
+def test_a_name_that_starts_with_an_accented_capital_is_read():
+    assert body_check("Outbreaks were rare in Évora.").status == "failed"
+
+
+def test_an_invented_name_after_a_bullet_is_still_caught():
+    assert body_check("Key points:\n- Phongsaly has a low error.").status == "failed"
 
 
 def test_a_lower_case_name_is_not_checked():

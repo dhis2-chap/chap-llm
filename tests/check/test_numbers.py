@@ -77,14 +77,29 @@ def test_percentage_conversion_is_caught_and_names_the_original():
     ]
 
 
-def test_75th_percentile_is_allowed_when_the_quantile_in_the_facts_is_0_75():
-    assert check(body="The threshold is the 75th percentile.").status == "ok"
+# The threshold quantile is 0.75; 0.5 is in the facts too, as the exceedance threshold.
+POLICY_FACTS = {"outbreak_detection": {"alert_policy": {"quantile": 0.75, "exceedance_threshold": 0.5}}}
 
 
-def test_another_percentile_is_still_caught():
-    result = check(body="The threshold is the 90th percentile.")
+def percentile_check(body):
+    reply = json.dumps({"summary": "Fine.", "sections": epidemiologist_sections(body)})
+    return check_reply(reply, "epidemiologist", POLICY_FACTS)
+
+
+@pytest.mark.parametrize("body", ["The threshold is the 75th percentile.", "A 75th-percentile threshold."])
+def test_the_threshold_quantile_may_be_named_as_a_percentile(body):
+    assert percentile_check(body).status == "ok", percentile_check(body).problems
+
+
+@pytest.mark.parametrize("body, number", [
+    ("The threshold is the 90th percentile.", "90"),
+    ("A 90th-percentile threshold.", "90"),
+    ("The threshold is the 50th percentile.", "50"),  # 0.5 is in the facts, but it is not the quantile
+])
+def test_any_other_percentile_is_caught(body, number):
+    result = percentile_check(body)
     assert result.status == "failed"
-    assert "90" in result.problems[0]
+    assert number in result.problems[0]
 
 
 def test_75_as_a_plain_percentage_is_still_caught():
