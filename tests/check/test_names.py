@@ -8,7 +8,7 @@ import json
 import pytest
 
 from chap_llm.check import check_reply
-from chap_llm.check.names import check_names
+from chap_llm.check.names import check_names, load_name_model
 from chap_llm.check.parse import Explanation
 from tests.check.helpers import epidemiologist_sections
 
@@ -40,6 +40,8 @@ def names(text):
     "Outbreaks were rare in Évora.",                            # an accented capital
     "Errors were high in Southern Province.",                   # a direction word needs a real place after it
     "Errors were low in Northern Phongsaly.",
+    "Errors were low in Southern Bokeo Xaisomboun.",            # every word after a direction is checked
+    "Bokeo did better than ATTAPEU.",                           # capitals: only short words are acronyms
 ])
 def test_a_name_after_a_place_word_fails(text):
     assert body_check(text).problems == [PROBLEM]
@@ -102,6 +104,9 @@ def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
     "Bokeo had the lowest error, as reported to the Ministry of Public Health.",
     "Errors were higher in Northern Laos. Errors were low in Southeast Asia.",  # directions and regions
     "Errors were low in Southern Bokeo.",                                # a direction before a known location
+    "Errors were higher in the North. Errors were lower in the South than in Bokeo.",  # directions alone
+    "Malaria has a low error.",                                          # an organisation label before a verb
+    "Errors were low in the Greater Mekong Subregion. The Mekong River region had low errors.",
 ])
 def test_ordinary_capitals_are_not_names(text):
     assert names(text) == []
@@ -113,7 +118,15 @@ def test_ordinary_capitals_are_not_names(text):
     "The error was larger in luang prabang than in Bokeo.",   # lower case
     "Houaphanh and Bokeo had similar errors.",                 # the model finds no entity here
     "Vientiane Province has CRPS 4.211.",                      # a different real place made of known words
+    "Thailand has CRPS 4.211.",                                # any country is allowed: the facts have no country
+    "Bokeo did better than XAMNE.",                            # a name in capitals of 5 letters or fewer
+    "ATTAPEU has CRPS 4.211.",                                 # the model finds no entity in capitals here
     "Errors were highest along the Bokeo-Phongsaly border.",   # inside a hyphenated word
 ])
 def test_known_limits_pass(text):
     assert names(text) == []
+
+
+def test_a_missing_model_gives_a_clear_error():
+    with pytest.raises(RuntimeError, match="no_such_model.*install"):
+        load_name_model("no_such_model")

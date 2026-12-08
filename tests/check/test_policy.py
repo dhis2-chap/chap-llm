@@ -84,3 +84,8 @@ def test_real_3b_reply_names_the_strategy_but_not_the_years(laos_facts):
     policy_problems = [p for p in problems if "baseline years" in p or "threshold strategy" in p]
     assert len(policy_problems) == 1
     assert "baseline years were used" in policy_problems[0]
+
+
+@pytest.mark.parametrize("outbreak_detection", [[], {"alert_policy": "percentile"}])
+def test_facts_of_an_unexpected_shape_do_not_crash_the_check(outbreak_detection):
+    assert check({"outbreak_detection": outbreak_detection}, body="Fine.").status == "ok"

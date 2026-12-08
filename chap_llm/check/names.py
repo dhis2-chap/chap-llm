@@ -9,16 +9,22 @@ Names are found with spaCy's named entity recognition (the small English model,
 ``en_core_web_sm``, pinned in pyproject.toml). Which entities are read:
 - places (GPE, LOC, FAC): always;
 - persons and organisations (PERSON, ORG): only right after a place word ("in", "than",
-  ...) or right before a verb such as "has" or "had". The small model often labels a
-  Lao district as a person, but it also labels words like "Malaria" as an organisation,
-  so these labels need the position to count;
+  ...); a person also right before a verb such as "has" or "had". The small model often
+  labels a Lao district as a person, but it also labels words like "Malaria" as an
+  organisation, so these labels need the position to count;
 - nationalities (NORP) are never read: "Laotian", "Bayesian" and "Gaussian" are not places.
 An entity that is read is reported when it has a capitalised word that is not in the
 facts, unless the entity is a whole country name ("Laos", "Lao People's Democratic
-Republic", from pycountry) or the word is an acronym or in ``_ALLOWED`` (months, weekdays,
-administrative words such as "Province" or "Capital", and the spelled-out metric names).
+Republic", from pycountry) or the word is an acronym (capitals, at most 5 letters) or in
+``_ALLOWED`` (months, weekdays, administrative words such as "Province" or "Capital",
+and the spelled-out metric names). A direction word ("Northern", "the South") is fine
+on its own or in front of a country, a large region or a location from the facts.
 
 It does not catch:
+- any other country: the facts do not say which country the evaluation is for, so
+  "Thailand has CRPS 4.211" passes. Adding the country to the facts is a follow-up,
+- a name in capitals of 5 letters or fewer ("XAMNE"), which looks like an acronym, or a
+  name in capitals the model does not see ("ATTAPEU has ..." gives no entity),
 - a real name used for the wrong thing (that is a swap, see the stress test),
 - a different real place whose words are all in the facts: "Vientiane Province" passes
   when the facts have "Vientiane[prefecture]", although they are two Lao provinces.
@@ -64,6 +70,8 @@ _ALLOWED = {
     "ministry", "health", "public", "national", "officer", "officers",
     # seasons
     "rainy", "dry", "wet", "season", "seasons",
+    # geography words around a region name ("Greater Mekong Subregion", "Mekong River")
+    "mekong", "river", "greater", "subregion",
     # metric names, also for audiences whose facts do not contain them
     "continuous", "ranked", "probability", "score", "mean", "absolute", "error",
     "sensitivity", "specificity", "coverage", "calibration", "precision", "recall",
@@ -82,12 +90,23 @@ _DIRECTIONS = {
 _REGIONS = {"asia", "africa", "europe", "america", "americas", "oceania", "mekong", "mekong region"}
 
 
+def load_name_model(model: str = _MODEL) -> Any:
+    """Load the spaCy model, with a clear error when it is not installed."""
+    import spacy
+
+    try:
+        return spacy.load(model, disable=["parser", "lemmatizer"])
+    except OSError as error:
+        raise RuntimeError(
+            f"The spaCy model {model!r} for the name check is not installed. "
+            "To install it, run `uv sync` (it is pinned in pyproject.toml)."
+        ) from error
+
+
 @cache
 def _nlp() -> Any:
     """Loaded once, on first use, so importing the check package does not load spaCy."""
-    import spacy
-
-    return spacy.load(_MODEL, disable=["parser", "lemmatizer"])
+    return load_name_model()
 
 
 @cache
@@ -124,22 +143,28 @@ def _is_read(ent: Any, doc: Any) -> bool:
     if before >= 0 and doc[before].lower_ == "the":
         before -= 1
     after_place_word = before >= 0 and doc[before].lower_ in _PLACE_WORDS
-    before_verb = ent.end < len(doc) and doc[ent.end].lower_ in _VERBS
+    # Only a person label counts before a verb: "Malaria has" is labelled an organisation.
+    before_verb = ent.label_ == "PERSON" and ent.end < len(doc) and doc[ent.end].lower_ in _VERBS
     return after_place_word or before_verb
 
 
 def _is_invented(name: str, known: set[str], places: set[str]) -> bool:
-    words = _normalise(name).removeprefix("the ").split()
+    words = _LETTERS.findall(name)
+    if words and words[0].lower() == "the":
+        words = words[1:]
     core = words
-    while core and core[0] in _DIRECTIONS:
+    while core and core[0].lower() in _DIRECTIONS:
         core = core[1:]
-    if " ".join(core) in _countries() or " ".join(core) in _REGIONS:
+    if not core:  # a direction on its own: "the North"
         return False
-    if core is not words:  # a direction word: allowed only in front of a known location
-        return not (set(core) & places)
+    if _normalise(" ".join(core)) in _countries() | _REGIONS:
+        return False
+    # A direction word is allowed only in front of a known location.
+    if len(core) < len(words) and not {word.lower() for word in core} & places:
+        return True
     return any(
         word[0].isupper() and not _is_acronym(word) and word.lower() not in known
-        for word in _LETTERS.findall(name)
+        for word in core
     )
 
 
@@ -153,7 +178,11 @@ def _location_words(facts: dict[str, Any]) -> set[str]:
 
 
 def _is_acronym(word: str) -> bool:
-    return word.isupper() or (len(word) > 2 and word[:-1].isupper() and word[-1] == "s")
+    """All capitals and at most 5 letters ("CRPS", "WHO"), or its plural ("MAEs").
+    A longer word in capitals ("ATTAPEU") is read as a name."""
+    if word.endswith("s") and word[:-1].isupper():
+        word = word[:-1]
+    return word.isupper() and len(word) <= 5
 
 
 def _normalise(name: str) -> str:

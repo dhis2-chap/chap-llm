@@ -62,7 +62,10 @@ def _explain(token: str, value: Decimal, allowed: set[Decimal]) -> str:
 
 
 def _threshold_quantile(facts: dict[str, Any]) -> Decimal | None:
-    policy = (facts.get("outbreak_detection") or {}).get("alert_policy") or {}
+    detection = facts.get("outbreak_detection")
+    policy = detection.get("alert_policy") if isinstance(detection, dict) else None
+    if not isinstance(policy, dict):
+        return None
     quantile = policy.get("quantile")
     return Decimal(str(quantile)) if isinstance(quantile, (int, float)) and not isinstance(quantile, bool) else None
 

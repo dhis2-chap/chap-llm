@@ -29,8 +29,9 @@ _ABOUT_BASELINE = re.compile(r"baseline|years?", re.IGNORECASE)
 
 def check_policy(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return a problem for each part of the alert policy the text leaves out."""
-    policy = (facts.get("outbreak_detection") or {}).get("alert_policy")
-    if not policy:
+    detection = facts.get("outbreak_detection")
+    policy = detection.get("alert_policy") if isinstance(detection, dict) else None
+    if not policy or not isinstance(policy, dict):
         return []
     texts = [text for _, text in text_fields(explanation)]
     problems: list[str] = []
