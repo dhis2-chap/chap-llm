@@ -95,6 +95,7 @@ def test_the_threshold_quantile_may_be_named_as_a_percentile(body):
     ("The threshold is the 90th percentile.", "90"),
     ("A 90th-percentile threshold.", "90"),
     ("The threshold is the 50th percentile.", "50"),  # 0.5 is in the facts, but it is not the quantile
+    ("The threshold is the 90th Percentile.", "90"),  # a capital P
 ])
 def test_any_other_percentile_is_caught(body, number):
     result = percentile_check(body)

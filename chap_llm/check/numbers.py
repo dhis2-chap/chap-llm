@@ -21,7 +21,7 @@ from chap_llm.check.parse import Explanation
 # Digits glued to a word or a dot ("v2", "chap_ewars_v2", "a.1") are not numbers.
 # An ordinal such as "4th" or "3rd" is a position, not a value, so it is skipped.
 # "75th percentile" (or "75th-percentile") is kept: it must match the threshold quantile.
-_NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?![\s-]+percentile))")
+_NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?![\s-]+(?i:percentile)))")
 
 # The names of the two prediction intervals, used as labels, not as values.
 _INTERVAL_NAMES = re.compile(

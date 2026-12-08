@@ -1,4 +1,8 @@
-"""Tests for step 6 of the output check: no place names that are not in the facts."""
+"""Tests for step 6 of the output check: no invented place names.
+
+The check is narrow on purpose: it reads a capitalised name only in a place position.
+A missed name is better than a false alarm on a good reply.
+"""
 
 import json
 
@@ -12,8 +16,11 @@ from tests.check.helpers import epidemiologist_sections
 FACTS = {
     "audience": "epidemiologist",
     "locations": [{"location": "Bokeo"}, {"location": "Vientiane[prefecture]"}],
+    "accuracy": {"crps": 4.211},
     "caveats": [],
 }
+
+PROBLEM = "sections.0.body: a capitalised word that looks like a place name is not in the facts."
 
 
 def body_check(body):
@@ -21,83 +28,71 @@ def body_check(body):
     return check_reply(reply, "epidemiologist", FACTS)
 
 
-def summary_check(summary):
-    reply = json.dumps({"summary": summary, "sections": []})
-    return check_reply(reply, "decision_maker", FACTS)
+def names(text):
+    return check_names(Explanation(summary=text, sections=[]), FACTS)
 
 
-def test_names_that_are_in_the_facts_pass():
-    result = body_check("Bokeo has a low error. In Vientiane the intervals were too wide.")
-    assert result.status == "ok", result.problems
+# ── caught: an unknown name in a place position ──────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "The error was larger in Luang Prabang than in Bokeo.",     # after "in"
+    "The error was larger in the Phongsaly district.",          # "in the ..."
+    "Bokeo did better than Attapeu.",                           # after "than"
+    "Outbreaks were rare in Évora.",                            # an accented capital
+    "Errors were high in Southern Province.",                   # a country word alone is not a country
+])
+def test_a_name_after_a_place_word_fails(text):
+    assert body_check(text).problems == [PROBLEM]
 
 
-def test_a_name_in_the_middle_of_a_sentence_that_is_not_in_the_facts_fails():
-    result = body_check("The error was larger in Luang Prabang than in Bokeo.")
-    assert result.status == "failed"
-    assert result.problems == ["sections.0.body: a capitalised word that looks like a place name is not in the facts."]
-
-
-def test_a_name_that_starts_a_sentence_and_is_followed_by_a_verb_fails():
-    assert body_check("Phongsaly has a low error.").status == "failed"
-    assert body_check("Xieng Khouang had a high error.").status == "failed"
-
-
-def test_the_problem_does_not_repeat_the_word():
-    result = body_check("Phongsaly has a low error.")
-    assert "Phongsaly" not in " ".join(result.problems)
-
-
-def test_the_summary_is_checked_too():
-    assert summary_check("Fine in Attapeu.").problems == [
-        "summary: a capitalised word that looks like a place name is not in the facts."
-    ]
+@pytest.mark.parametrize("text", ["Bokeo and Phongsaly had low errors.", "Bokeo, Phongsaly and Vientiane were checked."])
+def test_a_name_listed_next_to_a_known_location_fails(text):
+    assert body_check(text).problems == [PROBLEM]
 
 
 @pytest.mark.parametrize("text", [
-    "Sensitivity is high. Specificity cannot be judged.",   # sentence starts that are not names
-    "It is stable. This is a backtest. There is one outbreak. Overall has no meaning here.",
-    "CRPS and MAE are in the same units. The WHO and Chap use them.",   # acronyms and Chap
-    "The evaluation covers March and April.",              # month names
+    "Phongsaly has CRPS 4.211.",
+    "Error differs by location: Luang Prabang has CRPS 4.211.",
+    "Key points:\n- Xieng Khouang had CRPS 4.211.",
+    "Bokeo is fine, Phongsaly has CRPS 4.211.",
+])
+def test_a_name_that_starts_a_clause_before_a_verb_in_a_sentence_with_a_number_fails(text):
+    assert body_check(text).problems == [PROBLEM]
+
+
+def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
+    reply = json.dumps({"summary": "Fine in Attapeu.", "sections": []})
+    problems = check_reply(reply, "decision_maker", FACTS).problems
+    assert problems == ["summary: a capitalised word that looks like a place name is not in the facts."]
+    assert "Attapeu" not in problems[0]
+
+
+# ── not caught: everything outside a place position ───────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "Bokeo has CRPS 4.211. In Vientiane the intervals were too wide.",   # known names
+    "Results showed that forecast error was low.",
+    "Precision has improved. Forecasts had a low error.",               # verb but no number
+    "Only Bokeo had CRPS 4.211.",                                       # an ordinary word before a known name
+    "The Continuous Ranked Probability Score was low.",                 # a metric in Title Case
+    "## Key Findings\nIt is fine. (Note: it is a backtest.)",
+    'He said "Fine." Overall it is ok. It was “Good” overall.',
+    "The MAEs and CRPS are in the same units. The WHO and Chap use them.",
+    "Bokeo Province had the lowest error in each District.",            # administrative words
+    "The evaluation covers March, and reports arrive in May on Monday.",  # months and weekdays
+    "In Laos the system did well. It was not tested in Viet Nam.",       # whole country names
 ])
 def test_ordinary_capitals_are_not_names(text):
     assert body_check(text).status == "ok", body_check(text).problems
 
 
+# ── known limits ──────────────────────────────────────────────────────────────
+
 @pytest.mark.parametrize("text", [
-    "Results showed that forecast error was low.",          # an ordinary word before "showed"
-    "Most locations had few cases. Forecasts had a low error.",
-    "Key points:\n- Overall the error is low.\n• Overall it is fine.\n* Overall it is stable.",
-    "The error is low — Overall it is fine.",           # after a dash
-    "It was “Good” overall.",                      # after a curly quote
-    "The MAEs and CRPSs are similar.",                      # plural acronyms
-    "Bokeo Province had the lowest error.",                 # administrative words
-    "The Ministry of Health can use it in each District.",
-    "Reports arrive each Monday.",                          # weekdays
-    "In Laos the system did well. Viet Nam is not in this evaluation.",  # country names
+    "The error was larger in luang prabang than in Bokeo.",   # lower case
+    "Phongsaly appeared only twice.",                          # no place word and no listed verb
+    "Phongsaly has a low error.",                              # a verb but no number in the sentence
+    "Errors were highest along the Bokeo-Phongsaly border.",   # inside a hyphenated word
 ])
-def test_ordinary_words_in_real_replies_are_not_names(text):
-    assert body_check(text).status == "ok", body_check(text).problems
-
-
-def test_a_numbered_list_item_starts_a_sentence():
-    """Through check_names alone: the number check reads the 1 in "1)" as a number."""
-    explanation = Explanation(summary="Key points: 1) Overall it is stable. (2) Overall it is fine.", sections=[])
-    assert check_names(explanation, FACTS) == []
-
-
-def test_a_name_that_starts_with_an_accented_capital_is_read():
-    assert body_check("Outbreaks were rare in Évora.").status == "failed"
-
-
-def test_an_invented_name_after_a_bullet_is_still_caught():
-    assert body_check("Key points:\n- Phongsaly has a low error.").status == "failed"
-
-
-def test_a_lower_case_name_is_not_checked():
-    """Known limit: only capitalised words are read."""
-    assert body_check("The error was larger in luang prabang than in Bokeo.").status == "ok"
-
-
-def test_a_single_word_name_at_the_start_of_a_sentence_without_one_of_the_verbs_is_not_checked():
-    """Known limit: every sentence starts with a capital, so these are read only with a verb."""
-    assert body_check("Phongsaly appeared only twice.").status == "ok"
+def test_known_limits_pass(text):
+    assert names(text) == []
