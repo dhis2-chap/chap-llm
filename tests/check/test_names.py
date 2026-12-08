@@ -38,7 +38,8 @@ def names(text):
     "The error was larger in the Phongsaly district.",          # "in the ..."
     "Bokeo did better than Attapeu.",                           # after "than"
     "Outbreaks were rare in Évora.",                            # an accented capital
-    "Errors were high in Southern Province.",                   # a country word alone is not a country
+    "Errors were high in Southern Province.",                   # a direction word needs a real place after it
+    "Errors were low in Northern Phongsaly.",
 ])
 def test_a_name_after_a_place_word_fails(text):
     assert body_check(text).problems == [PROBLEM]
@@ -96,6 +97,11 @@ def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
     "Malaria cases rose. The Bayesian model was used. Gaussian intervals were used.",  # subject words
     "The Laotian health ministry can act.",                             # a nationality word
     "Savannakhet looked fine, as did Vientiane Capital.",               # an official name
+    "In Bokeo, Sensitivity had improved. In Bokeo, Coverage had dropped.",  # metric words not in these facts
+    "Bokeo had CRPS 4.211 in the Rainy Season.",                         # seasons
+    "Bokeo had the lowest error, as reported to the Ministry of Public Health.",
+    "Errors were higher in Northern Laos. Errors were low in Southeast Asia.",  # directions and regions
+    "Errors were low in Southern Bokeo.",                                # a direction before a known location
 ])
 def test_ordinary_capitals_are_not_names(text):
     assert names(text) == []

@@ -61,10 +61,25 @@ _ALLOWED = {
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
     "province", "provinces", "district", "districts", "region", "regions",
     "prefecture", "prefectures", "capital", "city",
-    "ministry", "health", "national", "officer", "officers",
+    "ministry", "health", "public", "national", "officer", "officers",
+    # seasons
+    "rainy", "dry", "wet", "season", "seasons",
+    # metric names, also for audiences whose facts do not contain them
     "continuous", "ranked", "probability", "score", "mean", "absolute", "error",
+    "sensitivity", "specificity", "coverage", "calibration", "precision", "recall",
+    "bias", "accuracy",
     "chap", "the",
 }
+
+
+# A direction word is allowed only in front of a real place: a country, a large region,
+# or a location from the facts ("Northern Laos", "Southeast Asia", "Southern Bokeo").
+# "Southern Province" on its own is still read as a possible invented place.
+_DIRECTIONS = {
+    "north", "south", "east", "west", "northern", "southern", "eastern", "western", "central",
+    "northeast", "northwest", "southeast", "southwest", "upper", "lower",
+}
+_REGIONS = {"asia", "africa", "europe", "america", "americas", "oceania", "mekong", "mekong region"}
 
 
 @cache
@@ -89,12 +104,13 @@ def _countries() -> frozenset[str]:
 def check_names(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return one problem per field that has an invented name."""
     known = _words_in_facts(facts) | _ALLOWED
+    places = _location_words(facts)
     problems: list[str] = []
     for where, text in text_fields(explanation):
         if where.endswith(".heading"):
             continue
         doc = _nlp()(text)
-        if any(_is_read(ent, doc) and _is_invented(ent.text, known) for ent in doc.ents):
+        if any(_is_read(ent, doc) and _is_invented(ent.text, known, places) for ent in doc.ents):
             problems.append(f"{where}: a capitalised word that looks like a place name is not in the facts.")
     return problems
 
@@ -112,13 +128,28 @@ def _is_read(ent: Any, doc: Any) -> bool:
     return after_place_word or before_verb
 
 
-def _is_invented(name: str, known: set[str]) -> bool:
-    if _normalise(name).removeprefix("the ") in _countries():
+def _is_invented(name: str, known: set[str], places: set[str]) -> bool:
+    words = _normalise(name).removeprefix("the ").split()
+    core = words
+    while core and core[0] in _DIRECTIONS:
+        core = core[1:]
+    if " ".join(core) in _countries() or " ".join(core) in _REGIONS:
         return False
+    if core is not words:  # a direction word: allowed only in front of a known location
+        return not (set(core) & places)
     return any(
         word[0].isupper() and not _is_acronym(word) and word.lower() not in known
         for word in _LETTERS.findall(name)
     )
+
+
+def _location_words(facts: dict[str, Any]) -> set[str]:
+    """The words of the location names in the facts, without words such as "prefecture"."""
+    words: set[str] = set()
+    for entry in facts.get("locations") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("location"), str):
+            words.update(w.lower() for w in _LETTERS.findall(entry["location"]))
+    return words - _ALLOWED
 
 
 def _is_acronym(word: str) -> bool:

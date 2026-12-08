@@ -118,6 +118,11 @@ KNOWN_GAPS = {
         "decision_maker", DM,
         lambda t: edit(t, lambda d: d.update(summary=d["summary"] + " The outbreak threshold uses 5 years of past data.")),
     ),
+    # "75th percentile" is accepted whenever 0.75 is the threshold quantile, whatever it describes.
+    "percentile_used_for_something_else": (
+        "epidemiologist", EPI,
+        lambda t: replace(t, "Each location has only 2 evaluated cases.", "Bokeo's error is at the 75th percentile of all locations."),
+    ),
     # The overclaim check (C9) is not built.
     "overclaim": (
         "decision_maker", DM,
