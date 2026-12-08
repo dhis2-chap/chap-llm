@@ -92,7 +92,6 @@ KNOWN_GAPS = {
         "epidemiologist", EPI,
         lambda t: replace(replace(t, "Bokeo has CRPS 4.211", "Bokeo has CRPS 53.298"), "Savannakhet has CRPS 53.298", "Savannakhet has CRPS 4.211"),
     ),
-    # The name check needs a capital in the middle of a sentence, or a verb after the name.
     # The status check asks "does the word exist?", not "does it belong to this metric?".
     "real_status_on_the_wrong_thing": (
         "epidemiologist", EPI, lambda t: replace(t, "classed well_calibrated. 25-75", "classed intervals_too_wide. 25-75"),

@@ -32,7 +32,7 @@ _INTERVAL_NAMES = re.compile(
 # "75th percentile" is the standard name of a quantile of 0.75, not a computed number.
 # It is allowed only for the threshold quantile in the facts (alert_policy.quantile):
 # another number that happens to be in the facts (such as 0.5) is not a percentile.
-_PERCENTILE_NAME = re.compile(r"\b(\d+(?:\.\d+)?)(?:st|nd|rd|th)[\s-]+percentile\b", re.IGNORECASE)
+_PERCENTILE_NAME = re.compile(r"\b(\d+(?:\.\d+)?)(?:st|nd|rd|th)[\s-]+percentiles?\b", re.IGNORECASE)
 
 
 def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:

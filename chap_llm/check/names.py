@@ -6,19 +6,26 @@ such as "Luang Prabang has CRPS 4.211" when Luang Prabang is not in the evaluati
 number check passes, because 4.211 is a real number.
 
 Names are found with spaCy's named entity recognition (the small English model,
-``en_core_web_sm``, pinned in pyproject.toml), not with our own rules. The small model
-often labels a Lao district as a person or an organisation, so every entity labelled
-GPE, LOC, FAC, PERSON, ORG or NORP is read. An entity is reported when it has a
-capitalised word that is not in the facts, unless the entity is a whole country name
-("Laos", "Lao People's Democratic Republic", from pycountry) or the word is an acronym
-or in ``_ALLOWED`` (months, weekdays, administrative words such as "Province", and the
-spelled-out metric names).
+``en_core_web_sm``, pinned in pyproject.toml). Which entities are read:
+- places (GPE, LOC, FAC): always;
+- persons and organisations (PERSON, ORG): only right after a place word ("in", "than",
+  ...) or right before a verb such as "has" or "had". The small model often labels a
+  Lao district as a person, but it also labels words like "Malaria" as an organisation,
+  so these labels need the position to count;
+- nationalities (NORP) are never read: "Laotian", "Bayesian" and "Gaussian" are not places.
+An entity that is read is reported when it has a capitalised word that is not in the
+facts, unless the entity is a whole country name ("Laos", "Lao People's Democratic
+Republic", from pycountry) or the word is an acronym or in ``_ALLOWED`` (months, weekdays,
+administrative words such as "Province" or "Capital", and the spelled-out metric names).
 
 It does not catch:
 - a real name used for the wrong thing (that is a swap, see the stress test),
+- a different real place whose words are all in the facts: "Vientiane Province" passes
+  when the facts have "Vientiane[prefecture]", although they are two Lao provinces.
+  Telling them apart needs the country's geography, which the facts do not have,
 - a lower-case name, or a name inside a hyphenated word ("Bokeo-Phongsaly"),
 - a name the model does not see as an entity (it found none in "Houaphanh and Bokeo
-  had similar errors").
+  had similar errors"), or sees as a person or organisation outside the positions above.
 Results depend on the model version, which is why it is pinned. The model is English:
 a reply in another language needs another model.
 
@@ -33,13 +40,18 @@ from functools import cache
 from typing import Any
 
 import pycountry
-import spacy
 
 from chap_llm.check.numbers import text_fields
 from chap_llm.check.parse import Explanation
 
 _MODEL = "en_core_web_sm"
-_LABELS = {"GPE", "LOC", "FAC", "PERSON", "ORG", "NORP"}
+_PLACE_LABELS = {"GPE", "LOC", "FAC"}
+_NAME_LABELS = {"PERSON", "ORG"}  # read only in a place position
+_PLACE_WORDS = {
+    "in", "at", "for", "across", "than", "from", "within", "between", "including",
+    "near", "along", "versus", "vs",
+}
+_VERBS = {"has", "had", "have", "shows", "showed", "recorded", "reported", "reached", "saw", "appeared"}
 _LETTERS = re.compile(r"[^\W\d_]+")  # letters in any alphabet, so "Évora" is one word
 
 # Capitalised words that are not place names.
@@ -48,15 +60,18 @@ _ALLOWED = {
     "august", "september", "october", "november", "december",
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
     "province", "provinces", "district", "districts", "region", "regions",
-    "prefecture", "prefectures", "ministry", "health", "national", "officer", "officers",
+    "prefecture", "prefectures", "capital", "city",
+    "ministry", "health", "national", "officer", "officers",
     "continuous", "ranked", "probability", "score", "mean", "absolute", "error",
     "chap", "the",
 }
 
 
 @cache
-def _nlp() -> spacy.language.Language:
-    """Loaded once, on first use. Only the entity recogniser is needed."""
+def _nlp() -> Any:
+    """Loaded once, on first use, so importing the check package does not load spaCy."""
+    import spacy
+
     return spacy.load(_MODEL, disable=["parser", "lemmatizer"])
 
 
@@ -78,9 +93,23 @@ def check_names(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     for where, text in text_fields(explanation):
         if where.endswith(".heading"):
             continue
-        if any(_is_invented(ent.text, known) for ent in _nlp()(text).ents if ent.label_ in _LABELS):
+        doc = _nlp()(text)
+        if any(_is_read(ent, doc) and _is_invented(ent.text, known) for ent in doc.ents):
             problems.append(f"{where}: a capitalised word that looks like a place name is not in the facts.")
     return problems
+
+
+def _is_read(ent: Any, doc: Any) -> bool:
+    if ent.label_ in _PLACE_LABELS:
+        return True
+    if ent.label_ not in _NAME_LABELS:
+        return False
+    before = ent.start - 1
+    if before >= 0 and doc[before].lower_ == "the":
+        before -= 1
+    after_place_word = before >= 0 and doc[before].lower_ in _PLACE_WORDS
+    before_verb = ent.end < len(doc) and doc[ent.end].lower_ in _VERBS
+    return after_place_word or before_verb
 
 
 def _is_invented(name: str, known: set[str]) -> bool:

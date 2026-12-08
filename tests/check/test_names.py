@@ -93,6 +93,9 @@ def test_the_summary_is_checked_too_and_the_problem_does_not_repeat_the_word():
     "The results are for the Lao People's Democratic Republic. Errors were low in Lao provinces.",
     "See the table in Section 2. Results in English follow.",
     "The Ministry of Health can use it.",
+    "Malaria cases rose. The Bayesian model was used. Gaussian intervals were used.",  # subject words
+    "The Laotian health ministry can act.",                             # a nationality word
+    "Savannakhet looked fine, as did Vientiane Capital.",               # an official name
 ])
 def test_ordinary_capitals_are_not_names(text):
     assert names(text) == []
@@ -103,6 +106,7 @@ def test_ordinary_capitals_are_not_names(text):
 @pytest.mark.parametrize("text", [
     "The error was larger in luang prabang than in Bokeo.",   # lower case
     "Houaphanh and Bokeo had similar errors.",                 # the model finds no entity here
+    "Vientiane Province has CRPS 4.211.",                      # a different real place made of known words
     "Errors were highest along the Bokeo-Phongsaly border.",   # inside a hyphenated word
 ])
 def test_known_limits_pass(text):

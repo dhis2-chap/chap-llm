@@ -86,7 +86,9 @@ def percentile_check(body):
     return check_reply(reply, "epidemiologist", POLICY_FACTS)
 
 
-@pytest.mark.parametrize("body", ["The threshold is the 75th percentile.", "A 75th-percentile threshold."])
+@pytest.mark.parametrize("body", [
+    "The threshold is the 75th percentile.", "A 75th-percentile threshold.", "Thresholds are the 75th percentiles.",
+])
 def test_the_threshold_quantile_may_be_named_as_a_percentile(body):
     assert percentile_check(body).status == "ok", percentile_check(body).problems
 
