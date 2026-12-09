@@ -1,12 +1,19 @@
 """Output check, step 4: status words must come from the facts.
 
 The facts carry classes such as low_error, well_calibrated or intervals_too_wide,
-and caveat codes such as short_baseline. The prompt says to use them exactly.
-Any snake_case word in the text must be a value or a field name in the facts,
-so an invented or misspelled class (high_error when the facts have none) is caught.
+and caveat codes such as short_baseline. Any snake_case word in the text must be a
+value or a field name in the facts, so an invented or misspelled class (high_error
+when the facts have none) is caught.
 
-What it does not catch: a real status attached to the wrong thing (saying
-intervals_too_wide about the 10-90 interval when the facts say it about 25-75).
+The prompt asks for plain words instead of these codes ("the error was low", not
+low_error), because the codes are hard to read. So this check only catches a code the
+model writes anyway. It cannot check plain words.
+
+What it does not catch:
+- a status in plain words that contradicts the facts ("the error was high" when the
+  facts say low_error). This is left to the eval harness;
+- a real status attached to the wrong thing (saying intervals_too_wide about the
+  10-90 interval when the facts say it about 25-75).
 """
 
 from __future__ import annotations

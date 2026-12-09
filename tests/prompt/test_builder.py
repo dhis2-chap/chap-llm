@@ -117,3 +117,31 @@ def test_the_district_health_officer_limitations_still_ask_for_the_baseline_year
     _, system, _ = _prompts("district_health_officer")
     assert "Do not repeat or reword the caveat codes" not in system
     assert "baseline years used and requested" in system
+
+
+# The rules added after phi4-mini left out the baseline years and copied field names
+# into the text. Each must reach exactly these audiences.
+NEW_RULES = {
+    '"The percentile threshold used 3 years of past data instead of the 10 requested."':
+        {"epidemiologist", "district_health_officer"},
+    # the decision maker's facts have no quantile, and code states its policy
+    "Write quantile and exceedance_threshold as the decimals given in the facts":
+        {"epidemiologist", "district_health_officer"},
+    "Write plain, full sentences. Never copy field names or codes with underscores": set(AUDIENCES),
+    'never write lists of "name: value" pairs': set(AUDIENCES),
+    '"caught 4 of 6 outbreaks"': {"district_health_officer"},
+}
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_examples_have_no_placeholders_a_model_could_copy(audience):
+    _, system, _ = _prompts(audience)
+    assert "<strategy>" not in system and "caught X of Y" not in system
+
+
+@pytest.mark.parametrize("rule", NEW_RULES)
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_new_wording_rules_reach_the_right_audiences(audience, rule):
+    _, system, _ = _prompts(audience)
+    flat = " ".join(system.split())  # the rules wrap over several lines
+    assert (rule in flat) == (audience in NEW_RULES[rule])

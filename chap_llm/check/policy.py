@@ -1,10 +1,13 @@
 """Output check, step 5: the threshold strategy and baseline years must be stated.
 
-The prompt rule is: always state the threshold strategy used for outbreaks and
-alerts (alert_policy in the facts), including baseline_years_used when it is lower
-than baseline_years_requested. This checks two things:
+The prompt rule (POLICY_RULE in chap_llm/prompt/_shared.py, not for the decision maker)
+is: name the threshold strategy from alert_policy in the facts, and when
+baseline_years_used is lower than baseline_years_requested, write both numbers in one
+sentence. This checks two things:
 
-1. The strategy word from the facts (for example "percentile") appears in the text.
+1. The strategy from the facts (for example "percentile") appears in the text. An
+   underscore may be written as a space ("moving average" for moving_average), because
+   the prompt asks for no underscores in the text.
 2. When fewer baseline years were used than requested, one sentence that talks about
    the baseline or years contains both numbers ("requested 5 years but only 2 were used").
 
@@ -37,7 +40,7 @@ def check_policy(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     problems: list[str] = []
 
     strategy = policy.get("strategy")
-    if strategy and not any(strategy.lower() in text.lower() for text in texts):
+    if strategy and not any(_names_strategy(text, strategy) for text in texts):
         problems.append(f"The text does not state the threshold strategy ('{strategy}') from the facts.")
 
     requested = policy.get("baseline_years_requested")
@@ -49,6 +52,11 @@ def check_policy(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
                 f"of the {requested} requested (both numbers in one sentence about the baseline)."
             )
     return problems
+
+
+def _names_strategy(text: str, strategy: str) -> bool:
+    text = text.lower()
+    return strategy.lower() in text or strategy.lower().replace("_", " ") in text
 
 
 def _sentences(text: str) -> list[str]:

@@ -22,6 +22,10 @@ COMMON_RULES = """\
 - The codes in "caveats" are turned into fixed sentences by code and added to your
   reply separately. Do not write a "caveats" field, and do not say anything that
   contradicts them.
+- Write plain, full sentences. Never copy field names or codes with underscores
+  (such as crps_norm, ratio_above_truth, baseline_years_used or low_error) into the
+  text, and never write lists of "name: value" pairs. Say what each one means in
+  words, for example "low error compared with the range of observed values".
 - The evaluation is a backtest: it describes past performance, not future alerts.
 - Do not give medical or policy instructions. Describe what the model can and
   cannot be trusted for."""
@@ -29,9 +33,15 @@ COMMON_RULES = """\
 # Not for the decision maker: code states the alert policy for that audience
 # (POLICY_STATED_BY_CODE in chap_llm/facts/caveats.py).
 POLICY_RULE = """\
-- Always state the threshold strategy used for outbreaks and alerts (the
-  alert_policy in the facts), including baseline_years_used when it is lower than
-  baseline_years_requested."""
+- Always state the threshold strategy used for outbreaks and alerts: name the
+  strategy from the alert_policy in the facts, spelled as it is there (with spaces
+  instead of underscores). If baseline_years_used is lower than
+  baseline_years_requested, also write both numbers in one sentence. For example,
+  if the facts had strategy "percentile", baseline_years_used 3 and
+  baseline_years_requested 10, write: "The percentile threshold used 3 years of past
+  data instead of the 10 requested." Use the values in your facts, not these.
+- Write quantile and exceedance_threshold as the decimals given in the facts, never
+  as percentages or as "th percentile"."""
 
 FACT_GLOSSARY = """\
 How to read the facts (these are definitions of the codes, not facts themselves):
