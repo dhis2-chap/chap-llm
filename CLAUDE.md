@@ -23,4 +23,5 @@ Sjekk `FINDINGS.md` (gitignored, lokal) for funn fra tidligere økter.
 
 - Se `.claude/commands/jira.md` for prosjekt, komponenter og labels.
 - PR-beskrivelser følger malen i `.github/PULL_REQUEST_TEMPLATE.md`: Summary / Review needed / Test plan. Fyll alltid ut `Review needed` (`quick-merge`, `check: <hva>` eller `full`), siden den styrer reviewdybden.
+- PR-beskrivelser er så korte som mulig: Summary er ett kort avsnitt, Review needed én linje, og Test plan én linje per punkt. Ingen detaljlister over hver endring (de står i commitene) og ingen lange resultater (pek til FINDINGS.md eller en fil i stedet).
 - Review-prosessen og sjekkpunkter for chap-llm står i `docs/contributor/pr_review.md`. `pr-review`-skillen (`.claude/skills/pr-review/SKILL.md`) følger den.
