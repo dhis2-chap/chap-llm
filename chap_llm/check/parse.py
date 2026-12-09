@@ -56,6 +56,10 @@ def parse_reply(reply: str, audience: str) -> CheckResult:
     problems: list[str] = []
 
     data = _parse_json(reply, problems)
+    if isinstance(data, dict) and not SECTION_HEADINGS[aud]:
+        # An audience without sections (the decision maker) may leave the key out:
+        # its reply schema has only a summary (chap_llm/check/schema.py).
+        data.setdefault("sections", [])
     explanation = _validate_shape(data, problems) if not problems else None
     if explanation is not None:
         problems.extend(_check_headings(explanation, aud))

@@ -97,6 +97,17 @@ def test_decision_maker_with_sections_fails():
     assert "empty sections" in result.problems[0]
 
 
+def test_a_decision_maker_reply_without_sections_passes():
+    """Its reply schema has only a summary (chap_llm/check/schema.py), so the key may be missing."""
+    result = parse_reply(json.dumps({"summary": "Fine."}), "decision_maker")
+    assert result.status == "ok", result.problems
+    assert result.explanation.sections == []
+
+
+def test_other_audiences_still_need_sections():
+    assert parse_reply(json.dumps({"summary": "Fine."}), "epidemiologist").status == "failed"
+
+
 def test_epidemiologist_with_sections_passes():
     assert parse_reply(reply_with(), "epidemiologist").status == "ok"
 
