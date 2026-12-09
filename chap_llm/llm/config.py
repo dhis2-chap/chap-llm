@@ -31,6 +31,10 @@ class LLMConfig(BaseModel):
     connect_timeout: float = Field(default=5.0, gt=0)  # a server that is down fails fast
     read_timeout: float = Field(default=120.0, gt=0)  # a local CPU server may need a while to load the model
     temperature: float | None = 0.0  # None = not sent. Some models (newer Claude) reject the parameter.
+    # JSON Schema of the reply. None = not sent. When set, the server is asked to return only
+    # JSON that fits it (response_format json_schema, strict). Ollama, vLLM, llama.cpp and
+    # Claude's OpenAI-compatible endpoint accept this form.
+    response_schema: dict | None = None
     max_tokens: int = Field(default=1024, gt=0)  # always sent: the Anthropic endpoint requires it
     max_retries: int = Field(default=0, ge=0)  # retries only on HTTP 429, 503 and 529
     retry_delay: float = Field(default=2.0, ge=0)  # seconds to wait between retries

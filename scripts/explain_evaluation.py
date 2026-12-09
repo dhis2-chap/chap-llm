@@ -21,6 +21,7 @@ from pydantic import SecretStr
 
 from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.check import check_reply
+from chap_llm.check.schema import explanation_json_schema
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMError, OpenAICompatibleClient
@@ -60,6 +61,7 @@ def main() -> None:
     parser.add_argument("--audience", choices=AUDIENCES, default="epidemiologist")
     parser.add_argument("--nc", default=str(REPO_ROOT / "tests" / "data" / "eval.nc"))
     parser.add_argument("--backend", choices=["ollama", "claude"], default="ollama")
+    parser.add_argument("--constrained-json", action="store_true", help="ask the server to return only JSON that fits the reply schema")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -82,6 +84,8 @@ def main() -> None:
         config = LLMConfig(
             base_url="http://localhost:11434/v1", model=args.model, read_timeout=300, max_tokens=1500
         )
+    if args.constrained_json:
+        config = config.model_copy(update={"response_schema": explanation_json_schema(args.audience)})
     try:
         with OpenAICompatibleClient(config) as client:
             reply = client.complete(system, user)

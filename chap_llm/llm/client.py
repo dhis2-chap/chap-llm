@@ -79,6 +79,11 @@ class OpenAICompatibleClient:
         }
         if self._config.temperature is not None:
             body["temperature"] = self._config.temperature
+        if self._config.response_schema is not None:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "strict": True, "schema": self._config.response_schema},
+            }
         started = time.perf_counter()
         response = self._post_with_retries(body)
         content = self._read_reply(response)
