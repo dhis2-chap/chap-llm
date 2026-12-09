@@ -122,13 +122,21 @@ def test_the_district_health_officer_limitations_still_ask_for_the_baseline_year
 # The rules added after phi4-mini left out the baseline years and copied field names
 # into the text. Each must reach exactly these audiences.
 NEW_RULES = {
-    "The <strategy> threshold used <used> years of past data instead of the <requested> requested.":
+    '"The percentile threshold used 3 years of past data instead of the 10 requested."':
         {"epidemiologist", "district_health_officer"},
-    "Write quantile and exceedance_threshold as the decimals given in the facts": set(AUDIENCES),
+    # the decision maker's facts have no quantile, and code states its policy
+    "Write quantile and exceedance_threshold as the decimals given in the facts":
+        {"epidemiologist", "district_health_officer"},
     "Write plain, full sentences. Never copy field names or codes with underscores": set(AUDIENCES),
     'never write lists of "name: value" pairs': set(AUDIENCES),
-    '"caught X of Y outbreaks"': {"district_health_officer"},
+    '"caught 4 of 6 outbreaks"': {"district_health_officer"},
 }
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_examples_have_no_placeholders_a_model_could_copy(audience):
+    _, system, _ = _prompts(audience)
+    assert "<strategy>" not in system and "caught X of Y" not in system
 
 
 @pytest.mark.parametrize("rule", NEW_RULES)

@@ -46,6 +46,12 @@ def test_missing_strategy_is_reported():
     assert result.problems == ["The text does not state the threshold strategy ('percentile') from the facts."]
 
 
+@pytest.mark.parametrize("body", ["A moving average threshold.", "A moving_average threshold."])
+def test_a_strategy_with_an_underscore_may_be_written_with_spaces(body):
+    facts = facts_with({"strategy": "moving_average", "baseline_years_requested": 5, "baseline_years_used": 5})
+    assert check(facts, body=body).status == "ok", check(facts, body=body).problems
+
+
 def test_years_are_not_needed_when_all_requested_years_were_used():
     assert check(FULL, body="A percentile threshold.").status == "ok"
 
