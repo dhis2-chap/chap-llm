@@ -6,3 +6,4 @@
 #
 # <sha256>  <note>
 304c8a2b7fae93e8d0cdb16b3d0a2a5b647fff837a5479c9129ef393c8cd8494  tests/data/eval.nc (Laos example evaluation)
+ff4cdd6de95142326f912fa9e7fa58eb1985095fdb66f760a7d74b770afda72c  tests/data/lao_naive_eval.nc (larger Lao dengue example evaluation, public climate-health-data)

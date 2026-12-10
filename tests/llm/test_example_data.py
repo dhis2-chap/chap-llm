@@ -3,6 +3,8 @@
 import hashlib
 from pathlib import Path
 
+import pytest
+
 from chap_llm.llm.example_data import approved_hashes, file_sha256, is_approved_example
 
 REPO = Path(__file__).resolve().parents[2]
@@ -48,5 +50,6 @@ def test_comments_and_blank_lines_are_ignored_and_case_does_not_matter(tmp_path)
     assert approved_hashes(approved) == {"abcdef12"}
 
 
-def test_the_laos_example_is_on_the_committed_list():
-    assert is_approved_example(REPO / "tests/data/eval.nc", REPO / "tests/data/example_hashes.txt")
+@pytest.mark.parametrize("name", ["eval.nc", "lao_naive_eval.nc"])
+def test_the_laos_examples_are_on_the_committed_list(name):
+    assert is_approved_example(REPO / "tests/data" / name, REPO / "tests/data/example_hashes.txt")

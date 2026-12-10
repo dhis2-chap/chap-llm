@@ -10,12 +10,21 @@ DATA = Path(__file__).parent / "data"
 
 @pytest.fixture(scope="session")
 def laos_evaluation():
-    """EvaluationResult from the Laos malaria backtest (eval.nc)."""
+    """EvaluationResult from the small Laos dengue backtest (eval.nc)."""
     # Imported here, not at module level: reading eval.nc needs chap_core installed,
     # and the tests that do not use this fixture should not need it.
     from chap_llm.adapter.evaluation import load_evaluation
 
     return load_evaluation(DATA / "eval.nc")
+
+
+@pytest.fixture(scope="session")
+def lao_large_evaluation():
+    """EvaluationResult from the larger Lao dengue backtest (lao_naive_eval.nc): 16 provinces,
+    24 splits, 3 horizons, outbreaks and non-outbreaks. See tests/data/README.md."""
+    from chap_llm.adapter.evaluation import load_evaluation
+
+    return load_evaluation(DATA / "lao_naive_eval.nc")
 
 
 @pytest.fixture(scope="session")
