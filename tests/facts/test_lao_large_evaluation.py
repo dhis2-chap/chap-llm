@@ -37,4 +37,4 @@ def test_the_full_baseline_was_used(lao_large_evaluation):
 def test_the_model_name_is_not_a_local_path(lao_large_evaluation):
     """chap stores --model-name as given; an absolute path would leak a user name to the LLM."""
     name = build_evaluation_facts(lao_large_evaluation, "epidemiologist")["metadata"]["model_name"]
-    assert not name.startswith("/") and "Users" not in name
+    assert name == "fixture_models/naive_python_model_uv"

@@ -44,6 +44,13 @@ at commit `dbae79cfe38ae2214479863fa0ae7e2a0783f433` (SHA-256 of the CSV:
 OpenDengue, 18 provinces, monthly 1998-01 to 2010-12. The repo has no licence file; the
 team confirmed it may be used, as the team already does, and it is not live data.
 
+The case counts come from OpenDengue. Its website is under CC BY 4.0 (the dataset's own
+licence was not checked), and it asks users to cite:
+- Clarke J et al. (2024). A global dataset of publicly available dengue case count data.
+  *Scientific Data*.
+- The OpenDengue database, https://doi.org/10.6084/m9.figshare.24259573 (the version
+  used by climate-health-data is not stated).
+
 **Steps to regenerate:**
 
 1. Download the CSV at the commit above:

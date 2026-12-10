@@ -253,6 +253,8 @@ The client is provider-agnostic: any local server (Ollama, vLLM, llama.cpp, or a
 
 Developers may use either a local Ollama server or Claude (through Anthropic's OpenAI-compatible endpoint) while prototyping. Claude is allowed **only with example or synthetic data** (the Laos `eval.nc`, or larger data we generate ourselves), never with real country data. The code is the same for both backends: switching is a config change. This is a development convenience, not a deployment mode; production use goes through a local LLM on a host the deployer controls.
 
+What counts as example data: public, published datasets (climate-health-data, OpenDengue) count as example data, even though they hold real reported case counts. Data from a country deployment never does. Both Laos files in `tests/data/` come from such public datasets. Each file Claude may use is listed by hash in `tests/data/example_hashes.txt`. This reading was decided on 2026-12-10 and should be confirmed by the team.
+
 ## Keeping up with chap-core changes
 
 Three kinds of change can happen in chap-core, and each requires a different response.
