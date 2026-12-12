@@ -25,6 +25,15 @@ class LLMError(Exception):
     """The LLM call failed. The message never contains the prompt."""
 
 
+class ReplyCutOff(LLMError):
+    """The reply stopped at max_tokens. The partial text is kept on ``partial_reply``
+    (for the eval harness), never in the message: it can hold location names."""
+
+    def __init__(self, message: str, partial_reply: str):
+        super().__init__(message)
+        self.partial_reply = partial_reply
+
+
 class LLMClient(Protocol):
     """What the later layers depend on. Tests can use a small fake with this method."""
 
@@ -142,9 +151,10 @@ class OpenAICompatibleClient:
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError("The LLM server's reply has no choices[0].message.content.") from exc
         if choice.get("finish_reason") == "length":
-            raise LLMError(
+            raise ReplyCutOff(
                 f"The reply was cut off at max_tokens={self._config.max_tokens}. "
-                "Raise max_tokens or shorten the prompt."
+                "Raise max_tokens or shorten the prompt.",
+                partial_reply=content if isinstance(content, str) else "",
             )
         if not isinstance(content, str) or not content.strip():
             raise LLMError("The LLM server returned an empty reply.")

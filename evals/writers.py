@@ -1,0 +1,45 @@
+"""The writer models: the LLMs whose replies the harness measures."""
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import SecretStr
+
+from chap_llm.llm.config import LLMConfig
+
+OLLAMA_URL = "http://localhost:11434/v1"
+CLAUDE_URL = "https://api.anthropic.com/v1"
+
+
+@dataclass(frozen=True)
+class Writer:
+    name: str  # the model name the server knows, e.g. "phi4-mini" or "claude-sonnet-5-5"
+    backend: Literal["ollama", "claude"] = "ollama"
+
+
+def parse_writers(text: str) -> list[Writer]:
+    """"qwen2.5:3b,claude-sonnet-5-5" -> writers. A name starting with "claude-" is Claude."""
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    return [Writer(name, "claude" if name.startswith("claude-") else "ollama") for name in names]
+
+
+def writer_config(writer: Writer, temperature: float, response_schema: dict | None = None) -> LLMConfig:
+    """The same settings as scripts/explain_evaluation.py: room for the JSON, and a long
+    read timeout because a small local model is slow."""
+    if writer.backend == "claude":
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            sys.exit("ANTHROPIC_API_KEY is not set. Claude is for approved example data only.")
+        return LLMConfig(
+            base_url=CLAUDE_URL, model=writer.name, api_key=SecretStr(key), max_tokens=1500,
+            max_retries=1, temperature=None,  # this Claude model rejects temperature
+            response_schema=response_schema,
+        )
+    return LLMConfig(
+        base_url=OLLAMA_URL, model=writer.name, read_timeout=300, max_tokens=1500,
+        temperature=temperature, response_schema=response_schema,
+    )

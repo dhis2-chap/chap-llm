@@ -46,6 +46,10 @@ class CheckResult(BaseModel):
     explanation: Explanation | None = None  # set only when status is "ok"
     caveats: list[Caveat] = Field(default_factory=list)  # written by code, set only when status is "ok"
     problems: list[str] = Field(default_factory=list)  # why it failed; empty when ok
+    # The check steps that found a problem, in check order, each once: "parse", "numbers",
+    # "counts", "statuses", "names", "policy". For counting (the eval harness) without
+    # reading the messages.
+    failed_steps: list[str] = Field(default_factory=list)
     # Kept for debugging. It holds location names, so it is left out of repr and model_dump.
     raw_reply: str = Field(repr=False, exclude=True)
 
@@ -65,7 +69,7 @@ def parse_reply(reply: str, audience: str) -> CheckResult:
         problems.extend(_check_headings(explanation, aud))
 
     if problems:
-        return CheckResult(status="failed", problems=problems, raw_reply=reply)
+        return CheckResult(status="failed", problems=problems, failed_steps=["parse"], raw_reply=reply)
     return CheckResult(status="ok", explanation=explanation, raw_reply=reply)
 
 
