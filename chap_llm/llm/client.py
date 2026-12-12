@@ -34,6 +34,11 @@ class ReplyCutOff(LLMError):
         self.partial_reply = partial_reply
 
 
+class EmptyReply(LLMError):
+    """The server answered, but the model's reply had no text: the model's failure, not the
+    server's (the eval harness counts it against the model)."""
+
+
 class LLMClient(Protocol):
     """What the later layers depend on. Tests can use a small fake with this method."""
 
@@ -157,7 +162,7 @@ class OpenAICompatibleClient:
                 partial_reply=content if isinstance(content, str) and content else None,
             )
         if not isinstance(content, str) or not content.strip():
-            raise LLMError("The LLM server returned an empty reply.")
+            raise EmptyReply("The LLM server returned an empty reply.")
         return content
 
     def _log_call(self, response: httpx.Response, started: float) -> None:

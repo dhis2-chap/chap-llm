@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chap_llm.llm.client import LLMError, ReplyCutOff
+from chap_llm.llm.client import EmptyReply, LLMError, ReplyCutOff
 from evals.run import main, read_records, run
 from evals.writers import Writer, parse_writers, writer_config
 
@@ -86,6 +86,26 @@ def test_an_llm_error_is_recorded_and_the_run_goes_on(tmp_path):
     assert records[0]["reply"] is None
 
 
+def test_an_empty_reply_is_recorded_as_the_models_failure_not_an_error(tmp_path):
+    record = run_with(tmp_path, FakeClient([EmptyReply("The LLM server returned an empty reply.")]))[0]
+    assert record["status"] == "empty" and record["reply"] is None
+
+
+def test_the_time_is_the_model_call_only_not_the_check(tmp_path, monkeypatch):
+    import time
+    import evals.run
+
+    real_check = evals.run.check_reply
+
+    def slow_check(*args):
+        time.sleep(0.3)
+        return real_check(*args)
+
+    monkeypatch.setattr(evals.run, "check_reply", slow_check)
+    record = run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))[0]
+    assert record["duration_ms"] < 200
+
+
 def test_a_stopped_run_resumes_without_calling_the_model_again(tmp_path):
     first = FakeClient([OK_DECISION_MAKER])
     run_with(tmp_path, first, repeats=1)
@@ -115,6 +135,16 @@ def test_a_half_written_last_line_is_dropped_and_the_run_resumes(tmp_path):
     assert [r["repeat"] for r in records] == [1, 2]
 
 
+def test_a_last_line_without_a_newline_gets_one_before_the_next_record(tmp_path):
+    """Killed after the JSON was written but before its newline: the line is valid, so it is
+    kept, and the next record must not be glued onto it."""
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), repeats=1)
+    path = tmp_path / "replies.jsonl"
+    path.write_text(path.read_text().rstrip("\n"))
+    records = run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), repeats=2)
+    assert [r["repeat"] for r in records] == [1, 2]
+
+
 def test_a_broken_line_that_is_not_the_last_is_an_error(tmp_path):
     (tmp_path / "replies.jsonl").write_text('not json\n{"a": 1}\n')
     with pytest.raises(ValueError, match="line 1"):
@@ -126,6 +156,8 @@ def test_a_broken_line_that_is_not_the_last_is_an_error(tmp_path):
 @pytest.mark.parametrize("argv, message", [
     (["--writers", "phi4-mini", "--name", "x", "--inputs", "lao_small"], "unknown input"),
     (["--writers", "phi4-mini", "--name", "x", "--audiences", "epidemologist"], "unknown audience"),
+    (["--writers", "anthropic:", "--name", "x"], "no model name"),
+    (["--writers", " , ,", "--name", "x"], "no writers"),
 ])
 def test_a_mistyped_input_or_audience_gives_a_clear_error(argv, message, capsys):
     with pytest.raises(SystemExit):

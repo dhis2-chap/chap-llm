@@ -26,7 +26,8 @@ uv run python -m evals.report evals/runs/first
 - `--constrained-json`: send the reply JSON schema (PR #8).
 
 A stopped run continues where it stopped: run the same command again. A half-written last
-line (the run was killed while writing) is dropped with a warning. One run folder takes
+line (the run was killed while writing) is dropped with a warning, and a last line without
+its newline gets one before the next record. One run folder takes
 one setting: resuming with another `--temperature` or `--constrained-json` stops, so the
 report never mixes them (the settings are in `runs/<name>/settings.json`). Running on another
 machine (for example a desktop for a medium model): run there, then copy the run folder
@@ -49,15 +50,17 @@ time taken. The status is one of:
 - `ok`: the output check passed,
 - `failed`: the output check found problems (`failed_steps` says which steps),
 - `cut_off`: the reply stopped at max_tokens; the partial text is saved,
+- `empty`: the server answered but the reply had no text (the model's failure),
 - `error`: the call failed (server down, timeout); the run goes on.
+
+The time is the model call only, not the output check.
 
 ## The report
 
 Per writer and audience: calls, pass rate, counts per status, which check steps failed
 and how often, distinct replies per case, and the median time.
-- **Pass rate** is `ok` out of the replies that arrived: calls that ended in an `error`
-  (server down, timeout) are left out, because they say nothing about the model. A
-  cut-off counts as a reply that did not pass.
+- **Pass rate** is `ok` out of all calls except `error` (server down, timeout), which
+  says nothing about the model. `cut_off` and `empty` count as not passed.
 - **Distinct replies per case** is how many different texts the repeats of one case gave,
   counting only complete replies (`ok` or `failed`). 1.0 means the repeats were copies
   (usual at temperature 0), so more repeats add nothing.

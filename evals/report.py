@@ -10,15 +10,16 @@ the output check cannot see it. That is layer 2, the LLM judge (a later step).
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean, median
 from typing import Any
 
-from evals.run import read_records
+from evals.run import REPLIES, read_records
 
-STATUSES = ("ok", "failed", "cut_off", "error")
+STATUSES = ("ok", "failed", "cut_off", "empty", "error")
 
 
 def newest_inputs(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -41,7 +42,7 @@ def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, 
         rows[key] = {
             "n": len(group),
             **{status: statuses[status] for status in STATUSES},
-            # Over the replies that arrived: a server error or timeout says nothing about the model.
+            # A server error or timeout says nothing about the model; an empty reply does.
             "pass_rate": _rate(statuses["ok"], len(group) - statuses["error"]),
             "failed_steps": dict(steps.most_common()),
             "distinct_replies_per_case": _distinct_replies_per_case(group),
@@ -66,18 +67,19 @@ def _distinct_replies_per_case(group: list[dict[str, Any]]) -> float | None:
 
 def to_markdown(rows: dict[tuple[str, str], dict[str, Any]]) -> str:
     lines = [
-        "| Writer | Audience | Calls | Pass rate | ok | Failed | Cut off | Errors | Failed steps "
+        "| Writer | Audience | Calls | Pass rate | ok | Failed | Cut off | Empty | Errors | Failed steps "
         "| Distinct replies per case | Median time (s) |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for (writer, audience), row in rows.items():
         steps = ", ".join(f"{step} {count}" for step, count in row["failed_steps"].items()) or "-"
         lines.append(
             f"| {writer} | {audience} | {row['n']} | {_percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
-            f"| {row['cut_off']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {row['median_s']} |"
+            f"| {row['cut_off']} | {row['empty']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {row['median_s']} |"
         )
     lines.append("")
-    lines.append("Pass rate: ok replies out of the replies that arrived (calls with an error are left out).")
+    lines.append("Pass rate: ok out of all calls except errors (server down, timeout). "
+                 "Cut-off and empty replies count as not passed.")
     return "\n".join(lines) + "\n"
 
 
@@ -85,10 +87,12 @@ def _percent(rate: float | None) -> str:
     return "-" if rate is None else f"{rate:.0%}"
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("run_dir", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if not (args.run_dir / REPLIES).exists():
+        sys.exit(f"STOPPED: no {REPLIES} in {args.run_dir}. Check the run folder name.")
 
     records = read_records(args.run_dir)
     if left_out := len(records) - len(newest_inputs(records)):

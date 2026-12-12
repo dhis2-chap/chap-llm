@@ -26,7 +26,7 @@ from chap_llm.check import check_reply
 from chap_llm.check.schema import explanation_json_schema
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
-from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
+from chap_llm.llm.client import EmptyReply, LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.example_data import file_sha256, is_approved_example
 from chap_llm.prompt import build_prompt
 from evals.inputs import APPROVED_LIST, INPUTS, RUNS
@@ -57,6 +57,7 @@ def run(
     records, dropped = _read(out_dir / REPLIES)
     if dropped:  # rewrite without the broken line, so the next record starts on a new line
         (out_dir / REPLIES).write_text("".join(json.dumps(record) + "\n" for record in records))
+    _end_with_newline(out_dir / REPLIES)
     done = {_key(record) for record in records}
 
     for writer in writers:
@@ -105,6 +106,14 @@ def _read(path: Path) -> tuple[list[dict[str, Any]], bool]:
     return records, False
 
 
+def _end_with_newline(path: Path) -> None:
+    """Stopped after a record was written but before its newline: the line is valid and
+    kept, but the next record must not be glued onto it."""
+    if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
+        with path.open("a") as f:
+            f.write("\n")
+
+
 def _require_same_settings(out_dir: Path, settings: dict[str, Any]) -> None:
     """One run folder, one setting: otherwise the report mixes, say, temperature 0 and 0.7."""
     path = out_dir / SETTINGS
@@ -138,19 +147,22 @@ def _prompt(path: Path, audience: str) -> tuple[dict[str, Any], str, str]:
 
 
 def _one_reply(client: LLMClient, system: str, user: str, audience: str, facts: dict[str, Any]) -> dict[str, Any]:
-    started = time.perf_counter()
     outcome: dict[str, Any] = {"reply": None, "problems": [], "failed_steps": [], "error": None}
+    started = time.perf_counter()
     try:
         reply = client.complete(system, user)
     except ReplyCutOff as exc:
         outcome |= {"status": "cut_off", "reply": exc.partial_reply, "error": str(exc)}
-    except LLMError as exc:
+    except EmptyReply as exc:  # the model answered with nothing: counted against it
+        outcome |= {"status": "empty", "error": str(exc)}
+    except LLMError as exc:  # the call itself failed (server down, timeout): not counted
         outcome |= {"status": "error", "error": str(exc)}
     else:
+        outcome["duration_ms"] = int((time.perf_counter() - started) * 1000)  # the model only, not the check
         result = check_reply(reply, audience, facts)
         outcome |= {"status": result.status, "reply": reply, "problems": result.problems,
                     "failed_steps": result.failed_steps}
-    outcome["duration_ms"] = int((time.perf_counter() - started) * 1000)
+    outcome.setdefault("duration_ms", int((time.perf_counter() - started) * 1000))
     return outcome
 
 
@@ -183,12 +195,17 @@ def main(argv: list[str] | None = None) -> None:
     if unknown := [name for name in audiences if name not in AUDIENCES]:
         parser.error(f"unknown audience(s): {', '.join(unknown)}. Choose from: {', '.join(AUDIENCES)}")
     inputs = {name: INPUTS[name] for name in input_names}
+    writers = parse_writers(args.writers)
+    if not writers:
+        parser.error("no writers given in --writers")
+    if any(not writer.name for writer in writers):
+        parser.error("a writer in --writers has no model name (write anthropic:<model>)")
 
     def make_client(writer: Writer, audience: str) -> OpenAICompatibleClient:
         schema = explanation_json_schema(audience) if args.constrained_json else None
         return OpenAICompatibleClient(writer_config(writer, args.temperature, schema))
 
-    run(RUNS / args.name, inputs, audiences, parse_writers(args.writers), args.repeats, make_client,
+    run(RUNS / args.name, inputs, audiences, writers, args.repeats, make_client,
         temperature=args.temperature, constrained_json=args.constrained_json)
     print(f"Done. Next: uv run python -m evals.report {RUNS / args.name}")
 

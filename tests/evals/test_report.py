@@ -1,6 +1,8 @@
 """Tests for the layer 1 report (evals/report.py): counts per writer and audience."""
 
-from evals.report import summarise, to_markdown
+import pytest
+
+from evals.report import main, summarise, to_markdown
 
 
 def record(writer="a", audience="epidemiologist", status="ok", failed_steps=(), reply="R", repeat=1,
@@ -22,11 +24,13 @@ def test_statuses_are_counted_per_writer_and_audience():
     assert rows[("b", "epidemiologist")]["n"] == 1
 
 
-def test_the_pass_rate_leaves_out_calls_that_failed():
-    """A server error says nothing about the model: only replies that arrived count."""
-    rows = summarise([record(status="ok"), record(status="cut_off"), record(status="error", reply=None),
-                      record(status="error", reply=None)])
-    assert rows[("a", "epidemiologist")]["pass_rate"] == 0.5
+def test_the_pass_rate_leaves_out_calls_that_failed_but_counts_empty_replies():
+    """A server error says nothing about the model; an empty reply does."""
+    rows = summarise([record(status="ok"), record(status="cut_off"), record(status="empty", reply=None),
+                      record(status="error", reply=None), record(status="error", reply=None)])
+    row = rows[("a", "epidemiologist")]
+    assert row["pass_rate"] == round(1 / 3, 3)
+    assert row["empty"] == 1
 
 
 def test_failed_steps_are_counted():
@@ -69,6 +73,11 @@ def test_only_the_newest_version_of_an_input_is_counted():
 def test_the_median_time_is_reported_in_seconds():
     rows = summarise([record(duration_ms=1000), record(duration_ms=3000), record(duration_ms=20000)])
     assert rows[("a", "epidemiologist")]["median_s"] == 3.0
+
+
+def test_a_run_folder_without_replies_gives_a_clear_message(tmp_path):
+    with pytest.raises(SystemExit, match="no replies.jsonl"):
+        main([str(tmp_path / "frist")])
 
 
 def test_the_markdown_has_one_row_per_writer_and_audience_and_no_reply_text():

@@ -7,7 +7,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from chap_llm.llm.client import LLMError, OpenAICompatibleClient, ReplyCutOff
+from chap_llm.llm.client import EmptyReply, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.config import LLMConfig
 
 SYSTEM = "SYSTEM-PROMPT-TEXT"
@@ -161,6 +161,14 @@ def test_a_cut_off_reply_keeps_its_text_on_the_error_but_not_in_the_message():
     assert caught.value.partial_reply == '{"summary": "half a sent'
     assert "half a sent" not in str(caught.value)
     assert isinstance(caught.value, LLMError)  # callers that catch LLMError still catch it
+
+
+@pytest.mark.parametrize("content", ["", "   ", None])
+def test_an_empty_reply_is_its_own_error(content):
+    """The model answered with nothing: the model's fault, not the server's (the eval harness counts it)."""
+    client = make_client(always(json_body=reply(content)))
+    with pytest.raises(EmptyReply):
+        client.complete(SYSTEM, USER)
 
 
 def test_a_cut_off_reply_with_no_text_keeps_none():
