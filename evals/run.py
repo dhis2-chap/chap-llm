@@ -1,0 +1,158 @@
+"""Eval harness, step 1: generate replies and run the output check on each (CLIM-2178).
+
+    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,claude-sonnet-5-5 --repeats 5 --name first
+
+For every input x audience x writer x repeat it builds the prompt, calls the writer, runs
+the output check, and appends one JSON line to evals/runs/<name>/replies.jsonl. A
+stopped run continues where it stopped: what is already saved is not called again.
+Then run evals/report.py on the folder. See evals/README.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+from functools import cache
+from pathlib import Path
+from typing import Any, Callable, ContextManager
+
+from chap_llm.adapter.evaluation import load_evaluation
+from chap_llm.check import check_reply
+from chap_llm.check.schema import explanation_json_schema
+from chap_llm.contracts.audience import AUDIENCES
+from chap_llm.facts import build_evaluation_facts
+from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
+from chap_llm.llm.example_data import file_sha256, is_approved_example
+from chap_llm.prompt import build_prompt
+from evals.inputs import APPROVED_LIST, INPUTS, RUNS
+from evals.writers import Writer, parse_writers, writer_config
+
+REPLIES = "replies.jsonl"
+
+# Gives a client for a writer and an audience (the reply schema depends on the audience).
+MakeClient = Callable[[Writer, str], ContextManager[LLMClient]]
+
+
+def run(
+    out_dir: Path,
+    inputs: dict[str, Path],
+    audiences: list[str],
+    writers: list[Writer],
+    repeats: int,
+    make_client: MakeClient,
+    temperature: float = 0.0,
+    constrained_json: bool = False,
+) -> None:
+    """Generate and check the replies that are not saved yet."""
+    out_dir = Path(out_dir)
+    _require_approved_for_claude(inputs, writers)
+    hashes = {name: file_sha256(path) for name, path in inputs.items()}
+    done = {_key(record) for record in read_records(out_dir)}
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for writer in writers:
+        for audience in audiences:
+            todo = [
+                (name, repeat)
+                for name in inputs
+                for repeat in range(1, repeats + 1)
+                if (name, hashes[name], audience, writer.name, repeat) not in done
+            ]
+            if not todo:
+                continue
+            with make_client(writer, audience) as client:
+                for name, repeat in todo:
+                    facts, system, user = _prompt(inputs[name], audience)
+                    record = {
+                        "input": name, "input_sha256": hashes[name], "audience": audience,
+                        "writer": writer.name, "backend": writer.backend, "repeat": repeat,
+                        "temperature": None if writer.backend == "claude" else temperature,
+                        "constrained_json": constrained_json,
+                    }
+                    record |= _one_reply(client, system, user, audience, facts)
+                    _append(out_dir, record)
+                    print(f"{writer.name} {audience} {name} #{repeat}: {record['status']}", flush=True)
+
+
+def read_records(out_dir: Path) -> list[dict[str, Any]]:
+    path = Path(out_dir) / REPLIES
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def _require_approved_for_claude(inputs: dict[str, Path], writers: list[Writer]) -> None:
+    """Claude is an external service: every input must be on the approved example list
+    (privacy rule, ARCHITECTURE.md). Checked before anything is called or written."""
+    if not any(writer.backend == "claude" for writer in writers):
+        return
+    for name, path in inputs.items():
+        if not is_approved_example(path, APPROVED_LIST):
+            sys.exit(
+                f"STOPPED: nothing was sent. Input '{name}' is not on the approved example list "
+                f"({APPROVED_LIST.name}). Claude may only get approved example data."
+            )
+
+
+@cache
+def _prompt(path: Path, audience: str) -> tuple[dict[str, Any], str, str]:
+    facts = build_evaluation_facts(load_evaluation(path), audience)
+    system, user = build_prompt(facts, audience)
+    return facts, system, user
+
+
+def _one_reply(client: LLMClient, system: str, user: str, audience: str, facts: dict[str, Any]) -> dict[str, Any]:
+    started = time.perf_counter()
+    outcome: dict[str, Any] = {"reply": None, "problems": [], "failed_steps": [], "error": None}
+    try:
+        reply = client.complete(system, user)
+    except ReplyCutOff as exc:
+        outcome |= {"status": "cut_off", "reply": exc.partial_reply, "error": str(exc)}
+    except LLMError as exc:
+        outcome |= {"status": "error", "error": str(exc)}
+    else:
+        result = check_reply(reply, audience, facts)
+        outcome |= {"status": result.status, "reply": reply, "problems": result.problems,
+                    "failed_steps": result.failed_steps}
+    outcome["duration_ms"] = int((time.perf_counter() - started) * 1000)
+    return outcome
+
+
+def _key(record: dict[str, Any]) -> tuple:
+    return (record["input"], record["input_sha256"], record["audience"], record["writer"], record["repeat"])
+
+
+def _append(out_dir: Path, record: dict[str, Any]) -> None:
+    with (out_dir / REPLIES).open("a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--writers", required=True, help="comma-separated model names; claude-* goes to Claude")
+    parser.add_argument("--name", required=True, help="the run folder under evals/runs/")
+    parser.add_argument("--inputs", default=",".join(INPUTS), help=f"comma-separated, from: {', '.join(INPUTS)}")
+    parser.add_argument("--audiences", default=",".join(AUDIENCES))
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--temperature", type=float, default=0.0, help="local writers only; Claude rejects it")
+    parser.add_argument("--constrained-json", action="store_true", help="send the reply JSON schema")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.WARNING)
+
+    inputs = {name: INPUTS[name] for name in args.inputs.split(",")}
+    audiences = args.audiences.split(",")
+
+    def make_client(writer: Writer, audience: str) -> OpenAICompatibleClient:
+        schema = explanation_json_schema(audience) if args.constrained_json else None
+        return OpenAICompatibleClient(writer_config(writer, args.temperature, schema))
+
+    run(RUNS / args.name, inputs, audiences, parse_writers(args.writers), args.repeats, make_client,
+        temperature=args.temperature, constrained_json=args.constrained_json)
+    print(f"Done. Next: uv run python -m evals.report {RUNS / args.name}")
+
+
+if __name__ == "__main__":
+    main()

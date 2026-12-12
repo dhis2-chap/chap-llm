@@ -1,0 +1,66 @@
+# Eval harness (CLIM-2178)
+
+Measures how often LLM explanations are wrong, per writer model and audience. It runs
+the real pipeline (adapter, facts, prompt, LLM, output check) on fixed inputs, saves every
+reply, and counts the results. It is a development tool: it is not part of the installed
+`chap_llm` package.
+
+## Run it
+
+From the repo root, with Ollama running for local writers:
+
+```
+uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name first
+uv run python -m evals.report evals/runs/first
+```
+
+- `--writers`: comma-separated model names. A name starting with `claude-` goes to Claude
+  (needs `ANTHROPIC_API_KEY`); every other name goes to the local Ollama server.
+- `--inputs`: `laos_small`, `lao_large` or both (default), see `inputs.py`.
+- `--audiences`: default all three.
+- `--repeats`: replies per case (default 5).
+- `--temperature`: for local writers (default 0, the production setting). Claude rejects
+  the parameter and runs at its own default.
+- `--constrained-json`: send the reply JSON schema (PR #8).
+
+A stopped run continues where it stopped: run the same command again. Running on another
+machine (for example a desktop for a medium model): run there, then copy the run folder
+back and run the report anywhere.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `inputs.py` | The input files (chap-core results in `tests/data/`) and the results folder. |
+| `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
+| `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
+| `report.py` | Layer 1: counts per writer and audience → `report.md` and `report.json`. |
+| `runs/<name>/` | Results. **Gitignored.** |
+
+Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
+backend, the repeat number, the temperature, whether the schema was sent, the status, the
+raw reply, the check problems and the failed check steps, the error message, and the
+time taken. The status is one of:
+- `ok`: the output check passed,
+- `failed`: the output check found problems (`failed_steps` says which steps),
+- `cut_off`: the reply stopped at max_tokens; the partial text is saved,
+- `error`: the call failed (server down, timeout); the run goes on.
+
+## The report
+
+Per writer and audience: replies, pass rate, counts per status, which check steps failed
+and how often, distinct replies per case, and the median time. "Distinct replies per case"
+is how many different texts the repeats of one case gave: 1.0 means the repeats were
+copies (usual at temperature 0), so more repeats add nothing.
+
+The report has counts only, never reply text. Layer 1 cannot see a wrong meaning in plain
+words ("sensitivity is unknown" when the facts say high, see FINDINGS §15): that is
+layer 2, the LLM judge, which comes next.
+
+## Privacy
+
+- `replies.jsonl` holds the replies, which hold location names. `runs/` is gitignored;
+  never commit a run on real data.
+- A Claude writer only runs when every input is on `tests/data/example_hashes.txt`. The
+  check runs before anything is called or written. Public, published datasets count as
+  example data, deployment data never does (ARCHITECTURE.md, Privacy).

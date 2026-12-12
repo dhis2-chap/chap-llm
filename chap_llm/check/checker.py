@@ -40,14 +40,16 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any]) -> CheckResult
         return result
 
     explanation = result.explanation
-    problems = (
-        check_numbers(explanation, facts)
-        + check_counts(explanation, facts)
-        + check_statuses(explanation, facts)
-        + check_names(explanation, facts)
-    )
+    steps = {
+        "numbers": check_numbers(explanation, facts),
+        "counts": check_counts(explanation, facts),
+        "statuses": check_statuses(explanation, facts),
+        "names": check_names(explanation, facts),
+    }
     if audience not in POLICY_STATED_BY_CODE:
-        problems += check_policy(explanation, facts)
+        steps["policy"] = check_policy(explanation, facts)
+    problems = [problem for found in steps.values() for problem in found]
     if problems:
-        return CheckResult(status="failed", problems=problems, raw_reply=reply)
+        failed_steps = [step for step, found in steps.items() if found]
+        return CheckResult(status="failed", problems=problems, failed_steps=failed_steps, raw_reply=reply)
     return result.model_copy(update={"caveats": caveats})
