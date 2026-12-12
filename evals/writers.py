@@ -13,6 +13,7 @@ from chap_llm.llm.config import LLMConfig
 
 OLLAMA_URL = "http://localhost:11434/v1"
 CLAUDE_URL = "https://api.anthropic.com/v1"
+CLAUDE_PREFIX = "anthropic:"  # explicit, so a local model's name never sends data off the machine
 
 
 @dataclass(frozen=True)
@@ -22,9 +23,15 @@ class Writer:
 
 
 def parse_writers(text: str) -> list[Writer]:
-    """"qwen2.5:3b,claude-sonnet-5-5" -> writers. A name starting with "claude-" is Claude."""
-    names = [name.strip() for name in text.split(",") if name.strip()]
-    return [Writer(name, "claude" if name.startswith("claude-") else "ollama") for name in names]
+    """"qwen2.5:3b,anthropic:claude-sonnet-5-5" -> writers. Only the "anthropic:" prefix
+    sends a writer to Claude; every other name goes to the local Ollama server."""
+    writers = []
+    for name in (part.strip() for part in text.split(",")):
+        if name.startswith(CLAUDE_PREFIX):
+            writers.append(Writer(name.removeprefix(CLAUDE_PREFIX), "claude"))
+        elif name:
+            writers.append(Writer(name, "ollama"))
+    return writers
 
 
 def writer_config(writer: Writer, temperature: float, response_schema: dict | None = None) -> LLMConfig:

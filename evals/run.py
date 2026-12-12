@@ -1,10 +1,11 @@
 """Eval harness, step 1: generate replies and run the output check on each (CLIM-2178).
 
-    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,claude-sonnet-5-5 --repeats 5 --name first
+    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,anthropic:claude-sonnet-5-5 --repeats 5 --name first
 
 For every input x audience x writer x repeat it builds the prompt, calls the writer, runs
 the output check, and appends one JSON line to evals/runs/<name>/replies.jsonl. A
-stopped run continues where it stopped: what is already saved is not called again.
+stopped run continues where it stopped: what is already saved is not called again, and
+a run folder only takes one setting (temperature, schema): resuming with others stops.
 Then run evals/report.py on the folder. See evals/README.md.
 """
 
@@ -15,6 +16,7 @@ import json
 import logging
 import sys
 import time
+import warnings
 from functools import cache
 from pathlib import Path
 from typing import Any, Callable, ContextManager
@@ -31,6 +33,7 @@ from evals.inputs import APPROVED_LIST, INPUTS, RUNS
 from evals.writers import Writer, parse_writers, writer_config
 
 REPLIES = "replies.jsonl"
+SETTINGS = "settings.json"
 
 # Gives a client for a writer and an audience (the reply schema depends on the audience).
 MakeClient = Callable[[Writer, str], ContextManager[LLMClient]]
@@ -49,9 +52,12 @@ def run(
     """Generate and check the replies that are not saved yet."""
     out_dir = Path(out_dir)
     _require_approved_for_claude(inputs, writers)
+    _require_same_settings(out_dir, {"temperature": temperature, "constrained_json": constrained_json})
     hashes = {name: file_sha256(path) for name, path in inputs.items()}
-    done = {_key(record) for record in read_records(out_dir)}
-    out_dir.mkdir(parents=True, exist_ok=True)
+    records, dropped = _read(out_dir / REPLIES)
+    if dropped:  # rewrite without the broken line, so the next record starts on a new line
+        (out_dir / REPLIES).write_text("".join(json.dumps(record) + "\n" for record in records))
+    done = {_key(record) for record in records}
 
     for writer in writers:
         for audience in audiences:
@@ -78,10 +84,37 @@ def run(
 
 
 def read_records(out_dir: Path) -> list[dict[str, Any]]:
-    path = Path(out_dir) / REPLIES
+    """The saved records. A half-written last line (the run was killed while writing) is
+    left out with a warning; a broken line anywhere else is an error."""
+    return _read(Path(out_dir) / REPLIES)[0]
+
+
+def _read(path: Path) -> tuple[list[dict[str, Any]], bool]:
     if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        return [], False
+    lines = [line for line in path.read_text().splitlines() if line.strip()]
+    records = []
+    for number, line in enumerate(lines, start=1):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if number < len(lines):
+                raise ValueError(f"{path}: line {number} is not valid JSON.") from None
+            warnings.warn(f"{path}: a half-written last line was dropped (the run was stopped while writing).")
+            return records, True
+    return records, False
+
+
+def _require_same_settings(out_dir: Path, settings: dict[str, Any]) -> None:
+    """One run folder, one setting: otherwise the report mixes, say, temperature 0 and 0.7."""
+    path = out_dir / SETTINGS
+    if path.exists():
+        saved = json.loads(path.read_text())
+        if saved != settings:
+            sys.exit(f"STOPPED: {out_dir} was made with other settings ({saved}). Use a new --name.")
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings))
 
 
 def _require_approved_for_claude(inputs: dict[str, Path], writers: list[Writer]) -> None:
@@ -130,20 +163,26 @@ def _append(out_dir: Path, record: dict[str, Any]) -> None:
         f.write(json.dumps(record) + "\n")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--writers", required=True, help="comma-separated model names; claude-* goes to Claude")
+    parser.add_argument("--writers", required=True,
+                        help="comma-separated Ollama model names; anthropic:<model> goes to Claude")
     parser.add_argument("--name", required=True, help="the run folder under evals/runs/")
     parser.add_argument("--inputs", default=",".join(INPUTS), help=f"comma-separated, from: {', '.join(INPUTS)}")
     parser.add_argument("--audiences", default=",".join(AUDIENCES))
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--temperature", type=float, default=0.0, help="local writers only; Claude rejects it")
     parser.add_argument("--constrained-json", action="store_true", help="send the reply JSON schema")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
 
-    inputs = {name: INPUTS[name] for name in args.inputs.split(",")}
-    audiences = args.audiences.split(",")
+    input_names = [name.strip() for name in args.inputs.split(",") if name.strip()]
+    audiences = [name.strip() for name in args.audiences.split(",") if name.strip()]
+    if unknown := [name for name in input_names if name not in INPUTS]:
+        parser.error(f"unknown input(s): {', '.join(unknown)}. Choose from: {', '.join(INPUTS)}")
+    if unknown := [name for name in audiences if name not in AUDIENCES]:
+        parser.error(f"unknown audience(s): {', '.join(unknown)}. Choose from: {', '.join(AUDIENCES)}")
+    inputs = {name: INPUTS[name] for name in input_names}
 
     def make_client(writer: Writer, audience: str) -> OpenAICompatibleClient:
         schema = explanation_json_schema(audience) if args.constrained_json else None

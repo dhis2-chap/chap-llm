@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from chap_llm.llm.client import LLMError, ReplyCutOff
-from evals.run import read_records, run
+from evals.run import main, read_records, run
 from evals.writers import Writer, parse_writers, writer_config
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -74,6 +74,11 @@ def test_a_cut_off_reply_is_saved_with_its_text(tmp_path):
     assert record["reply"] == '{"summary": "half'
 
 
+def test_a_cut_off_reply_without_text_is_saved_as_none(tmp_path):
+    record = run_with(tmp_path, FakeClient([ReplyCutOff("The reply was cut off.", partial_reply=None)]))[0]
+    assert record["status"] == "cut_off" and record["reply"] is None
+
+
 def test_an_llm_error_is_recorded_and_the_run_goes_on(tmp_path):
     records = run_with(tmp_path, FakeClient([LLMError("The LLM server is down."), OK_DECISION_MAKER]), repeats=2)
     assert [r["status"] for r in records] == ["error", "ok"]
@@ -88,6 +93,44 @@ def test_a_stopped_run_resumes_without_calling_the_model_again(tmp_path):
     records = run_with(tmp_path, second, repeats=3)
     assert first.calls == 1 and second.calls == 2
     assert [r["repeat"] for r in records] == [1, 2, 3]
+
+
+def test_resuming_with_other_settings_stops_before_any_call(tmp_path):
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))
+    client = FakeClient([OK_DECISION_MAKER])
+    for settings in ({"temperature": 0.7}, {"constrained_json": True}):
+        with pytest.raises(SystemExit, match="other settings"):
+            run(tmp_path, SMALL, ["decision_maker"], [Writer("fake")], 2,
+                make_client=lambda writer, audience: client, **settings)
+    assert client.calls == 0
+    assert len(read_records(tmp_path)) == 1
+
+
+def test_a_half_written_last_line_is_dropped_and_the_run_resumes(tmp_path):
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), repeats=1)
+    with (tmp_path / "replies.jsonl").open("a") as f:
+        f.write('{"input": "small", "inpu')  # the process was killed while writing
+    with pytest.warns(UserWarning, match="half-written last line"):
+        records = run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), repeats=2)
+    assert [r["repeat"] for r in records] == [1, 2]
+
+
+def test_a_broken_line_that_is_not_the_last_is_an_error(tmp_path):
+    (tmp_path / "replies.jsonl").write_text('not json\n{"a": 1}\n')
+    with pytest.raises(ValueError, match="line 1"):
+        read_records(tmp_path)
+
+
+# ── the command line ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("argv, message", [
+    (["--writers", "phi4-mini", "--name", "x", "--inputs", "lao_small"], "unknown input"),
+    (["--writers", "phi4-mini", "--name", "x", "--audiences", "epidemologist"], "unknown audience"),
+])
+def test_a_mistyped_input_or_audience_gives_a_clear_error(argv, message, capsys):
+    with pytest.raises(SystemExit):
+        main(argv)
+    assert message in capsys.readouterr().err
 
 
 # ── Claude only gets approved example data ────────────────────────────────────
@@ -114,10 +157,15 @@ def test_a_claude_writer_may_use_the_approved_examples(tmp_path):
 
 # ── writers ───────────────────────────────────────────────────────────────────
 
-def test_writers_are_read_from_a_comma_separated_list():
-    assert parse_writers("qwen2.5:3b, phi4-mini,claude-sonnet-5-5") == [
+def test_writers_are_read_from_a_comma_separated_list_and_claude_needs_a_prefix():
+    assert parse_writers("qwen2.5:3b, phi4-mini,anthropic:claude-sonnet-5-5") == [
         Writer("qwen2.5:3b", "ollama"), Writer("phi4-mini", "ollama"), Writer("claude-sonnet-5-5", "claude"),
     ]
+
+
+def test_a_local_model_named_claude_stays_local():
+    """Only the explicit prefix sends a writer to Anthropic's API, never the name alone."""
+    assert parse_writers("claude-local") == [Writer("claude-local", "ollama")]
 
 
 def test_a_local_writer_runs_at_the_given_temperature_on_localhost():

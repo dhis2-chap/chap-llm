@@ -14,8 +14,10 @@ uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name fir
 uv run python -m evals.report evals/runs/first
 ```
 
-- `--writers`: comma-separated model names. A name starting with `claude-` goes to Claude
-  (needs `ANTHROPIC_API_KEY`); every other name goes to the local Ollama server.
+- `--writers`: comma-separated model names. Only `anthropic:<model>` (for example
+  `anthropic:claude-sonnet-5-5`) goes to Claude and needs `ANTHROPIC_API_KEY`; every
+  other name goes to the local Ollama server. The prefix is explicit so that a local
+  model's name can never send data off the machine.
 - `--inputs`: `laos_small`, `lao_large` or both (default), see `inputs.py`.
 - `--audiences`: default all three.
 - `--repeats`: replies per case (default 5).
@@ -23,7 +25,10 @@ uv run python -m evals.report evals/runs/first
   the parameter and runs at its own default.
 - `--constrained-json`: send the reply JSON schema (PR #8).
 
-A stopped run continues where it stopped: run the same command again. Running on another
+A stopped run continues where it stopped: run the same command again. A half-written last
+line (the run was killed while writing) is dropped with a warning. One run folder takes
+one setting: resuming with another `--temperature` or `--constrained-json` stops, so the
+report never mixes them (the settings are in `runs/<name>/settings.json`). Running on another
 machine (for example a desktop for a medium model): run there, then copy the run folder
 back and run the report anywhere.
 
@@ -35,7 +40,7 @@ back and run the report anywhere.
 | `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
 | `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
 | `report.py` | Layer 1: counts per writer and audience → `report.md` and `report.json`. |
-| `runs/<name>/` | Results. **Gitignored.** |
+| `runs/<name>/` | Results: `replies.jsonl`, `settings.json`, `report.md`, `report.json`. **Gitignored.** |
 
 Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
@@ -48,10 +53,16 @@ time taken. The status is one of:
 
 ## The report
 
-Per writer and audience: replies, pass rate, counts per status, which check steps failed
-and how often, distinct replies per case, and the median time. "Distinct replies per case"
-is how many different texts the repeats of one case gave: 1.0 means the repeats were
-copies (usual at temperature 0), so more repeats add nothing.
+Per writer and audience: calls, pass rate, counts per status, which check steps failed
+and how often, distinct replies per case, and the median time.
+- **Pass rate** is `ok` out of the replies that arrived: calls that ended in an `error`
+  (server down, timeout) are left out, because they say nothing about the model. A
+  cut-off counts as a reply that did not pass.
+- **Distinct replies per case** is how many different texts the repeats of one case gave,
+  counting only complete replies (`ok` or `failed`). 1.0 means the repeats were copies
+  (usual at temperature 0), so more repeats add nothing.
+- If an input file was regenerated (new hash) between runs, only the replies to its newest
+  version are counted, and the report says how many were left out.
 
 The report has counts only, never reply text. Layer 1 cannot see a wrong meaning in plain
 words ("sensitivity is unknown" when the facts say high, see FINDINGS §15): that is

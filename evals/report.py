@@ -21,10 +21,17 @@ from evals.run import read_records
 STATUSES = ("ok", "failed", "cut_off", "error")
 
 
+def newest_inputs(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Only the records for the newest version of each input file. A regenerated input has
+    a new hash, and its old replies would otherwise be counted as the same cases."""
+    newest = {record["input"]: record["input_sha256"] for record in records}  # the last one wins
+    return [record for record in records if record["input_sha256"] == newest[record["input"]]]
+
+
 def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
     """One row per (writer, audience), in the order they first appear."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    for record in records:
+    for record in newest_inputs(records):
         groups[(record["writer"], record["audience"])].append(record)
 
     rows = {}
@@ -34,7 +41,8 @@ def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, 
         rows[key] = {
             "n": len(group),
             **{status: statuses[status] for status in STATUSES},
-            "pass_rate": round(statuses["ok"] / len(group), 3),
+            # Over the replies that arrived: a server error or timeout says nothing about the model.
+            "pass_rate": _rate(statuses["ok"], len(group) - statuses["error"]),
             "failed_steps": dict(steps.most_common()),
             "distinct_replies_per_case": _distinct_replies_per_case(group),
             "median_s": round(median(record["duration_ms"] for record in group) / 1000, 1),
@@ -42,29 +50,39 @@ def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, 
     return rows
 
 
+def _rate(part: int, whole: int) -> float | None:
+    return round(part / whole, 3) if whole else None
+
+
 def _distinct_replies_per_case(group: list[dict[str, Any]]) -> float | None:
     """How many different texts the repeats of one case gave, averaged over the cases.
     1.0 means the repeats were copies (temperature 0), so more repeats add nothing."""
     by_case: dict[str, set[str]] = defaultdict(set)
     for record in group:
-        if record["reply"] is not None:
+        if record["status"] in ("ok", "failed"):  # a cut-off fragment is not a reply
             by_case[record["input"]].add(record["reply"])
     return round(mean(len(texts) for texts in by_case.values()), 2) if by_case else None
 
 
 def to_markdown(rows: dict[tuple[str, str], dict[str, Any]]) -> str:
     lines = [
-        "| Writer | Audience | Replies | Pass rate | ok | Failed | Cut off | Errors | Failed steps "
+        "| Writer | Audience | Calls | Pass rate | ok | Failed | Cut off | Errors | Failed steps "
         "| Distinct replies per case | Median time (s) |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for (writer, audience), row in rows.items():
         steps = ", ".join(f"{step} {count}" for step, count in row["failed_steps"].items()) or "-"
         lines.append(
-            f"| {writer} | {audience} | {row['n']} | {row['pass_rate']:.0%} | {row['ok']} | {row['failed']} "
+            f"| {writer} | {audience} | {row['n']} | {_percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
             f"| {row['cut_off']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {row['median_s']} |"
         )
+    lines.append("")
+    lines.append("Pass rate: ok replies out of the replies that arrived (calls with an error are left out).")
     return "\n".join(lines) + "\n"
+
+
+def _percent(rate: float | None) -> str:
+    return "-" if rate is None else f"{rate:.0%}"
 
 
 def main() -> None:
@@ -72,7 +90,10 @@ def main() -> None:
     parser.add_argument("run_dir", type=Path)
     args = parser.parse_args()
 
-    rows = summarise(read_records(args.run_dir))
+    records = read_records(args.run_dir)
+    if left_out := len(records) - len(newest_inputs(records)):
+        print(f"Note: {left_out} replies to an older version of an input file are left out.")
+    rows = summarise(records)
     text = to_markdown(rows)
     (args.run_dir / "report.md").write_text(text)
     (args.run_dir / "report.json").write_text(json.dumps(

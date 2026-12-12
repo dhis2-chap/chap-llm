@@ -29,7 +29,7 @@ class ReplyCutOff(LLMError):
     """The reply stopped at max_tokens. The partial text is kept on ``partial_reply``
     (for the eval harness), never in the message: it can hold location names."""
 
-    def __init__(self, message: str, partial_reply: str):
+    def __init__(self, message: str, partial_reply: str | None):
         super().__init__(message)
         self.partial_reply = partial_reply
 
@@ -154,7 +154,7 @@ class OpenAICompatibleClient:
             raise ReplyCutOff(
                 f"The reply was cut off at max_tokens={self._config.max_tokens}. "
                 "Raise max_tokens or shorten the prompt.",
-                partial_reply=content if isinstance(content, str) else "",
+                partial_reply=content if isinstance(content, str) and content else None,
             )
         if not isinstance(content, str) or not content.strip():
             raise LLMError("The LLM server returned an empty reply.")

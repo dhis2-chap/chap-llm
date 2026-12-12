@@ -163,6 +163,13 @@ def test_a_cut_off_reply_keeps_its_text_on_the_error_but_not_in_the_message():
     assert isinstance(caught.value, LLMError)  # callers that catch LLMError still catch it
 
 
+def test_a_cut_off_reply_with_no_text_keeps_none():
+    client = make_client(always(json_body=reply(None, finish_reason="length")))
+    with pytest.raises(ReplyCutOff) as caught:
+        client.complete(SYSTEM, USER)
+    assert caught.value.partial_reply is None
+
+
 def test_reply_cut_off_at_max_tokens_raises_instead_of_returning_half_a_text():
     client = make_client(always(json_body=reply("half a sent", finish_reason="length")))
     with pytest.raises(LLMError, match="cut off"):
