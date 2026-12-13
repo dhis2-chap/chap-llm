@@ -1,0 +1,183 @@
+"""Tests for the discovery judge (evals/judge.py). A fake client stands in for the judge."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from chap_llm.llm.client import LLMError
+from chap_llm.llm.example_data import file_sha256
+from chap_llm.prompt._shared import FACT_GLOSSARY
+from evals.judge import JUDGE_RULES, judge, judge_messages, judge_schema, read_judgements, summarise_judgements
+from evals.writers import Writer
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+INPUTS = {"small": DATA / "eval.nc"}
+SMALL_HASH = file_sha256(DATA / "eval.nc")
+DM_REPLY = json.dumps({"summary": "Errors were low.", "sections": []})
+
+ONE_STATEMENT = json.dumps({"statements": [{
+    "field": "summary", "statement": "errors were low", "verdict": "supported",
+    "type": None, "fact": "accuracy.error_level", "explanation": None,
+}]})
+
+
+class FakeJudge:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = 0
+        self.seen = []
+
+    def complete(self, system, user):
+        self.seen.append((system, user))
+        self.calls += 1
+        answer = self.replies[(self.calls - 1) % len(self.replies)]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def reply_record(writer="qwen2.5:3b", audience="decision_maker", status="ok", failed_steps=(), reply=DM_REPLY,
+                 repeat=1, input="small", input_sha256=SMALL_HASH):
+    return {"input": input, "input_sha256": input_sha256, "audience": audience, "writer": writer,
+            "backend": "ollama", "repeat": repeat, "status": status, "failed_steps": list(failed_steps),
+            "reply": reply}
+
+
+def write_replies(run_dir, records):
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "replies.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+
+
+def judge_with(run_dir, client, records, judge_writer=Writer("claude-sonnet-5-5", "claude"), sample=None):
+    write_replies(run_dir, records)
+    judge(run_dir, INPUTS, judge_writer, make_client=lambda writer: client, sample=sample)
+    return read_judgements(run_dir)
+
+
+# ── the prompt and the schema ─────────────────────────────────────────────────
+
+def test_the_prompt_has_the_rules_the_glossary_the_facts_and_the_reply():
+    facts = {"accuracy": {"error_level": "low_error"}}
+    system, user = judge_messages(facts, {"summary": "Errors were low.", "sections": []})
+    assert JUDGE_RULES in system and FACT_GLOSSARY in system
+    assert '"error_level": "low_error"' in user
+    assert "Errors were low." in user
+
+
+def test_the_schema_asks_for_every_field_of_each_statement():
+    item = judge_schema()["properties"]["statements"]["items"]
+    assert set(item["required"]) == {"field", "statement", "verdict", "type", "fact", "explanation"}
+    assert item["additionalProperties"] is False
+    assert item["properties"]["verdict"]["enum"] == ["supported", "contradicted", "not_in_facts"]
+    types = item["properties"]["type"]["anyOf"][0]["enum"]
+    assert types == ["status", "direction", "reason", "unsupported", "judged_unknown", "other"]
+
+
+# ── which replies are judged ──────────────────────────────────────────────────
+
+def test_only_replies_that_parsed_are_judged(tmp_path):
+    client = FakeJudge([ONE_STATEMENT])
+    judgements = judge_with(tmp_path, client, [
+        reply_record(repeat=1),
+        reply_record(repeat=2, status="failed", failed_steps=["numbers"]),
+        reply_record(repeat=3, status="failed", failed_steps=["parse"], reply="not json"),
+        reply_record(repeat=4, status="cut_off", reply='{"summary": "hal'),
+        reply_record(repeat=5, status="error", reply=None),
+    ])
+    assert [j["repeat"] for j in judgements] == [1, 2]
+    assert client.calls == 2
+
+
+def test_a_model_never_judges_its_own_replies(tmp_path):
+    client = FakeJudge([ONE_STATEMENT])
+    judgements = judge_with(tmp_path, client, [
+        reply_record(writer="claude-sonnet-5-5"), reply_record(writer="phi4-mini"),
+    ])
+    assert [j["writer"] for j in judgements] == ["phi4-mini"]
+
+
+def test_replies_to_an_older_version_of_an_input_are_skipped(tmp_path):
+    client = FakeJudge([ONE_STATEMENT])
+    with pytest.warns(UserWarning, match="older version"):
+        judgements = judge_with(tmp_path, client, [reply_record(input_sha256="old-hash")])
+    assert judgements == [] and client.calls == 0
+
+
+def test_the_sample_takes_from_every_writer_audience_and_input_in_turn(tmp_path):
+    records = [
+        reply_record(writer=writer, repeat=repeat)
+        for writer in ("qwen2.5:3b", "phi4-mini") for repeat in (1, 2, 3)
+    ]
+    judgements = judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), records, sample=2)
+    assert sorted(j["writer"] for j in judgements) == ["phi4-mini", "qwen2.5:3b"]
+
+
+def test_a_claude_judge_needs_approved_inputs(tmp_path):
+    unapproved = tmp_path / "copy.nc"
+    unapproved.write_bytes((DATA / "eval.nc").read_bytes() + b"x")
+    write_replies(tmp_path / "run", [reply_record(input_sha256=file_sha256(unapproved))])
+    client = FakeJudge([ONE_STATEMENT])
+    with pytest.raises(SystemExit, match="not on the approved example list"):
+        judge(tmp_path / "run", {"small": unapproved}, Writer("claude-sonnet-5-5", "claude"),
+              make_client=lambda writer: client)
+    assert client.calls == 0
+
+
+# ── what is saved ─────────────────────────────────────────────────────────────
+
+def test_a_judgement_keeps_the_statements_and_who_judged(tmp_path):
+    judgement = judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), [reply_record()])[0]
+    assert judgement["judge"] == "claude-sonnet-5-5"
+    assert judgement["status"] == "ok"
+    assert judgement["statements"][0]["verdict"] == "supported"
+
+
+@pytest.mark.parametrize("answer", ["not json", json.dumps({"statements": [{"field": "summary"}]})])
+def test_a_judge_reply_that_does_not_fit_the_schema_is_saved_as_invalid(tmp_path, answer):
+    judgement = judge_with(tmp_path, FakeJudge([answer]), [reply_record()])[0]
+    assert judgement["status"] == "invalid" and judgement["statements"] is None
+
+
+def test_a_failed_call_is_saved_as_an_error_and_the_run_goes_on(tmp_path):
+    judgements = judge_with(tmp_path, FakeJudge([LLMError("down"), ONE_STATEMENT]),
+                            [reply_record(repeat=1), reply_record(repeat=2)])
+    assert [j["status"] for j in judgements] == ["error", "ok"]
+
+
+def test_a_stopped_judge_run_resumes(tmp_path):
+    records = [reply_record(repeat=1), reply_record(repeat=2)]
+    judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), records, sample=1)
+    client = FakeJudge([ONE_STATEMENT])
+    judgements = judge_with(tmp_path, client, records)
+    assert client.calls == 1 and len(judgements) == 2
+
+
+# ── the discovery summary ─────────────────────────────────────────────────────
+
+def statement(verdict, type=None, explanation=None, field="summary"):
+    return {"field": field, "statement": "s", "verdict": verdict, "type": type, "fact": None,
+            "explanation": explanation}
+
+
+def test_the_summary_counts_verdicts_and_types_and_lists_the_other_problems():
+    judgements = [
+        {"writer": "qwen2.5:3b", "audience": "epidemiologist", "status": "ok", "statements": [
+            statement("supported"), statement("contradicted", "status"),
+            statement("not_in_facts", "unsupported"),
+            statement("contradicted", "other", "compares two provinces wrongly", field="sections.1.body"),
+        ]},
+        {"writer": "qwen2.5:3b", "audience": "epidemiologist", "status": "invalid", "statements": None},
+    ]
+    summary = summarise_judgements(judgements)
+    row = summary["rows"][("qwen2.5:3b", "epidemiologist")]
+    assert (row["judged"], row["invalid"], row["statements"]) == (1, 1, 4)
+    assert row["verdicts"] == {"supported": 1, "contradicted": 2, "not_in_facts": 1}
+    assert row["contradicted_types"] == {"status": 1, "other": 1}  # not_in_facts is not counted as an error
+    assert summary["other"] == [("qwen2.5:3b", "epidemiologist", "sections.1.body", "compares two provinces wrongly")]

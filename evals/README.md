@@ -42,7 +42,8 @@ back and run the report anywhere.
 | `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
 | `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
 | `report.py` | Layer 1: counts per writer and audience → `report.md` and `report.json`. |
-| `runs/<name>/` | Results: `replies.jsonl`, `settings.json`, `report.md`, `report.json`. **Gitignored.** |
+| `judge.py` | Layer 2, discovery: the LLM judge → `judgements.jsonl` and `judge_report.md`. |
+| `runs/<name>/` | Results: `replies.jsonl`, `settings.json`, `report.md`, `report.json`, `judgements.jsonl`, `judge_report.md`. **Gitignored.** |
 
 Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
@@ -71,7 +72,32 @@ and how often, distinct replies per case, and the median time.
 
 The report has counts only, never reply text. Layer 1 cannot see a wrong meaning in plain
 words ("sensitivity is unknown" when the facts say high, see FINDINGS §15): that is
-layer 2, the LLM judge, which comes next.
+layer 2, the LLM judge, below.
+
+## Layer 2, discovery: the LLM judge
+
+```
+uv run python -m evals.judge evals/runs/first --judge anthropic:claude-sonnet-5-5 --sample 30
+```
+
+The judge reads each reply against its facts. It splits the reply into statements, one
+claim each, and gives every statement a verdict: `supported`, `contradicted` or
+`not_in_facts`. A statement that is not supported gets a type: `status`, `direction`,
+`reason`, `unsupported`, `judged_unknown`, or `other` with a description. The list is
+open on purpose: the first runs are for finding kinds of error we have not defined,
+before the list is fixed. Numbers are left to layer 1, and the audience is not given to
+the judge (layer 1 checks the audience rules).
+
+- A model never judges its own replies.
+- Claude judges only approved example inputs, like the writers.
+- Only replies that parsed are judged (`ok`, or `failed` at a step other than `parse`).
+- `--sample N` takes one reply from each writer, audience and input in turn, so every
+  group is covered. A stopped run continues where it stopped.
+- `not_in_facts` is counted as a verdict, not as an error, until the first runs show
+  what it catches.
+
+It writes `runs/<name>/judgements.jsonl` and `judge_report.md`: counts per writer and
+audience, every `other` problem, and every `not_in_facts` statement, to read by hand.
 
 ## Privacy
 
