@@ -95,6 +95,13 @@ def test_only_replies_that_parsed_are_judged(tmp_path):
     assert client.calls == 2
 
 
+def test_a_reply_in_a_code_fence_is_judged_like_the_output_check_reads_it(tmp_path):
+    client = FakeJudge([ONE_STATEMENT])
+    judgements = judge_with(tmp_path, client, [reply_record(reply="```json\n" + DM_REPLY + "\n```")])
+    assert [j["status"] for j in judgements] == ["ok"]
+    assert "Errors were low." in client.seen[0][1] and "```" not in client.seen[0][1]
+
+
 def test_a_model_never_judges_its_own_replies(tmp_path):
     client = FakeJudge([ONE_STATEMENT])
     judgements = judge_with(tmp_path, client, [

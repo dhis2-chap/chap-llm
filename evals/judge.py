@@ -29,6 +29,7 @@ from typing import Any, Callable, ContextManager, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from chap_llm.adapter.evaluation import load_evaluation
+from chap_llm.check.parse import parse_reply
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.example_data import file_sha256
@@ -142,7 +143,7 @@ def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_cli
     with make_client(judge_writer) as client:
         for record in todo:
             facts = _facts(inputs[record["input"]], record["audience"])
-            outcome = _one_judgement(client, facts, json.loads(record["reply"]))
+            outcome = _one_judgement(client, facts, _explanation(record))
             with path.open("a") as f:
                 f.write(json.dumps({
                     **{k: record[k] for k in ("input", "input_sha256", "audience", "writer", "repeat")},
@@ -172,6 +173,11 @@ def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer
         warnings.warn(f"{older} replies to an older version of an input file (or an unknown input) are skipped.")
     in_turn = [r for row in zip_longest(*groups.values()) for r in row if r is not None]
     return in_turn if sample is None else in_turn[:sample]
+
+
+def _explanation(record: dict[str, Any]) -> dict[str, Any]:
+    """The reply as the output check read it (for example without a ```json fence)."""
+    return parse_reply(record["reply"], record["audience"]).explanation.model_dump()
 
 
 @cache
