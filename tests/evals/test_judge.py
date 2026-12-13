@@ -238,16 +238,19 @@ ERROR_STATEMENT = json.dumps({"statements": [{
 }]})
 
 
-def test_the_reports_are_named_by_layer_date_and_judge_and_the_counts_file_has_no_reply_text(tmp_path):
+def test_the_reports_are_named_by_layer_and_judge_and_the_counts_file_has_no_reply_text(tmp_path):
     claude = Writer("claude-sonnet-5-5", "claude")
     judge_with(tmp_path, FakeJudge([ERROR_STATEMENT]), [reply_record(repeat=1), reply_record(repeat=2),
                                                          reply_record(repeat=3, reply=reply_record()["reply"])])
-    paths = write_judge_reports(tmp_path, claude, INPUTS, stamp="2026-12-13_1405")
-    stem = "layer2_judge_2026-12-13_1405_claude-sonnet-5-5"
+    paths = write_judge_reports(tmp_path, claude, INPUTS)
+    write_judge_reports(tmp_path, claude, INPUTS)  # a new report replaces the last one
+    reports = tmp_path / "reports"
+    stem = "layer2_judge_claude-sonnet-5-5"
     assert sorted(p.name for p in paths) == [f"{stem}.json", f"{stem}.md", f"{stem}_counts.md"]
-    full = (tmp_path / f"{stem}.md").read_text()
-    counts = (tmp_path / f"{stem}_counts.md").read_text()
-    shared_json = (tmp_path / f"{stem}.json").read_text()
+    assert sorted(p.name for p in reports.iterdir()) == sorted(p.name for p in paths)
+    full = (reports / f"{stem}.md").read_text()
+    counts = (reports / f"{stem}_counts.md").read_text()
+    shared_json = (reports / f"{stem}.json").read_text()
     assert full.startswith(f"# Layer 2 report (LLM judge): {tmp_path.name}")
     for label in ("| Date |", "| Judge |", "| Code |", "| Inputs |", "| Judged |", "## How to read this",
                   "## Errors per reply", "## Errors by type"):

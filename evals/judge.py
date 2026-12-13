@@ -10,8 +10,8 @@ defined before we fix the list. Numbers are left to layer 1.
 Rules: a model never judges its own replies; Claude judges only approved example inputs;
 only replies that parsed are judged, each distinct text once. Writes
 evals/runs/<name>/judgements.jsonl (resumable) and, per judge run,
-layer2_judge_<date>_<time>_<judge>.md (full, holds reply text: keep it in runs/),
-..._counts.md and .json (counts only: safe to share). --report-only rewrites the reports
+reports/layer2_judge_<judge>.md (full, holds reply text: keep it in runs/), and
+..._counts.md and .json (counts only: safe to share). Only the latest report is kept. --report-only rewrites the reports
 without calling the judge. See evals/README.md.
 """
 
@@ -369,8 +369,7 @@ def _examples(judgements: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return found
 
 
-def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path],
-                        stamp: str | None = None) -> list[Path]:
+def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path]) -> list[Path]:
     """The full report (holds reply text), a counts-only report, and counts-only JSON."""
     run_dir = Path(run_dir)
     moment = h.now()
@@ -391,8 +390,9 @@ def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, P
               f"The full report lists {len(summary['other'])} statements of type other and "
               f"{len(summary['not_in_facts'])} not in the facts, with their text. It stays in runs/.", ""]
 
-    stem = f"layer2_judge_{stamp or h.stamp(moment)}_{judge_writer.name.replace(':', '-').replace('/', '-')}"
-    paths = [run_dir / f"{stem}.md", run_dir / f"{stem}_counts.md", run_dir / f"{stem}.json"]
+    stem = f"layer2_judge_{judge_writer.name.replace(':', '-').replace('/', '-')}"
+    reports = h.reports_dir(run_dir)
+    paths = [reports / f"{stem}.md", reports / f"{stem}_counts.md", reports / f"{stem}.json"]
     paths[0].write_text("\n".join(full))
     paths[1].write_text("\n".join(counts))
     paths[2].write_text(json.dumps({

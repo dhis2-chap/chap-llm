@@ -18,9 +18,12 @@ def now() -> datetime:
     return datetime.now().replace(microsecond=0)
 
 
-def stamp(moment: datetime) -> str:
-    """For file names: 2026-12-13_1405, so files sort by date and never overwrite."""
-    return moment.strftime("%Y-%m-%d_%H%M")
+def reports_dir(run_dir: Path) -> Path:
+    """reports/ in the run folder. A report is a view of the data (replies.jsonl,
+    judgements.jsonl): only the latest is kept, and it can be rebuilt at any time."""
+    path = Path(run_dir) / "reports"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def code_version() -> str:

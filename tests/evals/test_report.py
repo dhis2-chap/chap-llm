@@ -116,7 +116,7 @@ def test_the_markdown_has_one_row_per_writer_and_audience_and_no_reply_text():
 
 # ── the dated report files ────────────────────────────────────────────────────
 
-def test_main_writes_a_dated_layer1_check_report_with_a_header(tmp_path):
+def test_main_writes_the_layer1_check_report_in_reports_with_a_header(tmp_path):
     import json
 
     records = [record(input="laos_small", writer="qwen2.5:3b"), record(input="laos_small", writer="phi4-mini")]
@@ -124,8 +124,7 @@ def test_main_writes_a_dated_layer1_check_report_with_a_header(tmp_path):
     (tmp_path / "settings.json").write_text(json.dumps({"temperature": 0.0, "constrained_json": False}))
     main([str(tmp_path)])
 
-    [md] = tmp_path.glob("layer1_check_*.md")
-    [js] = tmp_path.glob("layer1_check_*.json")
+    md, js = tmp_path / "reports" / "layer1_check.md", tmp_path / "reports" / "layer1_check.json"
     text = md.read_text()
     assert text.startswith(f"# Layer 1 report (output check): {tmp_path.name}")
     for label in ("| Date |", "| Code |", "| Writers |", "| Settings |", "| Inputs |", "| Calls |",
@@ -142,6 +141,14 @@ def test_how_to_read_comes_after_the_results(tmp_path):
 
     (tmp_path / "replies.jsonl").write_text(json.dumps(record(input="laos_small")) + "\n")
     main([str(tmp_path)])
-    [md] = tmp_path.glob("layer1_check_*.md")
-    text = md.read_text()
+    text = (tmp_path / "reports" / "layer1_check.md").read_text()
     assert text.index("## Results") < text.index("## How to read this")
+
+
+def test_a_new_report_replaces_the_last_one(tmp_path):
+    import json
+
+    (tmp_path / "replies.jsonl").write_text(json.dumps(record(input="laos_small")) + "\n")
+    main([str(tmp_path)])
+    main([str(tmp_path)])
+    assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["layer1_check.json", "layer1_check.md"]

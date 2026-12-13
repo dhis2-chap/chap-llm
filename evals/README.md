@@ -10,8 +10,8 @@ reply, and counts the results. It is a development tool: it is not part of the i
 From the repo root, with Ollama running for local writers:
 
 ```
-uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name first
-uv run python -m evals.report evals/runs/first
+uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name 2026-12-12_baseline
+uv run python -m evals.report evals/runs/2026-12-12_baseline
 ```
 
 - `--writers`: comma-separated model names. Only `anthropic:<model>` (for example
@@ -46,21 +46,32 @@ back and run the report anywhere.
 | `header.py` | The header every report starts with: date, code version, run, inputs. |
 | `runs/<name>/` | Results (see below). **Gitignored.** |
 
-A run folder holds the run's data and one dated report per report run, so nothing is
-overwritten and the file name says which layer it is:
+Name a run folder by date and purpose, for example `2026-12-12_baseline`. The data is
+the history: `replies.jsonl` and `judgements.jsonl` are only appended to. A report is a
+view of the data, so `reports/` holds only the latest one per layer (and per judge), and
+it can be rebuilt at any time; its header says when it was made. Numbers that back a
+decision go into FINDINGS.md.
+
+```
+runs/2026-12-12_baseline/
+  replies.jsonl, settings.json     data, layer 1
+  judgements.jsonl                 data, layer 2 (every judge and prompt version)
+  reports/                         the latest reports
+  archive/                         older material kept on purpose (optional)
+```
 
 | File | What | Share? |
 |---|---|---|
 | `replies.jsonl`, `settings.json` | The replies and the run's settings | No: reply text |
 | `judgements.jsonl` | The judge's verdicts, per statement | No: reply text |
-| `layer1_check_<date>_<time>.md` / `.json` | Layer 1 report | Yes: counts only |
-| `layer2_judge_<date>_<time>_<judge>.md` | Layer 2 report with examples to read by hand | No: reply text |
-| `layer2_judge_<date>_<time>_<judge>_counts.md` / `.json` | Layer 2 report, counts only | Yes |
+| `reports/layer1_check.md` / `.json` | Layer 1 report | Yes: counts only |
+| `reports/layer2_judge_<judge>.md` | Layer 2 report with examples to read by hand | No: reply text |
+| `reports/layer2_judge_<judge>_counts.md` / `.json` | Layer 2 report, counts only | Yes |
 
 Layer 1 is code (the output check): it gives the same answer every time but cannot see
 meaning. Layer 2 is an LLM judge: it reads meaning, but it can be wrong and can vary.
 Every report starts with a header (date, code branch and commit, run, writers, settings,
-inputs with their hash) and a "How to read this" section.
+inputs with their hash) and ends with a "How to read this" section.
 
 Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
@@ -94,7 +105,7 @@ layer 2, the LLM judge, below.
 ## Layer 2, discovery: the LLM judge
 
 ```
-uv run python -m evals.judge evals/runs/first --judge anthropic:claude-sonnet-5-5 --sample 30
+uv run python -m evals.judge evals/runs/2026-12-12_baseline --judge anthropic:claude-sonnet-5-5 --sample 30
 ```
 
 The judge reads each reply against its facts. It splits the reply into statements, one

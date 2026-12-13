@@ -1,8 +1,9 @@
 """Eval harness, layer 1: count the output check results per writer and audience.
 
-    uv run python -m evals.report evals/runs/first
+    uv run python -m evals.report evals/runs/2026-12-12_baseline
 
-Writes layer1_check_<date>_<time>.md and .json next to replies.jsonl. The report has
+Writes reports/layer1_check.md and .json in the run folder (the latest only: rebuilt
+from replies.jsonl at any time; the header says when). The report has
 counts only, never reply text, so it can be shared. Wrong meaning in plain words is not
 counted here: the output check cannot see it. That is layer 2, the LLM judge (judge.py).
 """
@@ -163,7 +164,7 @@ def main(argv: list[str] | None = None) -> None:
         "left_out": len(records) - len(current),
     }
     text = render(rows, meta)
-    stem = args.run_dir / f"layer1_check_{h.stamp(moment)}"
+    stem = h.reports_dir(args.run_dir) / "layer1_check"
     stem.with_suffix(".md").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps({"meta": meta, "rows": [
         {"writer": writer, "audience": audience, **row} for (writer, audience), row in rows.items()
