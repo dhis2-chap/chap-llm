@@ -41,9 +41,26 @@ back and run the report anywhere.
 | `inputs.py` | The input files (chap-core results in `tests/data/`) and the results folder. |
 | `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
 | `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
-| `report.py` | Layer 1: counts per writer and audience → `report.md` and `report.json`. |
-| `judge.py` | Layer 2, discovery: the LLM judge → `judgements.jsonl` and `judge_report.md`. |
-| `runs/<name>/` | Results: `replies.jsonl`, `settings.json`, `report.md`, `report.json`, `judgements.jsonl`, `judge_report.md`. **Gitignored.** |
+| `report.py` | Layer 1 report (output check): counts per writer and audience. |
+| `judge.py` | Layer 2 (LLM judge): judges the replies and writes its reports. |
+| `header.py` | The header every report starts with: date, code version, run, inputs. |
+| `runs/<name>/` | Results (see below). **Gitignored.** |
+
+A run folder holds the run's data and one dated report per report run, so nothing is
+overwritten and the file name says which layer it is:
+
+| File | What | Share? |
+|---|---|---|
+| `replies.jsonl`, `settings.json` | The replies and the run's settings | No: reply text |
+| `judgements.jsonl` | The judge's verdicts, per statement | No: reply text |
+| `layer1_check_<date>_<time>.md` / `.json` | Layer 1 report | Yes: counts only |
+| `layer2_judge_<date>_<time>_<judge>.md` | Layer 2 report with examples to read by hand | No: reply text |
+| `layer2_judge_<date>_<time>_<judge>_counts.md` / `.json` | Layer 2 report, counts only | Yes |
+
+Layer 1 is code (the output check): it gives the same answer every time but cannot see
+meaning. Layer 2 is an LLM judge: it reads meaning, but it can be wrong and can vary.
+Every report starts with a header (date, code branch and commit, run, writers, settings,
+inputs with their hash) and a "How to read this" section.
 
 Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
@@ -57,7 +74,7 @@ time taken. The status is one of:
 
 The time is the model call only, not the output check.
 
-## The report
+## The layer 1 report
 
 Per writer and audience: calls, pass rate, counts per status, which check steps failed
 and how often, distinct replies per case, and the median time.
@@ -98,8 +115,13 @@ the judge (layer 1 checks the audience rules).
 - An error is a `contradicted` or a `not_in_facts` statement. The first discovery run
   showed that `not_in_facts` holds wrong and made-up claims, not harmless extras.
 
-It writes `runs/<name>/judgements.jsonl` and `judge_report.md`: counts per writer and
-audience, every `other` problem, and every `not_in_facts` statement, to read by hand.
+Each judgement records the judge prompt version (a hash of the judge's prompt and
+schema). A judgement made with another version is judged again and left out of the
+report, so a report never mixes two prompts; the header names the version.
+
+The reports: errors per reply per writer and audience, errors by type, and (full report
+only) an example per type and every `other` and `not_in_facts` statement to read by
+hand. `--report-only` rewrites the reports without calling the judge.
 
 ## Privacy
 

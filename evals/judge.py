@@ -8,13 +8,17 @@ type list is open: "other" plus a description, so we can find kinds of error we 
 defined before we fix the list. Numbers are left to layer 1.
 
 Rules: a model never judges its own replies; Claude judges only approved example inputs;
-only replies that parsed are judged. Writes evals/runs/<name>/judgements.jsonl (resumable)
-and judge_report.md. Both hold reply text: runs/ is gitignored. See evals/README.md.
+only replies that parsed are judged, each distinct text once. Writes
+evals/runs/<name>/judgements.jsonl (resumable) and, per judge run,
+layer2_judge_<date>_<time>_<judge>.md (full, holds reply text: keep it in runs/),
+..._counts.md and .json (counts only: safe to share). --report-only rewrites the reports
+without calling the judge. See evals/README.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import sys
@@ -34,12 +38,12 @@ from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.example_data import file_sha256
 from chap_llm.prompt._shared import FACT_GLOSSARY
+from evals import header as h
 from evals.inputs import INPUTS
 from evals.run import _end_with_newline, _read, _require_approved_for_claude, read_records
 from evals.writers import Writer, parse_writers, writer_config
 
 JUDGEMENTS = "judgements.jsonl"
-REPORT = "judge_report.md"
 VERDICTS = ("supported", "contradicted", "not_in_facts")
 TYPES = ("status", "direction", "reason", "unsupported", "judged_unknown", "overgeneralised", "other")
 MAX_TOKENS = 4000  # a reply has 15-30 statements, each with a short explanation
@@ -119,6 +123,11 @@ def judge_schema() -> dict[str, Any]:
     }
 
 
+# The judge prompt and schema, hashed: a judgement made with another version is judged
+# again and left out of the report, so a report never mixes two prompts.
+JUDGE_PROMPT_VERSION = hashlib.sha256((JUDGE_SYSTEM + json.dumps(judge_schema())).encode()).hexdigest()[:8]
+
+
 def judge_messages(facts: dict[str, Any], explanation: dict[str, Any]) -> tuple[str, str]:
     """The facts and the reply (summary and sections; caveats are written by code)."""
     reply = {"summary": explanation.get("summary"), "sections": explanation.get("sections", [])}
@@ -136,7 +145,7 @@ def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_cli
     if dropped:
         path.write_text("".join(json.dumps(record) + "\n" for record in done))
     _end_with_newline(path)
-    done_keys = {_key(record) for record in done}
+    done_keys = {_key(record) for record in current_judgements(done, judge_writer)}
 
     todo = [r for r in _choose(read_records(run_dir), inputs, judge_writer, sample)
             if _key(r, judge_writer.name) not in done_keys]
@@ -149,14 +158,15 @@ def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_cli
             with path.open("a") as f:
                 f.write(json.dumps({
                     **{k: record[k] for k in ("input", "input_sha256", "audience", "writer", "repeat")},
-                    "judge": judge_writer.name, "judge_backend": judge_writer.backend, **outcome,
+                    "judge": judge_writer.name, "judge_backend": judge_writer.backend,
+                    "judge_prompt": JUDGE_PROMPT_VERSION, **outcome,
                 }) + "\n")
             print(f"{judge_writer.name} judged {record['writer']} {record['audience']} "
                   f"{record['input']} #{record['repeat']}: {outcome['status']}", flush=True)
 
 
 def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer: Writer,
-            sample: int | None) -> list[dict[str, Any]]:
+            sample: int | None, distinct: bool = True) -> list[dict[str, Any]]:
     """Replies that parsed, by other writers, to the current input files, each distinct
     text once. With a sample,
     take one from each (writer, audience, input) group in turn, so every group is covered."""
@@ -173,7 +183,7 @@ def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer
             older += 1
             continue
         text = (record["writer"], record["audience"], record["input"], record["reply"])
-        if text in seen:  # a repeat that copied an earlier text (temperature 0): judged once
+        if distinct and text in seen:  # a repeat that copied an earlier text (temperature 0): judged once
             continue
         seen.add(text)
         groups[(record["writer"], record["audience"], record["input"])].append(record)
@@ -214,13 +224,23 @@ def _one_judgement(client: LLMClient, facts: dict[str, Any], explanation: dict[s
     return outcome
 
 
+def _case(record: dict[str, Any]) -> tuple:
+    """One reply: input version, audience, writer and repeat."""
+    return record["input"], record["input_sha256"], record["audience"], record["writer"], record["repeat"]
+
+
 def _key(record: dict[str, Any], judge_name: str | None = None) -> tuple:
-    return (record["input"], record["input_sha256"], record["audience"], record["writer"], record["repeat"],
-            judge_name or record["judge"])
+    return (*_case(record), judge_name or record["judge"])
 
 
 def read_judgements(run_dir: Path) -> list[dict[str, Any]]:
     return _read(Path(run_dir) / JUDGEMENTS)[0]
+
+
+def current_judgements(judgements: list[dict[str, Any]], judge_writer: Writer) -> list[dict[str, Any]]:
+    """This judge's judgements made with the current prompt version."""
+    return [j for j in judgements
+            if j["judge"] == judge_writer.name and j.get("judge_prompt") == JUDGE_PROMPT_VERSION]
 
 
 # ── the discovery summary ─────────────────────────────────────────────────────
@@ -250,20 +270,138 @@ def summarise_judgements(judgements: list[dict[str, Any]]) -> dict[str, Any]:
     return {"rows": rows, "other": other, "not_in_facts": not_in_facts}
 
 
-def to_markdown(summary: dict[str, Any]) -> str:
-    lines = ["| Writer | Audience | Distinct replies judged | Not judged | Statements | Errors | Contradicted "
-             "| Not in facts | Errors by type |", "|---|---|---|---|---|---|---|---|---|"]
+HOW_TO_READ = """\
+## How to read this
+
+Layer 2 is an LLM judge. It reads each reply against the facts it was written from,
+splits it into statements, one claim each, and gives each a verdict. Layer 1 (the output
+check) has already checked every number, so the judge looks only at what the words claim.
+
+- **Error**: a statement the facts contradict, or one they do not contain. A
+  not-in-the-facts statement counts: in the first runs they were wrong or made-up claims.
+- **Errors per reply**: errors divided by the replies judged. Each distinct reply text is
+  judged once; repeats that copied an earlier text are not judged again.
+- **Types**: status, direction, reason, unsupported, judged_unknown, overgeneralised
+  (true for a part, said of the whole), and other. The types overlap: trust the error
+  count more than the split by type.
+- **The judge can be wrong**, and Claude as judge is not fully repeatable (it runs at its
+  own temperature). Read the examples before acting on a number.
+"""
+
+TYPE_ORDER = {t: i for i, t in enumerate(TYPES)}
+
+
+def _meta(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path], moment) -> dict[str, Any]:
+    records = read_records(run_dir)
+    judgements = current_judgements(read_judgements(run_dir), judge_writer)
+    before_copies = len(_choose(records, inputs, judge_writer, None, distinct=False))
+    judged_cases = {_case(j) for j in judgements}
+    judged_records = [r for r in records if _case(r) in judged_cases]
+    failed = sum(j["status"] != "ok" for j in judgements)
+    return {
+        "run": Path(run_dir).resolve().name,
+        "date": moment.strftime("%Y-%m-%d %H:%M"),
+        "judge": f"{judge_writer.name}" + (" (Claude)" if judge_writer.backend == "claude" else " (local)"),
+        "judge_prompt": JUDGE_PROMPT_VERSION,
+        "code": h.code_version(),
+        "replies_from": f"run {Path(run_dir).resolve().name} (replies written up to {h.replies_written(run_dir)}); "
+                        f"writers {h.writers_line(judged_records)}; {h.run_settings(run_dir)}",
+        "inputs": h.inputs_line(judged_records),
+        "judged": len(judgements),
+        "before_copies": before_copies,
+        "failed": failed,
+    }
+
+
+def _header(meta: dict[str, Any]) -> list[str]:
+    return h.header(f"Layer 2 report (LLM judge): {meta['run']}", [
+        ("Date", meta["date"]),
+        ("Judge", f"{meta['judge']}, prompt version {meta['judge_prompt']}"),
+        ("Code", meta["code"]),
+        ("Replies from", meta["replies_from"]),
+        ("Inputs", meta["inputs"]),
+        ("Judged", f"{meta['judged']} distinct replies ({meta['before_copies']} before removing copies); "
+                   f"{meta['failed']} judge calls failed"),
+    ])
+
+
+def _per_reply_table(summary: dict[str, Any]) -> list[str]:
+    lines = ["## Errors per reply", "",
+             "| Writer | Audience | Replies | Statements | Errors | Per reply | Contradicted | Not in facts "
+             "| Main types |", "|---|---|---|---|---|---|---|---|---|"]
     for (writer, audience), row in summary["rows"].items():
         v = row["verdicts"]
-        types = ", ".join(f"{t} {n}" for t, n in Counter(row["error_types"]).most_common()) or "-"
-        lines.append(f"| {writer} | {audience} | {row['judged']} | {row['invalid']} | {row['statements']} "
-                     f"| {row['errors']} | {v.get('contradicted', 0)} | {v.get('not_in_facts', 0)} | {types} |")
-    lines += ["", "Errors: contradicted and not-in-facts statements. Each distinct reply text is judged once."]
-    for title, items in (("Problems of type other", summary["other"]),
-                         ("Statements not in the facts", summary["not_in_facts"])):
-        lines += ["", f"## {title}", ""]
-        lines += [f"- {w} / {a} / {field}: {text}" for w, a, field, text in items] or ["None."]
-    return "\n".join(lines) + "\n"
+        per_reply = f"{row['errors'] / row['judged']:.1f}" if row["judged"] else "-"
+        types = ", ".join(f"{t} {n}" for t, n in Counter(row["error_types"]).most_common(3)) or "-"
+        lines.append(f"| {writer} | {audience} | {row['judged']} | {row['statements']} | {row['errors']} "
+                     f"| {per_reply} | {v.get('contradicted', 0)} | {v.get('not_in_facts', 0)} | {types} |")
+    return lines + [""]
+
+
+def _type_counts(summary: dict[str, Any]) -> Counter:
+    total: Counter = Counter()
+    for row in summary["rows"].values():
+        total.update(row["error_types"])
+    return total
+
+
+def _types_table(summary: dict[str, Any], examples: dict[str, dict[str, Any]] | None) -> list[str]:
+    total = _type_counts(summary)
+    head = "| Type | Count |" + (" Example (statement → what the facts say) |" if examples is not None else "")
+    lines = ["## Errors by type", "", head, "|---|---|" + ("---|" if examples is not None else "")]
+    for t, n in sorted(total.items(), key=lambda item: (-item[1], TYPE_ORDER.get(item[0], 99))):
+        row = f"| {t} | {n} |"
+        if examples is not None:
+            example = examples.get(t)
+            text = f'"{example["statement"]}" → {example["explanation"]}' if example else "-"
+            row += f" {h.cell(text)} |"
+        lines.append(row)
+    return lines + [""]
+
+
+def _examples(judgements: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The first error statement of each type."""
+    found: dict[str, dict[str, Any]] = {}
+    for j in judgements:
+        for s in j["statements"] or []:
+            if s["verdict"] != "supported" and s["type"] not in found:
+                found[s["type"]] = s
+    return found
+
+
+def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path],
+                        stamp: str | None = None) -> list[Path]:
+    """The full report (holds reply text), a counts-only report, and counts-only JSON."""
+    run_dir = Path(run_dir)
+    moment = h.now()
+    judgements = current_judgements(read_judgements(run_dir), judge_writer)
+    summary = summarise_judgements(judgements)
+    meta = _meta(run_dir, judge_writer, inputs, moment)
+    head = _header(meta)
+
+    hand = []
+    for title, items in ((f"Type \"other\" ({len(summary['other'])})", summary["other"]),
+                         (f"Not in the facts ({len(summary['not_in_facts'])})", summary["not_in_facts"])):
+        hand += [f"### {title}", ""]
+        hand += [f"- {w} / {a} / {field}: {h.cell(text)}" for w, a, field, text in items] or ["None."]
+        hand += [""]
+    full = [*head, *_per_reply_table(summary), *_types_table(summary, _examples(judgements)),
+            HOW_TO_READ, "## To read by hand", "", *hand]
+    counts = [*head, *_per_reply_table(summary), *_types_table(summary, None), HOW_TO_READ,
+              f"The full report lists {len(summary['other'])} statements of type other and "
+              f"{len(summary['not_in_facts'])} not in the facts, with their text. It stays in runs/.", ""]
+
+    stem = f"layer2_judge_{stamp or h.stamp(moment)}_{judge_writer.name.replace(':', '-').replace('/', '-')}"
+    paths = [run_dir / f"{stem}.md", run_dir / f"{stem}_counts.md", run_dir / f"{stem}.json"]
+    paths[0].write_text("\n".join(full))
+    paths[1].write_text("\n".join(counts))
+    paths[2].write_text(json.dumps({
+        "meta": meta,
+        "rows": [{"writer": w, "audience": a, **row} for (w, a), row in summary["rows"].items()],
+        "error_types": dict(_type_counts(summary)),
+        "other_count": len(summary["other"]), "not_in_facts_count": len(summary["not_in_facts"]),
+    }, indent=2))
+    return paths
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -271,6 +409,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--judge", required=True, help="one model; anthropic:<model> goes to Claude")
     parser.add_argument("--sample", type=int, default=None, help="judge at most this many replies")
+    parser.add_argument("--report-only", action="store_true", help="write the reports without calling the judge")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
 
@@ -285,10 +424,12 @@ def main(argv: list[str] | None = None) -> None:
     def make_client(writer: Writer) -> OpenAICompatibleClient:
         return OpenAICompatibleClient(writer_config(writer, 0.0, judge_schema(), max_tokens=MAX_TOKENS))
 
-    judge(args.run_dir, inputs, judges[0], make_client, sample=args.sample)
-    text = to_markdown(summarise_judgements(read_judgements(args.run_dir)))
-    (args.run_dir / REPORT).write_text(text)
-    print(f"\nWrote {args.run_dir / REPORT} (holds reply text: keep it in runs/).")
+    if not args.report_only:
+        judge(args.run_dir, inputs, judges[0], make_client, sample=args.sample)
+    full, counts, data = write_judge_reports(args.run_dir, judges[0], inputs)
+    print(full.read_text())
+    print(f"Wrote {full.name} (holds reply text: keep it in runs/), and {counts.name} and {data.name} "
+          "(counts only: safe to share).")
 
 
 if __name__ == "__main__":

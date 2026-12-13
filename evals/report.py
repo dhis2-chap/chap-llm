@@ -2,9 +2,9 @@
 
     uv run python -m evals.report evals/runs/first
 
-Writes report.md and report.json next to replies.jsonl. The report has counts only,
-never reply text, so it can be shared. Wrong meaning in plain words is not counted here:
-the output check cannot see it. That is layer 2, the LLM judge (a later step).
+Writes layer1_check_<date>_<time>.md and .json next to replies.jsonl. The report has
+counts only, never reply text, so it can be shared. Wrong meaning in plain words is not
+counted here: the output check cannot see it. That is layer 2, the LLM judge (judge.py).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from pathlib import Path
 from statistics import mean, median
 from typing import Any
 
+from evals import header as h
 from evals.run import REPLIES, read_records
 
 STATUSES = ("ok", "failed", "cut_off", "empty", "error")
@@ -96,10 +97,39 @@ def to_markdown(rows: dict[tuple[str, str], dict[str, Any]]) -> str:
             f"| {writer} | {audience} | {row['n']} | {_percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
             f"| {row['cut_off']} | {row['empty']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {_dash(row['median_s'])} |"
         )
-    lines.append("")
-    lines.append("Pass rate: ok out of all calls except errors (server down, timeout). "
-                 "Cut-off and empty replies count as not passed.")
     return "\n".join(lines) + "\n"
+
+
+HOW_TO_READ = """\
+## How to read this
+
+Layer 1 is the output check, plain code run on every reply. It checks the JSON shape and
+headings (parse), every number, count and status word against the facts, location names,
+and the policy sentence. It gives the same answer every time, but it cannot see meaning:
+a reply can pass here and still be wrong in plain words. That is layer 2, the LLM judge.
+
+- **Pass rate**: `ok` out of all calls except `error` (server down, timeout), which says
+  nothing about the model. Cut-off and empty replies count as not passed.
+- **Statuses**: `ok` passed; `failed` the check found problems (Failed steps says where);
+  `cut_off` stopped at max_tokens; `empty` the model returned no text; `error` the call failed.
+- **Distinct replies per case**: different texts among the repeats of one input. 1.0 means
+  the repeats were copies, so more repeats add nothing.
+- **Median time**: the model call only, errors left out.
+"""
+
+
+def render(rows: dict[tuple[str, str], dict[str, Any]], meta: dict[str, Any]) -> str:
+    lines = h.header(f"Layer 1 report (output check): {meta['run']}", [
+        ("Date", meta["date"]),
+        ("Code", meta["code"]),
+        ("Run", f"{meta['run']}, replies written up to {meta['replies_written']}"),
+        ("Writers", meta["writers"]),
+        ("Settings", meta["settings"]),
+        ("Inputs", meta["inputs"]),
+        ("Calls", f"{meta['calls']}" + (f" ({meta['left_out']} to an older input version left out)"
+                                        if meta["left_out"] else "")),
+    ])
+    return "\n".join(lines) + "\n## Results\n\n" + to_markdown(rows) + "\n" + HOW_TO_READ
 
 
 def _dash(value: float | None) -> str:
@@ -118,15 +148,28 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"STOPPED: no {REPLIES} in {args.run_dir}. Check the run folder name.")
 
     records = read_records(args.run_dir)
-    if left_out := len(records) - len(newest_inputs(records)):
-        print(f"Note: {left_out} replies to an older version of an input file are left out.")
+    current = newest_inputs(records)
     rows = summarise(records)
-    text = to_markdown(rows)
-    (args.run_dir / "report.md").write_text(text)
-    (args.run_dir / "report.json").write_text(json.dumps(
-        [{"writer": writer, "audience": audience, **row} for (writer, audience), row in rows.items()], indent=2
-    ))
+    moment = h.now()
+    meta = {
+        "run": args.run_dir.resolve().name,
+        "date": moment.strftime("%Y-%m-%d %H:%M"),
+        "code": h.code_version(),
+        "replies_written": h.replies_written(args.run_dir),
+        "writers": h.writers_line(current),
+        "settings": h.run_settings(args.run_dir),
+        "inputs": h.inputs_line(current),
+        "calls": sum(row["n"] for row in rows.values()),
+        "left_out": len(records) - len(current),
+    }
+    text = render(rows, meta)
+    stem = args.run_dir / f"layer1_check_{h.stamp(moment)}"
+    stem.with_suffix(".md").write_text(text)
+    stem.with_suffix(".json").write_text(json.dumps({"meta": meta, "rows": [
+        {"writer": writer, "audience": audience, **row} for (writer, audience), row in rows.items()
+    ]}, indent=2))
     print(text)
+    print(f"Wrote {stem}.md and .json (counts only: safe to share).")
 
 
 if __name__ == "__main__":

@@ -112,3 +112,36 @@ def test_the_markdown_has_one_row_per_writer_and_audience_and_no_reply_text():
     assert "| a | epidemiologist |" in text and "| b | decision_maker |" in text
     assert "names 1" in text
     assert "SECRET-REPLY-TEXT" not in text
+
+
+# ── the dated report files ────────────────────────────────────────────────────
+
+def test_main_writes_a_dated_layer1_check_report_with_a_header(tmp_path):
+    import json
+
+    records = [record(input="laos_small", writer="qwen2.5:3b"), record(input="laos_small", writer="phi4-mini")]
+    (tmp_path / "replies.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+    (tmp_path / "settings.json").write_text(json.dumps({"temperature": 0.0, "constrained_json": False}))
+    main([str(tmp_path)])
+
+    [md] = tmp_path.glob("layer1_check_*.md")
+    [js] = tmp_path.glob("layer1_check_*.json")
+    text = md.read_text()
+    assert text.startswith(f"# Layer 1 report (output check): {tmp_path.name}")
+    for label in ("| Date |", "| Code |", "| Writers |", "| Settings |", "| Inputs |", "| Calls |",
+                  "## How to read this", "## Results"):
+        assert label in text
+    assert "qwen2.5:3b, phi4-mini" in text and "temperature 0.0" in text and "laos_small (sha hash-lao)" in text
+    data = json.loads(js.read_text())
+    assert data["meta"]["run"] == tmp_path.name and len(data["rows"]) == 2
+    assert not (tmp_path / "report.md").exists()
+
+
+def test_how_to_read_comes_after_the_results(tmp_path):
+    import json
+
+    (tmp_path / "replies.jsonl").write_text(json.dumps(record(input="laos_small")) + "\n")
+    main([str(tmp_path)])
+    [md] = tmp_path.glob("layer1_check_*.md")
+    text = md.read_text()
+    assert text.index("## Results") < text.index("## How to read this")

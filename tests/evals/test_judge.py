@@ -8,7 +8,10 @@ import pytest
 from chap_llm.llm.client import LLMError
 from chap_llm.llm.example_data import file_sha256
 from chap_llm.prompt._shared import FACT_GLOSSARY
-from evals.judge import JUDGE_RULES, judge, judge_messages, judge_schema, read_judgements, summarise_judgements
+from evals.judge import (
+    JUDGE_PROMPT_VERSION, JUDGE_RULES, current_judgements, judge, judge_messages, judge_schema, read_judgements,
+    summarise_judgements, write_judge_reports,
+)
 from evals.writers import Writer
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -209,3 +212,47 @@ def test_the_summary_counts_verdicts_and_types_and_lists_the_other_problems():
     assert row["errors"] == 3  # contradicted and not_in_facts both count
     assert row["error_types"] == {"status": 1, "unsupported": 1, "other": 1}
     assert summary["other"] == [("qwen2.5:3b", "epidemiologist", "sections.1.body", "compares two provinces wrongly")]
+
+
+# ── prompt versions and the report files ──────────────────────────────────────
+
+def test_a_judgement_records_the_judge_prompt_version(tmp_path):
+    judgement = judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), [reply_record()])[0]
+    assert judgement["judge_prompt"] == JUDGE_PROMPT_VERSION and len(JUDGE_PROMPT_VERSION) == 8
+
+
+def test_judgements_from_another_prompt_version_are_judged_again_and_left_out(tmp_path):
+    judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), [reply_record()])
+    path = tmp_path / "judgements.jsonl"
+    path.write_text(path.read_text().replace(JUDGE_PROMPT_VERSION, "oldprmpt"))
+    client = FakeJudge([ONE_STATEMENT])
+    judge_with(tmp_path, client, [reply_record()])
+    assert client.calls == 1
+    current = current_judgements(read_judgements(tmp_path), Writer("claude-sonnet-5-5", "claude"))
+    assert [j["judge_prompt"] for j in current] == [JUDGE_PROMPT_VERSION]
+
+
+ERROR_STATEMENT = json.dumps({"statements": [{
+    "field": "summary", "statement": "SECRET STATEMENT", "verdict": "contradicted",
+    "type": "overgeneralised", "fact": None, "explanation": "SECRET EXPLANATION",
+}]})
+
+
+def test_the_reports_are_named_by_layer_date_and_judge_and_the_counts_file_has_no_reply_text(tmp_path):
+    claude = Writer("claude-sonnet-5-5", "claude")
+    judge_with(tmp_path, FakeJudge([ERROR_STATEMENT]), [reply_record(repeat=1), reply_record(repeat=2),
+                                                         reply_record(repeat=3, reply=reply_record()["reply"])])
+    paths = write_judge_reports(tmp_path, claude, INPUTS, stamp="2026-12-13_1405")
+    stem = "layer2_judge_2026-12-13_1405_claude-sonnet-5-5"
+    assert sorted(p.name for p in paths) == [f"{stem}.json", f"{stem}.md", f"{stem}_counts.md"]
+    full = (tmp_path / f"{stem}.md").read_text()
+    counts = (tmp_path / f"{stem}_counts.md").read_text()
+    shared_json = (tmp_path / f"{stem}.json").read_text()
+    assert full.startswith(f"# Layer 2 report (LLM judge): {tmp_path.name}")
+    for label in ("| Date |", "| Judge |", "| Code |", "| Inputs |", "| Judged |", "## How to read this",
+                  "## Errors per reply", "## Errors by type"):
+        assert label in full and label in counts
+    assert JUDGE_PROMPT_VERSION in full
+    assert "2 distinct replies (3 before removing copies)" in full
+    assert "SECRET STATEMENT" in full and "SECRET EXPLANATION" in full
+    assert "SECRET" not in counts and "SECRET" not in shared_json
