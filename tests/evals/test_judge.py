@@ -43,8 +43,11 @@ class FakeJudge:
         return False
 
 
-def reply_record(writer="qwen2.5:3b", audience="decision_maker", status="ok", failed_steps=(), reply=DM_REPLY,
+def reply_record(writer="qwen2.5:3b", audience="decision_maker", status="ok", failed_steps=(), reply=None,
                  repeat=1, input="small", input_sha256=SMALL_HASH):
+    """Each repeat gets its own text by default, since the judge judges a text only once."""
+    if reply is None and status in ("ok", "failed"):
+        reply = json.dumps({"summary": "Errors were low." + " Really." * (repeat - 1), "sections": []})
     return {"input": input, "input_sha256": input_sha256, "audience": audience, "writer": writer,
             "backend": "ollama", "repeat": repeat, "status": status, "failed_steps": list(failed_steps),
             "reply": reply}
@@ -77,7 +80,11 @@ def test_the_schema_asks_for_every_field_of_each_statement():
     assert item["additionalProperties"] is False
     assert item["properties"]["verdict"]["enum"] == ["supported", "contradicted", "not_in_facts"]
     types = item["properties"]["type"]["anyOf"][0]["enum"]
-    assert types == ["status", "direction", "reason", "unsupported", "judged_unknown", "other"]
+    assert types == ["status", "direction", "reason", "unsupported", "judged_unknown", "overgeneralised", "other"]
+
+
+def test_the_rules_explain_overgeneralised():
+    assert '"overgeneralised"' in JUDGE_RULES
 
 
 # ── which replies are judged ──────────────────────────────────────────────────
@@ -100,6 +107,19 @@ def test_a_reply_in_a_code_fence_is_judged_like_the_output_check_reads_it(tmp_pa
     judgements = judge_with(tmp_path, client, [reply_record(reply="```json\n" + DM_REPLY + "\n```")])
     assert [j["status"] for j in judgements] == ["ok"]
     assert "Errors were low." in client.seen[0][1] and "```" not in client.seen[0][1]
+
+
+def test_the_same_text_is_judged_once(tmp_path):
+    """At temperature 0 the repeats are often copies: judging them again counts one error many times."""
+    client = FakeJudge([ONE_STATEMENT])
+    judgements = judge_with(tmp_path, client, [
+        reply_record(repeat=1, reply=DM_REPLY), reply_record(repeat=2, reply=DM_REPLY),
+        reply_record(repeat=3), reply_record(repeat=1, reply=DM_REPLY, writer="phi4-mini",
+                                             status="failed", failed_steps=["names"]),
+    ])
+    assert [(j["writer"], j["repeat"]) for j in judgements] == [
+        ("qwen2.5:3b", 1), ("phi4-mini", 1), ("qwen2.5:3b", 3)]
+    assert client.calls == 3
 
 
 def test_a_model_never_judges_its_own_replies(tmp_path):
@@ -186,5 +206,6 @@ def test_the_summary_counts_verdicts_and_types_and_lists_the_other_problems():
     row = summary["rows"][("qwen2.5:3b", "epidemiologist")]
     assert (row["judged"], row["invalid"], row["statements"]) == (1, 1, 4)
     assert row["verdicts"] == {"supported": 1, "contradicted": 2, "not_in_facts": 1}
-    assert row["contradicted_types"] == {"status": 1, "other": 1}  # not_in_facts is not counted as an error
+    assert row["errors"] == 3  # contradicted and not_in_facts both count
+    assert row["error_types"] == {"status": 1, "unsupported": 1, "other": 1}
     assert summary["other"] == [("qwen2.5:3b", "epidemiologist", "sections.1.body", "compares two provinces wrongly")]

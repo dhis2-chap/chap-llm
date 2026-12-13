@@ -83,18 +83,20 @@ uv run python -m evals.judge evals/runs/first --judge anthropic:claude-sonnet-5-
 The judge reads each reply against its facts. It splits the reply into statements, one
 claim each, and gives every statement a verdict: `supported`, `contradicted` or
 `not_in_facts`. A statement that is not supported gets a type: `status`, `direction`,
-`reason`, `unsupported`, `judged_unknown`, or `other` with a description. The list is
-open on purpose: the first runs are for finding kinds of error we have not defined,
-before the list is fixed. Numbers are left to layer 1, and the audience is not given to
+`reason`, `unsupported`, `judged_unknown`, `overgeneralised` (true for a part, said of the
+whole; found in the first discovery run), or `other` with a description. The list stays
+open on purpose, to find kinds of error we have not defined. Numbers are left to layer 1, and the audience is not given to
 the judge (layer 1 checks the audience rules).
 
 - A model never judges its own replies.
 - Claude judges only approved example inputs, like the writers.
 - Only replies that parsed are judged (`ok`, or `failed` at a step other than `parse`).
+- Each distinct reply text is judged once: at temperature 0 the repeats are often
+  copies, and judging them again would count one error many times.
 - `--sample N` takes one reply from each writer, audience and input in turn, so every
   group is covered. A stopped run continues where it stopped.
-- `not_in_facts` is counted as a verdict, not as an error, until the first runs show
-  what it catches.
+- An error is a `contradicted` or a `not_in_facts` statement. The first discovery run
+  showed that `not_in_facts` holds wrong and made-up claims, not harmless extras.
 
 It writes `runs/<name>/judgements.jsonl` and `judge_report.md`: counts per writer and
 audience, every `other` problem, and every `not_in_facts` statement, to read by hand.

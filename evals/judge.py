@@ -41,7 +41,7 @@ from evals.writers import Writer, parse_writers, writer_config
 JUDGEMENTS = "judgements.jsonl"
 REPORT = "judge_report.md"
 VERDICTS = ("supported", "contradicted", "not_in_facts")
-TYPES = ("status", "direction", "reason", "unsupported", "judged_unknown", "other")
+TYPES = ("status", "direction", "reason", "unsupported", "judged_unknown", "overgeneralised", "other")
 MAX_TOKENS = 4000  # a reply has 15-30 statements, each with a short explanation
 
 JUDGE_RULES = """\
@@ -57,6 +57,8 @@ Rules:
   "reason": a wrong cause or explanation for a fact,
   "unsupported": a claim the facts do not back up,
   "judged_unknown": says something could not be judged when the facts judge it,
+  "overgeneralised": true for a part but said of the whole (for example "the intervals are
+    miscalibrated" when only one of the two intervals is),
   "other": any other kind of problem; then describe the kind of problem in a few words.
 - "field" is where the statement is: "summary" or "sections.<n>.body", counting from 0.
 - "fact" is the path of the fact it concerns, such as "outbreak_detection.sensitivity_status", or null.
@@ -155,10 +157,12 @@ def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_cli
 
 def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer: Writer,
             sample: int | None) -> list[dict[str, Any]]:
-    """Replies that parsed, by other writers, to the current input files. With a sample,
+    """Replies that parsed, by other writers, to the current input files, each distinct
+    text once. With a sample,
     take one from each (writer, audience, input) group in turn, so every group is covered."""
     hashes = {name: file_sha256(path) for name, path in inputs.items()}
     groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    seen: set[tuple] = set()
     older = 0
     for record in records:
         if record["status"] not in ("ok", "failed") or "parse" in record["failed_steps"]:
@@ -168,6 +172,10 @@ def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer
         if hashes.get(record["input"]) != record["input_sha256"]:
             older += 1
             continue
+        text = (record["writer"], record["audience"], record["input"], record["reply"])
+        if text in seen:  # a repeat that copied an earlier text (temperature 0): judged once
+            continue
+        seen.add(text)
         groups[(record["writer"], record["audience"], record["input"])].append(record)
     if older:
         warnings.warn(f"{older} replies to an older version of an input file (or an unknown input) are skipped.")
@@ -218,9 +226,10 @@ def read_judgements(run_dir: Path) -> list[dict[str, Any]]:
 # ── the discovery summary ─────────────────────────────────────────────────────
 
 def summarise_judgements(judgements: list[dict[str, Any]]) -> dict[str, Any]:
-    """Per (writer, audience): verdict counts and, for contradicted statements, type counts.
-    not_in_facts is counted as a verdict but not as an error (decided after the first runs).
-    Every "other" problem and every not_in_facts statement is listed, to read by hand."""
+    """Per (writer, audience): verdict counts, errors, and error types. An error is a
+    contradicted or a not_in_facts statement: the discovery run showed not_in_facts holds
+    wrong and made-up claims. Every "other" problem and every not_in_facts statement is
+    listed, to read by hand."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for judgement in judgements:
         groups[(judgement["writer"], judgement["audience"])].append(judgement)
@@ -233,7 +242,8 @@ def summarise_judgements(judgements: list[dict[str, Any]]) -> dict[str, Any]:
             "invalid": len(group) - len(judged),
             "statements": len(statements),
             "verdicts": dict(Counter(s["verdict"] for s in statements)),
-            "contradicted_types": dict(Counter(s["type"] for s in statements if s["verdict"] == "contradicted")),
+            "errors": len(errors := [s for s in statements if s["verdict"] != "supported"]),
+            "error_types": dict(Counter(s["type"] for s in errors)),
         }
         other += [(*key, s["field"], s["explanation"]) for s in statements if s["type"] == "other"]
         not_in_facts += [(*key, s["field"], s["statement"]) for s in statements if s["verdict"] == "not_in_facts"]
@@ -241,13 +251,14 @@ def summarise_judgements(judgements: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def to_markdown(summary: dict[str, Any]) -> str:
-    lines = ["| Writer | Audience | Judged | Not judged | Statements | Supported | Contradicted "
-             "| Not in facts | Contradicted by type |", "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| Writer | Audience | Distinct replies judged | Not judged | Statements | Errors | Contradicted "
+             "| Not in facts | Errors by type |", "|---|---|---|---|---|---|---|---|---|"]
     for (writer, audience), row in summary["rows"].items():
         v = row["verdicts"]
-        types = ", ".join(f"{t} {n}" for t, n in row["contradicted_types"].items()) or "-"
+        types = ", ".join(f"{t} {n}" for t, n in Counter(row["error_types"]).most_common()) or "-"
         lines.append(f"| {writer} | {audience} | {row['judged']} | {row['invalid']} | {row['statements']} "
-                     f"| {v.get('supported', 0)} | {v.get('contradicted', 0)} | {v.get('not_in_facts', 0)} | {types} |")
+                     f"| {row['errors']} | {v.get('contradicted', 0)} | {v.get('not_in_facts', 0)} | {types} |")
+    lines += ["", "Errors: contradicted and not-in-facts statements. Each distinct reply text is judged once."]
     for title, items in (("Problems of type other", summary["other"]),
                          ("Statements not in the facts", summary["not_in_facts"])):
         lines += ["", f"## {title}", ""]
