@@ -7,7 +7,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from chap_llm.llm.client import LLMError, OpenAICompatibleClient
+from chap_llm.llm.client import EmptyReply, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.config import LLMConfig
 
 SYSTEM = "SYSTEM-PROMPT-TEXT"
@@ -151,6 +151,32 @@ def test_reply_that_is_not_a_chat_completion_raises(handler):
 def test_empty_content_raises(content):
     with pytest.raises(LLMError, match="empty"):
         make_client(always(json_body=reply(content))).complete(SYSTEM, USER)
+
+
+def test_a_cut_off_reply_keeps_its_text_on_the_error_but_not_in_the_message():
+    """The eval harness saves cut-off replies to see why they were cut off."""
+    client = make_client(always(json_body=reply('{"summary": "half a sent', finish_reason="length")))
+    with pytest.raises(ReplyCutOff) as caught:
+        client.complete(SYSTEM, USER)
+    assert caught.value.partial_reply == '{"summary": "half a sent'
+    assert "half a sent" not in str(caught.value)
+    assert isinstance(caught.value, LLMError)  # callers that catch LLMError still catch it
+
+
+@pytest.mark.parametrize("content", ["", "   ", None])
+def test_an_empty_reply_is_its_own_error(content):
+    """The model answered with nothing: the model's fault, not the server's (the eval harness counts it)."""
+    client = make_client(always(json_body=reply(content)))
+    with pytest.raises(EmptyReply):
+        client.complete(SYSTEM, USER)
+
+
+@pytest.mark.parametrize("content", [None, "", "\n\n  "])
+def test_a_cut_off_reply_with_no_text_keeps_none(content):
+    client = make_client(always(json_body=reply(content, finish_reason="length")))
+    with pytest.raises(ReplyCutOff) as caught:
+        client.complete(SYSTEM, USER)
+    assert caught.value.partial_reply is None
 
 
 def test_reply_cut_off_at_max_tokens_raises_instead_of_returning_half_a_text():

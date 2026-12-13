@@ -19,3 +19,6 @@ build/
 .env
 .env.*
 !.env.example
+
+# Eval harness results: replies hold location names (evals/README.md)
+evals/runs/
