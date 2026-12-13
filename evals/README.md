@@ -44,6 +44,7 @@ back and run the report anywhere.
 | `report.py` | Layer 1 report (output check): counts per writer and audience. |
 | `judge.py` | Layer 2 (LLM judge): judges the replies and writes its reports. |
 | `header.py` | The header every report starts with: date, code version, run, inputs. |
+| `overview.py` | Every run so far, both layers, one column per run → `runs/OVERVIEW.md`. |
 | `runs/<name>/` | Results (see below). **Gitignored.** |
 
 Name a run folder by date and purpose, for example `2026-12-12_baseline`. The data is
@@ -133,6 +134,19 @@ report, so a report never mixes two prompts; the header names the version.
 The reports: errors per reply per writer and audience, errors by type, and (full report
 only) an example per type and every `other` and `not_in_facts` statement to read by
 hand. `--report-only` rewrites the reports without calling the judge.
+
+## The overview of all runs
+
+```
+uv run python -m evals.overview
+```
+
+Writes `runs/OVERVIEW.md`: one column per run folder (sorted by name, so by date), with
+the layer 1 pass rate and the layer 2 errors per reply for each writer and audience.
+Layer 2 has one table per judge and judge prompt version, so different judges are never
+mixed in one number. The numbers are rebuilt from each run's data, never read from old
+report files. Counts only, but it stays local with the runs; numbers that back a
+decision go into FINDINGS.md.
 
 ## Privacy
 

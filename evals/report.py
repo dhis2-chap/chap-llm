@@ -95,7 +95,7 @@ def to_markdown(rows: dict[tuple[str, str], dict[str, Any]]) -> str:
     for (writer, audience), row in rows.items():
         steps = ", ".join(f"{step} {count}" for step, count in row["failed_steps"].items()) or "-"
         lines.append(
-            f"| {writer} | {audience} | {row['n']} | {_percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
+            f"| {writer} | {audience} | {row['n']} | {percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
             f"| {row['cut_off']} | {row['empty']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {_dash(row['median_s'])} |"
         )
     return "\n".join(lines) + "\n"
@@ -137,7 +137,7 @@ def _dash(value: float | None) -> str:
     return "-" if value is None else str(value)
 
 
-def _percent(rate: float | None) -> str:
+def percent(rate: float | None) -> str:
     return "-" if rate is None else f"{rate:.0%}"
 
 
