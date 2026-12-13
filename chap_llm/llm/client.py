@@ -159,7 +159,7 @@ class OpenAICompatibleClient:
             raise ReplyCutOff(
                 f"The reply was cut off at max_tokens={self._config.max_tokens}. "
                 "Raise max_tokens or shorten the prompt.",
-                partial_reply=content if isinstance(content, str) and content else None,
+                partial_reply=content if isinstance(content, str) and content.strip() else None,
             )
         if not isinstance(content, str) or not content.strip():
             raise EmptyReply("The LLM server returned an empty reply.")

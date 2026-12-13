@@ -145,6 +145,21 @@ def test_a_last_line_without_a_newline_gets_one_before_the_next_record(tmp_path)
     assert [r["repeat"] for r in records] == [1, 2]
 
 
+def test_calls_that_failed_are_tried_again_on_resume(tmp_path):
+    """Ollama was not running: rerunning the same command must call again, not skip."""
+    run_with(tmp_path, FakeClient([LLMError("connection refused")]))
+    client = FakeClient([OK_DECISION_MAKER])
+    records = run_with(tmp_path, client)
+    assert client.calls == 1
+    assert [r["status"] for r in records] == ["error", "ok"]
+
+
+def test_the_error_names_the_line_in_the_file_counting_blank_lines(tmp_path):
+    (tmp_path / "replies.jsonl").write_text('{"a": 1}\n\n{"b": 2}\nnot json\n{"c": 3}\n')
+    with pytest.raises(ValueError, match="line 4"):
+        read_records(tmp_path)
+
+
 def test_a_broken_line_that_is_not_the_last_is_an_error(tmp_path):
     (tmp_path / "replies.jsonl").write_text('not json\n{"a": 1}\n')
     with pytest.raises(ValueError, match="line 1"):
@@ -163,6 +178,15 @@ def test_a_mistyped_input_or_audience_gives_a_clear_error(argv, message, capsys)
     with pytest.raises(SystemExit):
         main(argv)
     assert message in capsys.readouterr().err
+
+
+def test_a_missing_claude_key_stops_before_the_run_starts(monkeypatch):
+    import evals.run
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(evals.run, "run", lambda *a, **k: pytest.fail("the run started"))
+    with pytest.raises(SystemExit, match="ANTHROPIC_API_KEY"):
+        main(["--writers", "phi4-mini,anthropic:claude-sonnet-5-5", "--name", "x"])
 
 
 # ── Claude only gets approved example data ────────────────────────────────────

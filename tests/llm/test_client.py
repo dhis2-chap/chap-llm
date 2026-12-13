@@ -171,8 +171,9 @@ def test_an_empty_reply_is_its_own_error(content):
         client.complete(SYSTEM, USER)
 
 
-def test_a_cut_off_reply_with_no_text_keeps_none():
-    client = make_client(always(json_body=reply(None, finish_reason="length")))
+@pytest.mark.parametrize("content", [None, "", "\n\n  "])
+def test_a_cut_off_reply_with_no_text_keeps_none(content):
+    client = make_client(always(json_body=reply(content, finish_reason="length")))
     with pytest.raises(ReplyCutOff) as caught:
         client.complete(SYSTEM, USER)
     assert caught.value.partial_reply is None

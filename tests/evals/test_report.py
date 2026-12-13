@@ -70,6 +70,29 @@ def test_only_the_newest_version_of_an_input_is_counted():
     assert rows[("a", "epidemiologist")]["distinct_replies_per_case"] == 1
 
 
+def test_writers_not_rerun_on_a_new_input_version_keep_their_rows():
+    """Writer a ran on the old file, writer b on the new one: both stay in the report."""
+    rows = summarise([
+        record(writer="a") | {"input_sha256": "old-hash"},
+        record(writer="b") | {"input_sha256": "new-hash"},
+    ])
+    assert set(rows) == {("a", "epidemiologist"), ("b", "epidemiologist")}
+
+
+def test_a_case_that_was_retried_is_counted_once_with_its_last_result():
+    rows = summarise([record(status="error", reply=None), record(status="ok")])
+    row = rows[("a", "epidemiologist")]
+    assert (row["n"], row["ok"], row["error"]) == (1, 1, 0)
+
+
+def test_the_median_time_leaves_out_errors():
+    rows = summarise([record(duration_ms=20000, repeat=1), record(status="error", reply=None, duration_ms=1, repeat=2),
+                      record(status="error", reply=None, duration_ms=1, repeat=3)])
+    assert rows[("a", "epidemiologist")]["median_s"] == 20.0
+    only_errors = summarise([record(status="error", reply=None)])
+    assert only_errors[("a", "epidemiologist")]["median_s"] is None
+
+
 def test_the_median_time_is_reported_in_seconds():
     rows = summarise([record(duration_ms=1000), record(duration_ms=3000), record(duration_ms=20000)])
     assert rows[("a", "epidemiologist")]["median_s"] == 3.0

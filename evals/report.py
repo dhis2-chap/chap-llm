@@ -23,16 +23,30 @@ STATUSES = ("ok", "failed", "cut_off", "empty", "error")
 
 
 def newest_inputs(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Only the records for the newest version of each input file. A regenerated input has
-    a new hash, and its old replies would otherwise be counted as the same cases."""
-    newest = {record["input"]: record["input_sha256"] for record in records}  # the last one wins
-    return [record for record in records if record["input_sha256"] == newest[record["input"]]]
+    """Only the records for the newest version of each input file, per writer and audience.
+    A regenerated input has a new hash, and its old replies would otherwise be counted as
+    the same cases. A writer not rerun on the new version keeps its old rows."""
+    def group(record):
+        return record["writer"], record["audience"], record["input"]
+
+    newest = {group(record): record["input_sha256"] for record in records}  # the last one wins
+    return [record for record in records if record["input_sha256"] == newest[group(record)]]
+
+
+def _without_retried_errors(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A failed call is tried again on resume: count only its later result."""
+    def key(record):
+        return record["input"], record["input_sha256"], record["audience"], record["writer"], record["repeat"]
+
+    last = {key(record): index for index, record in enumerate(records)}
+    return [record for index, record in enumerate(records)
+            if record["status"] != "error" or last[key(record)] == index]
 
 
 def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
     """One row per (writer, audience), in the order they first appear."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    for record in newest_inputs(records):
+    for record in _without_retried_errors(newest_inputs(records)):
         groups[(record["writer"], record["audience"])].append(record)
 
     rows = {}
@@ -46,9 +60,14 @@ def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, 
             "pass_rate": _rate(statuses["ok"], len(group) - statuses["error"]),
             "failed_steps": dict(steps.most_common()),
             "distinct_replies_per_case": _distinct_replies_per_case(group),
-            "median_s": round(median(record["duration_ms"] for record in group) / 1000, 1),
+            "median_s": _median_s([r["duration_ms"] for r in group if r["status"] != "error"]),
         }
     return rows
+
+
+def _median_s(durations_ms: list[int]) -> float | None:
+    """Calls that failed take about 0 s (refused) or the whole timeout: left out."""
+    return round(median(durations_ms) / 1000, 1) if durations_ms else None
 
 
 def _rate(part: int, whole: int) -> float | None:
@@ -75,12 +94,16 @@ def to_markdown(rows: dict[tuple[str, str], dict[str, Any]]) -> str:
         steps = ", ".join(f"{step} {count}" for step, count in row["failed_steps"].items()) or "-"
         lines.append(
             f"| {writer} | {audience} | {row['n']} | {_percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
-            f"| {row['cut_off']} | {row['empty']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {row['median_s']} |"
+            f"| {row['cut_off']} | {row['empty']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {_dash(row['median_s'])} |"
         )
     lines.append("")
     lines.append("Pass rate: ok out of all calls except errors (server down, timeout). "
                  "Cut-off and empty replies count as not passed.")
     return "\n".join(lines) + "\n"
+
+
+def _dash(value: float | None) -> str:
+    return "-" if value is None else str(value)
 
 
 def _percent(rate: float | None) -> str:

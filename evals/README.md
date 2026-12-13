@@ -25,7 +25,8 @@ uv run python -m evals.report evals/runs/first
   the parameter and runs at its own default.
 - `--constrained-json`: send the reply JSON schema (PR #8).
 
-A stopped run continues where it stopped: run the same command again. A half-written last
+A stopped run continues where it stopped: run the same command again. Calls that ended
+in an `error` are tried again, and the report counts only their last result. A half-written last
 line (the run was killed while writing) is dropped with a warning, and a last line without
 its newline gets one before the next record. One run folder takes
 one setting: resuming with another `--temperature` or `--constrained-json` stops, so the
@@ -65,7 +66,8 @@ and how often, distinct replies per case, and the median time.
   counting only complete replies (`ok` or `failed`). 1.0 means the repeats were copies
   (usual at temperature 0), so more repeats add nothing.
 - If an input file was regenerated (new hash) between runs, only the replies to its newest
-  version are counted, and the report says how many were left out.
+  version are counted, per writer and audience, and the report says how many were left out.
+- **Median time** is over the calls that did not end in an `error`.
 
 The report has counts only, never reply text. Layer 1 cannot see a wrong meaning in plain
 words ("sensitivity is unknown" when the facts say high, see FINDINGS §15): that is

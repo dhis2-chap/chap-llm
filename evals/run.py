@@ -58,7 +58,7 @@ def run(
     if dropped:  # rewrite without the broken line, so the next record starts on a new line
         (out_dir / REPLIES).write_text("".join(json.dumps(record) + "\n" for record in records))
     _end_with_newline(out_dir / REPLIES)
-    done = {_key(record) for record in records}
+    done = {_key(record) for record in records if record["status"] != "error"}  # failed calls are tried again
 
     for writer in writers:
         for audience in audiences:
@@ -93,13 +93,13 @@ def read_records(out_dir: Path) -> list[dict[str, Any]]:
 def _read(path: Path) -> tuple[list[dict[str, Any]], bool]:
     if not path.exists():
         return [], False
-    lines = [line for line in path.read_text().splitlines() if line.strip()]
+    lines = [(number, line) for number, line in enumerate(path.read_text().splitlines(), start=1) if line.strip()]
     records = []
-    for number, line in enumerate(lines, start=1):
+    for index, (number, line) in enumerate(lines):
         try:
             records.append(json.loads(line))
         except json.JSONDecodeError:
-            if number < len(lines):
+            if index < len(lines) - 1:
                 raise ValueError(f"{path}: line {number} is not valid JSON.") from None
             warnings.warn(f"{path}: a half-written last line was dropped (the run was stopped while writing).")
             return records, True
@@ -200,6 +200,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("no writers given in --writers")
     if any(not writer.name for writer in writers):
         parser.error("a writer in --writers has no model name (write anthropic:<model>)")
+    for writer in writers:  # a missing API key stops here, not after hours of local writers
+        writer_config(writer, args.temperature)
 
     def make_client(writer: Writer, audience: str) -> OpenAICompatibleClient:
         schema = explanation_json_schema(audience) if args.constrained_json else None
