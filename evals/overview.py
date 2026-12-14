@@ -18,7 +18,7 @@ from typing import Any
 
 from evals import header as h
 from evals.inputs import RUNS
-from evals.judge import read_judgements, summarise_judgements
+from evals.judge import counted_judgements, read_judgements, summarise_judgements
 from evals.report import percent, newest_inputs, summarise
 from evals.run import REPLIES, read_records
 
@@ -55,6 +55,7 @@ def build_overview(runs_dir: Path) -> str:
         for j in read_judgements(folder):
             by_judge[(j["judge"], j.get("judge_prompt") or "unknown")].append(j)
         for judge_key, judgements in by_judge.items():
+            judgements = counted_judgements(judgements, read_records(folder))
             layer2[judge_key][folder.name] = {
                 key: (f"{row['errors'] / row['judged']:.1f} ({row['errors']} errors, {row['judged']} replies)"
                       if row["judged"] else "-")

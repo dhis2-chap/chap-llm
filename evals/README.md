@@ -123,12 +123,13 @@ the judge (layer 1 checks the audience rules).
 - Each distinct reply text is judged once: at temperature 0 the repeats are often
   copies, and judging them again would count one error many times.
 - `--sample N` takes one reply from each writer, audience and input in turn, so every
-  group is covered. A stopped run continues where it stopped.
+  group is covered. A stopped run continues where it stopped, and judge calls that
+  failed are tried again; a report counts only the last judgement of each reply.
 - An error is a `contradicted` or a `not_in_facts` statement. The first discovery run
   showed that `not_in_facts` holds wrong and made-up claims, not harmless extras.
 
-Each judgement records the judge prompt version (a hash of the judge's prompt and
-schema). A judgement made with another version is judged again and left out of the
+Each judgement records the judge prompt version (a hash of the judge's system prompt,
+the format of its user message, and its schema). A judgement made with another version is judged again and left out of the
 report, so a report never mixes two prompts; the header names the version.
 
 The reports: errors per reply per writer and audience, errors by type, and (full report

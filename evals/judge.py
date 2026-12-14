@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import json
 import logging
 import sys
@@ -40,7 +41,8 @@ from chap_llm.llm.example_data import file_sha256
 from chap_llm.prompt._shared import FACT_GLOSSARY
 from evals import header as h
 from evals.inputs import INPUTS
-from evals.run import _end_with_newline, _read, _require_approved_for_claude, read_records
+from evals.report import newest_inputs
+from evals.run import end_with_newline, read_jsonl, read_records, require_approved_for_claude
 from evals.writers import Writer, parse_writers, writer_config
 
 JUDGEMENTS = "judgements.jsonl"
@@ -123,11 +125,6 @@ def judge_schema() -> dict[str, Any]:
     }
 
 
-# The judge prompt and schema, hashed: a judgement made with another version is judged
-# again and left out of the report, so a report never mixes two prompts.
-JUDGE_PROMPT_VERSION = hashlib.sha256((JUDGE_SYSTEM + json.dumps(judge_schema())).encode()).hexdigest()[:8]
-
-
 def judge_messages(facts: dict[str, Any], explanation: dict[str, Any]) -> tuple[str, str]:
     """The facts and the reply (summary and sections; caveats are written by code)."""
     reply = {"summary": explanation.get("summary"), "sections": explanation.get("sections", [])}
@@ -136,16 +133,28 @@ def judge_messages(facts: dict[str, Any], explanation: dict[str, Any]) -> tuple[
     return JUDGE_SYSTEM, user
 
 
+def prompt_version(system: str, user_example: str, schema: dict[str, Any]) -> str:
+    """A short hash of what the judge is given: the system prompt, the format of the user
+    message, and the schema. A judgement made with another version is judged again and
+    left out of the report, so a report never mixes two prompts."""
+    return hashlib.sha256((system + user_example + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:8]
+
+
+JUDGE_PROMPT_VERSION = prompt_version(JUDGE_SYSTEM, judge_messages({}, {"summary": "", "sections": []})[1],
+                                      judge_schema())
+
+
 def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_client: MakeJudgeClient,
           sample: int | None = None) -> None:
     run_dir = Path(run_dir)
-    _require_approved_for_claude(inputs, [judge_writer])
+    require_approved_for_claude(inputs, [judge_writer])
     path = run_dir / JUDGEMENTS
-    done, dropped = _read(path)
+    done, dropped = read_jsonl(path)
     if dropped:
         path.write_text("".join(json.dumps(record) + "\n" for record in done))
-    _end_with_newline(path)
-    done_keys = {_key(record) for record in current_judgements(done, judge_writer)}
+    end_with_newline(path)
+    # Only answers that fitted the schema are done: failed calls are tried again.
+    done_keys = {_key(record) for record in current_judgements(done, judge_writer) if record["status"] == "ok"}
 
     todo = [r for r in _choose(read_records(run_dir), inputs, judge_writer, sample)
             if _key(r, judge_writer.name) not in done_keys]
@@ -166,7 +175,7 @@ def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_cli
 
 
 def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer: Writer,
-            sample: int | None, distinct: bool = True) -> list[dict[str, Any]]:
+            sample: int | None, distinct: bool = True, warn: bool = True) -> list[dict[str, Any]]:
     """Replies that parsed, by other writers, to the current input files, each distinct
     text once. With a sample,
     take one from each (writer, audience, input) group in turn, so every group is covered."""
@@ -182,15 +191,21 @@ def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer
         if hashes.get(record["input"]) != record["input_sha256"]:
             older += 1
             continue
-        text = (record["writer"], record["audience"], record["input"], record["reply"])
+        text = _text(record)
         if distinct and text in seen:  # a repeat that copied an earlier text (temperature 0): judged once
             continue
         seen.add(text)
         groups[(record["writer"], record["audience"], record["input"])].append(record)
-    if older:
+    if older and warn:
         warnings.warn(f"{older} replies to an older version of an input file (or an unknown input) are skipped.")
     in_turn = [r for row in zip_longest(*groups.values()) for r in row if r is not None]
     return in_turn if sample is None else in_turn[:sample]
+
+
+def _text(record: dict[str, Any]) -> tuple:
+    """A reply as the judge sees it: a fenced and a plain copy of one text are the same."""
+    return (record["writer"], record["audience"], record["input"],
+            json.dumps(_explanation(record), sort_keys=True))
 
 
 def _explanation(record: dict[str, Any]) -> dict[str, Any]:
@@ -215,13 +230,22 @@ def _one_judgement(client: LLMClient, facts: dict[str, Any], explanation: dict[s
         outcome |= {"status": "error", "error": str(exc)}
     else:
         try:
-            parsed = JudgeReply.model_validate_json(answer)
+            parsed = JudgeReply.model_validate_json(_without_fence(answer))
         except ValidationError as exc:
             outcome |= {"status": "invalid", "error": f"{exc.error_count()} schema errors", "raw": answer}
         else:
             outcome |= {"status": "ok", "statements": [s.model_dump() for s in parsed.statements]}
     outcome["duration_ms"] = int((time.perf_counter() - started) * 1000)
     return outcome
+
+
+_FENCE = re.compile(r"^\s*```(?:json)?\s*\n(.*)\n\s*```\s*$", re.DOTALL)
+
+
+def _without_fence(answer: str) -> str:
+    """A judge may wrap its JSON in a ```json fence: read what is inside."""
+    fenced = _FENCE.match(answer)
+    return fenced.group(1) if fenced else answer
 
 
 def _case(record: dict[str, Any]) -> tuple:
@@ -234,13 +258,22 @@ def _key(record: dict[str, Any], judge_name: str | None = None) -> tuple:
 
 
 def read_judgements(run_dir: Path) -> list[dict[str, Any]]:
-    return _read(Path(run_dir) / JUDGEMENTS)[0]
+    return read_jsonl(Path(run_dir) / JUDGEMENTS)[0]
 
 
 def current_judgements(judgements: list[dict[str, Any]], judge_writer: Writer) -> list[dict[str, Any]]:
     """This judge's judgements made with the current prompt version."""
     return [j for j in judgements
             if j["judge"] == judge_writer.name and j.get("judge_prompt") == JUDGE_PROMPT_VERSION]
+
+
+def counted_judgements(judgements: list[dict[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The judgements a report counts, for one judge and prompt version: only replies to the
+    newest input version (as layer 1 counts them), and only the last judgement of a reply
+    (a failed judge call is tried again)."""
+    newest = {_case(record) for record in newest_inputs(records)}
+    last = {_case(j): j for j in judgements if _case(j) in newest}
+    return list(last.values())
 
 
 # ── the discovery summary ─────────────────────────────────────────────────────
@@ -263,9 +296,9 @@ def summarise_judgements(judgements: list[dict[str, Any]]) -> dict[str, Any]:
             "statements": len(statements),
             "verdicts": dict(Counter(s["verdict"] for s in statements)),
             "errors": len(errors := [s for s in statements if s["verdict"] != "supported"]),
-            "error_types": dict(Counter(s["type"] for s in errors)),
+            "error_types": dict(Counter(s["type"] or "untyped" for s in errors)),
         }
-        other += [(*key, s["field"], s["explanation"]) for s in statements if s["type"] == "other"]
+        other += [(*key, s["field"], s["explanation"] or s["statement"]) for s in statements if s["type"] == "other"]
         not_in_facts += [(*key, s["field"], s["statement"]) for s in statements if s["verdict"] == "not_in_facts"]
     return {"rows": rows, "other": other, "not_in_facts": not_in_facts}
 
@@ -293,10 +326,13 @@ TYPE_ORDER = {t: i for i, t in enumerate(TYPES)}
 
 def _meta(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path], moment) -> dict[str, Any]:
     records = read_records(run_dir)
-    judgements = current_judgements(read_judgements(run_dir), judge_writer)
-    before_copies = len(_choose(records, inputs, judge_writer, None, distinct=False))
+    judgements = counted_judgements(current_judgements(read_judgements(run_dir), judge_writer), records)
     judged_cases = {_case(j) for j in judgements}
     judged_records = [r for r in records if _case(r) in judged_cases]
+    # Copies only among the texts that were judged: with --sample, the rest were not sampled.
+    eligible = _choose(records, inputs, judge_writer, None, distinct=False, warn=False)
+    judged_texts = {_text(r) for r in eligible if _case(r) in judged_cases}
+    before_copies = sum(_text(r) in judged_texts for r in eligible)
     failed = sum(j["status"] != "ok" for j in judgements)
     return {
         "run": Path(run_dir).resolve().name,
@@ -364,8 +400,8 @@ def _examples(judgements: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for j in judgements:
         for s in j["statements"] or []:
-            if s["verdict"] != "supported" and s["type"] not in found:
-                found[s["type"]] = s
+            if s["verdict"] != "supported" and (s["type"] or "untyped") not in found:
+                found[s["type"] or "untyped"] = s
     return found
 
 
@@ -373,7 +409,8 @@ def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, P
     """The full report (holds reply text), a counts-only report, and counts-only JSON."""
     run_dir = Path(run_dir)
     moment = h.now()
-    judgements = current_judgements(read_judgements(run_dir), judge_writer)
+    judgements = counted_judgements(current_judgements(read_judgements(run_dir), judge_writer),
+                                    read_records(run_dir))
     summary = summarise_judgements(judgements)
     meta = _meta(run_dir, judge_writer, inputs, moment)
     head = _header(meta)

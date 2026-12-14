@@ -67,3 +67,9 @@ def test_folders_without_replies_are_skipped_and_no_reply_text_is_shown(tmp_path
     assert "empty_folder" not in text
     assert "SECRET" not in text
     assert text.index("## Layer 1") < text.index("## Layer 2") < text.index("## How to read this")
+
+
+def test_a_judge_call_retried_after_an_error_is_counted_once(tmp_path):
+    failed = judgement() | {"status": "error", "statements": None}
+    make_run(tmp_path, "2026-12-12_baseline", [reply()], [failed, judgement()])
+    assert "| qwen2.5:3b | epidemiologist | 1.0 (1 errors, 1 replies) |" in build_overview(tmp_path)

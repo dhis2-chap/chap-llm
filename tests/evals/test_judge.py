@@ -10,7 +10,7 @@ from chap_llm.llm.example_data import file_sha256
 from chap_llm.prompt._shared import FACT_GLOSSARY
 from evals.judge import (
     JUDGE_PROMPT_VERSION, JUDGE_RULES, current_judgements, judge, judge_messages, judge_schema, read_judgements,
-    summarise_judgements, write_judge_reports,
+    prompt_version, summarise_judgements, write_judge_reports,
 )
 from evals.writers import Writer
 
@@ -259,3 +259,63 @@ def test_the_reports_are_named_by_layer_and_judge_and_the_counts_file_has_no_rep
     assert "2 distinct replies (3 before removing copies)" in full
     assert "SECRET STATEMENT" in full and "SECRET EXPLANATION" in full
     assert "SECRET" not in counts and "SECRET" not in shared_json
+
+
+# ── PR #12 review ─────────────────────────────────────────────────────────────
+
+CLAUDE = Writer("claude-sonnet-5-5", "claude")
+
+
+def report_json(run_dir):
+    write_judge_reports(run_dir, CLAUDE, INPUTS)
+    return json.loads((run_dir / "reports" / "layer2_judge_claude-sonnet-5-5.json").read_text())
+
+
+def test_failed_judge_calls_are_tried_again_and_only_the_last_counts(tmp_path):
+    judge_with(tmp_path, FakeJudge([LLMError("down")]), [reply_record()])
+    client = FakeJudge([ONE_STATEMENT])
+    judge_with(tmp_path, client, [reply_record()])
+    assert client.calls == 1
+    [row] = report_json(tmp_path)["rows"]
+    assert (row["judged"], row["invalid"]) == (1, 0)
+
+
+def test_a_judge_answer_in_a_code_fence_is_read(tmp_path):
+    judgement = judge_with(tmp_path, FakeJudge(["```json\n" + ONE_STATEMENT + "\n```"]), [reply_record()])[0]
+    assert judgement["status"] == "ok"
+
+
+def test_judgements_of_an_older_input_version_are_left_out_of_the_report(tmp_path):
+    judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), [reply_record()])
+    path = tmp_path / "judgements.jsonl"
+    old = json.loads(path.read_text()) | {"input_sha256": "old-hash"}
+    path.write_text(json.dumps(old) + "\n" + path.read_text())
+    [row] = report_json(tmp_path)["rows"]
+    assert row["judged"] == 1
+
+
+def test_with_a_sample_the_copies_are_counted_among_the_judged_replies_only(tmp_path):
+    records = [reply_record(repeat=r, reply=json.dumps({"summary": f"Text {'ab'[r % 2]}.", "sections": []}))
+               for r in (1, 2, 3, 4)]  # two texts, each twice
+    judge_with(tmp_path, FakeJudge([ONE_STATEMENT]), records, sample=1)
+    write_judge_reports(tmp_path, CLAUDE, INPUTS)
+    text = (tmp_path / "reports" / "layer2_judge_claude-sonnet-5-5.md").read_text()
+    assert "1 distinct replies (2 before removing copies)" in text
+
+
+def test_an_error_without_a_type_is_counted_as_untyped():
+    summary = summarise_judgements([{"writer": "w", "audience": "a", "status": "ok",
+                                     "statements": [statement("contradicted", None)]}])
+    assert summary["rows"][("w", "a")]["error_types"] == {"untyped": 1}
+
+
+def test_a_fenced_and_a_plain_copy_of_the_same_reply_are_judged_once(tmp_path):
+    client = FakeJudge([ONE_STATEMENT])
+    judge_with(tmp_path, client, [reply_record(repeat=1, reply=DM_REPLY),
+                                  reply_record(repeat=2, reply="```json\n" + DM_REPLY + "\n```")])
+    assert client.calls == 1
+
+
+def test_the_prompt_version_changes_with_the_user_message_format():
+    schema = judge_schema()
+    assert prompt_version("system", "Facts:\n{}", schema) != prompt_version("system", "FACTS {}", schema)
