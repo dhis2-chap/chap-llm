@@ -10,8 +10,8 @@ reply, and counts the results. It is a development tool: it is not part of the i
 From the repo root, with Ollama running for local writers:
 
 ```
-uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name first
-uv run python -m evals.report evals/runs/first
+uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name 2026-12-12_baseline
+uv run python -m evals.report evals/runs/2026-12-12_baseline
 ```
 
 - `--writers`: comma-separated model names. Only `anthropic:<model>` (for example
@@ -41,8 +41,38 @@ back and run the report anywhere.
 | `inputs.py` | The input files (chap-core results in `tests/data/`) and the results folder. |
 | `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
 | `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
-| `report.py` | Layer 1: counts per writer and audience → `report.md` and `report.json`. |
-| `runs/<name>/` | Results: `replies.jsonl`, `settings.json`, `report.md`, `report.json`. **Gitignored.** |
+| `report.py` | Layer 1 report (output check): counts per writer and audience. |
+| `judge.py` | Layer 2 (LLM judge): judges the replies and writes its reports. |
+| `header.py` | The header every report starts with: date, code version, run, inputs. |
+| `overview.py` | Every run so far, both layers, one column per run → `runs/OVERVIEW.md`. |
+| `runs/<name>/` | Results (see below). **Gitignored.** |
+
+Name a run folder by date and purpose, for example `2026-12-12_baseline`. The data is
+the history: `replies.jsonl` and `judgements.jsonl` are only appended to. A report is a
+view of the data, so `reports/` holds only the latest one per layer (and per judge), and
+it can be rebuilt at any time; its header says when it was made. Numbers that back a
+decision go into FINDINGS.md.
+
+```
+runs/2026-12-12_baseline/
+  replies.jsonl, settings.json     data, layer 1
+  judgements.jsonl                 data, layer 2 (every judge and prompt version)
+  reports/                         the latest reports
+  archive/                         older material kept on purpose (optional)
+```
+
+| File | What | Share? |
+|---|---|---|
+| `replies.jsonl`, `settings.json` | The replies and the run's settings | No: reply text |
+| `judgements.jsonl` | The judge's verdicts, per statement | No: reply text |
+| `reports/layer1_check.md` / `.json` | Layer 1 report | Yes: counts only |
+| `reports/layer2_judge_<judge>.md` | Layer 2 report with examples to read by hand | No: reply text |
+| `reports/layer2_judge_<judge>_counts.md` / `.json` | Layer 2 report, counts only | Yes |
+
+Layer 1 is code (the output check): it gives the same answer every time but cannot see
+meaning. Layer 2 is an LLM judge: it reads meaning, but it can be wrong and can vary.
+Every report starts with a header (date, code branch and commit, run, writers, settings,
+inputs with their hash) and ends with a "How to read this" section.
 
 Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
@@ -56,7 +86,7 @@ time taken. The status is one of:
 
 The time is the model call only, not the output check.
 
-## The report
+## The layer 1 report
 
 Per writer and audience: calls, pass rate, counts per status, which check steps failed
 and how often, distinct replies per case, and the median time.
@@ -71,7 +101,53 @@ and how often, distinct replies per case, and the median time.
 
 The report has counts only, never reply text. Layer 1 cannot see a wrong meaning in plain
 words ("sensitivity is unknown" when the facts say high, see FINDINGS §15): that is
-layer 2, the LLM judge, which comes next.
+layer 2, the LLM judge, below.
+
+## Layer 2, discovery: the LLM judge
+
+```
+uv run python -m evals.judge evals/runs/2026-12-12_baseline --judge anthropic:claude-sonnet-5-5 --sample 30
+```
+
+The judge reads each reply against its facts. It splits the reply into statements, one
+claim each, and gives every statement a verdict: `supported`, `contradicted` or
+`not_in_facts`. A statement that is not supported gets a type: `status`, `direction`,
+`reason`, `unsupported`, `judged_unknown`, `overgeneralised` (true for a part, said of the
+whole; found in the first discovery run), or `other` with a description. The list stays
+open on purpose, to find kinds of error we have not defined. Numbers are left to layer 1, and the audience is not given to
+the judge (layer 1 checks the audience rules).
+
+- A model never judges its own replies.
+- Claude judges only approved example inputs, like the writers.
+- Only replies that parsed are judged (`ok`, or `failed` at a step other than `parse`).
+- Each distinct reply text is judged once: at temperature 0 the repeats are often
+  copies, and judging them again would count one error many times.
+- `--sample N` takes one reply from each writer, audience and input in turn, so every
+  group is covered. A stopped run continues where it stopped, and judge calls that
+  failed are tried again; a report counts only the last judgement of each reply.
+- An error is a `contradicted` or a `not_in_facts` statement. The first discovery run
+  showed that `not_in_facts` holds wrong and made-up claims, not harmless extras.
+
+Each judgement records the judge prompt version (a hash of the judge's system prompt,
+the format of its user message, and its schema). A judgement made with another version is judged again and left out of the
+report, so a report never mixes two prompts; the header names the version.
+
+The reports: errors per reply per writer and audience, errors by type, and (full report
+only) an example per type and every `other` and `not_in_facts` statement to read by
+hand. `--report-only` rewrites the reports without calling the judge.
+
+## The overview of all runs
+
+```
+uv run python -m evals.overview
+```
+
+Writes `runs/OVERVIEW.md`: one column per run folder (sorted by name, so by date), with
+the layer 1 pass rate and the layer 2 errors per reply for each writer and audience.
+Layer 2 has one table per judge and judge prompt version, so different judges are never
+mixed in one number. The numbers are rebuilt from each run's data, never read from old
+report files. Counts only, but it stays local with the runs; numbers that back a
+decision go into FINDINGS.md.
 
 ## Privacy
 

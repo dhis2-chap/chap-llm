@@ -34,7 +34,8 @@ def parse_writers(text: str) -> list[Writer]:
     return writers
 
 
-def writer_config(writer: Writer, temperature: float, response_schema: dict | None = None) -> LLMConfig:
+def writer_config(writer: Writer, temperature: float, response_schema: dict | None = None,
+                  max_tokens: int = 1500) -> LLMConfig:
     """The same settings as scripts/explain_evaluation.py: room for the JSON, and a long
     read timeout because a small local model is slow."""
     if writer.backend == "claude":
@@ -42,11 +43,11 @@ def writer_config(writer: Writer, temperature: float, response_schema: dict | No
         if not key:
             sys.exit("ANTHROPIC_API_KEY is not set. Claude is for approved example data only.")
         return LLMConfig(
-            base_url=CLAUDE_URL, model=writer.name, api_key=SecretStr(key), max_tokens=1500,
+            base_url=CLAUDE_URL, model=writer.name, api_key=SecretStr(key), max_tokens=max_tokens,
             max_retries=1, temperature=None,  # this Claude model rejects temperature
             response_schema=response_schema,
         )
     return LLMConfig(
-        base_url=OLLAMA_URL, model=writer.name, read_timeout=300, max_tokens=1500,
+        base_url=OLLAMA_URL, model=writer.name, read_timeout=300, max_tokens=max_tokens,
         temperature=temperature, response_schema=response_schema,
     )

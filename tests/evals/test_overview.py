@@ -1,0 +1,75 @@
+"""Tests for the overview across runs (evals/overview.py)."""
+
+import json
+
+from evals.overview import build_overview
+
+
+def reply(writer="qwen2.5:3b", audience="epidemiologist", status="ok", repeat=1, text="SECRET REPLY"):
+    return {"input": "laos_small", "input_sha256": "abcdef1234", "audience": audience, "writer": writer,
+            "backend": "ollama", "repeat": repeat, "status": status, "failed_steps": [], "reply": text,
+            "duration_ms": 1000}
+
+
+def judgement(judge="claude-sonnet-5-5", prompt="e10fd986", verdicts=("contradicted", "supported"), repeat=1):
+    return {"input": "laos_small", "input_sha256": "abcdef1234", "audience": "epidemiologist",
+            "writer": "qwen2.5:3b", "repeat": repeat, "judge": judge, "judge_backend": "claude",
+            "judge_prompt": prompt, "status": "ok", "statements": [
+                {"field": "summary", "statement": "SECRET STATEMENT", "verdict": v,
+                 "type": None if v == "supported" else "status", "fact": None, "explanation": "SECRET"}
+                for v in verdicts]}
+
+
+def make_run(runs, name, replies, judgements=(), settings=None):
+    folder = runs / name
+    folder.mkdir()
+    (folder / "replies.jsonl").write_text("".join(json.dumps(r) + "\n" for r in replies))
+    (folder / "settings.json").write_text(json.dumps(settings or {"temperature": 0.0, "constrained_json": False}))
+    if judgements:
+        (folder / "judgements.jsonl").write_text("".join(json.dumps(j) + "\n" for j in judgements))
+    return folder
+
+
+def test_each_run_is_a_column_in_date_order(tmp_path):
+    make_run(tmp_path, "2026-12-20_schema_on", [reply(status="failed")], settings={"temperature": 0.0,
+                                                                                   "constrained_json": True})
+    make_run(tmp_path, "2026-12-12_baseline", [reply()])
+    text = build_overview(tmp_path)
+    assert "| Writer | Audience | 2026-12-12_baseline | 2026-12-20_schema_on |" in text
+    assert "| qwen2.5:3b | epidemiologist | 100% | 0% |" in text
+    assert "schema on" in text and "schema off" in text
+
+
+def test_layer2_has_one_table_per_judge_and_prompt_version(tmp_path):
+    make_run(tmp_path, "2026-12-12_baseline", [reply()], [
+        judgement(), judgement(prompt="0ldv3rsn", verdicts=("contradicted", "contradicted")),
+        judgement(judge="phi4-mini", verdicts=("supported",)),
+    ])
+    text = build_overview(tmp_path)
+    assert "judge claude-sonnet-5-5, prompt e10fd986" in text
+    assert "judge claude-sonnet-5-5, prompt 0ldv3rsn" in text
+    assert "judge phi4-mini, prompt e10fd986" in text
+    assert "| qwen2.5:3b | epidemiologist | 1.0 (1 errors, 1 replies) |" in text
+    assert "| qwen2.5:3b | epidemiologist | 2.0 (2 errors, 1 replies) |" in text
+
+
+def test_a_run_missing_a_writer_shows_a_dash(tmp_path):
+    make_run(tmp_path, "2026-12-12_baseline", [reply()])
+    make_run(tmp_path, "2026-12-20_medium", [reply(writer="qwen2.5:14b")])
+    text = build_overview(tmp_path)
+    assert "| qwen2.5:14b | epidemiologist | - | 100% |" in text
+
+
+def test_folders_without_replies_are_skipped_and_no_reply_text_is_shown(tmp_path):
+    (tmp_path / "empty_folder").mkdir()
+    make_run(tmp_path, "2026-12-12_baseline", [reply()], [judgement()])
+    text = build_overview(tmp_path)
+    assert "empty_folder" not in text
+    assert "SECRET" not in text
+    assert text.index("## Layer 1") < text.index("## Layer 2") < text.index("## How to read this")
+
+
+def test_a_judge_call_retried_after_an_error_is_counted_once(tmp_path):
+    failed = judgement() | {"status": "error", "statements": None}
+    make_run(tmp_path, "2026-12-12_baseline", [reply()], [failed, judgement()])
+    assert "| qwen2.5:3b | epidemiologist | 1.0 (1 errors, 1 replies) |" in build_overview(tmp_path)

@@ -1,6 +1,6 @@
 """Eval harness, step 1: generate replies and run the output check on each (CLIM-2178).
 
-    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,anthropic:claude-sonnet-5-5 --repeats 5 --name first
+    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,anthropic:claude-sonnet-5-5 --repeats 5 --name 2026-12-12_baseline
 
 For every input x audience x writer x repeat it builds the prompt, calls the writer, runs
 the output check, and appends one JSON line to evals/runs/<name>/replies.jsonl. A
@@ -51,13 +51,13 @@ def run(
 ) -> None:
     """Generate and check the replies that are not saved yet."""
     out_dir = Path(out_dir)
-    _require_approved_for_claude(inputs, writers)
+    require_approved_for_claude(inputs, writers)
     _require_same_settings(out_dir, {"temperature": temperature, "constrained_json": constrained_json})
     hashes = {name: file_sha256(path) for name, path in inputs.items()}
-    records, dropped = _read(out_dir / REPLIES)
+    records, dropped = read_jsonl(out_dir / REPLIES)
     if dropped:  # rewrite without the broken line, so the next record starts on a new line
         (out_dir / REPLIES).write_text("".join(json.dumps(record) + "\n" for record in records))
-    _end_with_newline(out_dir / REPLIES)
+    end_with_newline(out_dir / REPLIES)
     done = {_key(record) for record in records if record["status"] != "error"}  # failed calls are tried again
 
     for writer in writers:
@@ -87,10 +87,10 @@ def run(
 def read_records(out_dir: Path) -> list[dict[str, Any]]:
     """The saved records. A half-written last line (the run was killed while writing) is
     left out with a warning; a broken line anywhere else is an error."""
-    return _read(Path(out_dir) / REPLIES)[0]
+    return read_jsonl(Path(out_dir) / REPLIES)[0]
 
 
-def _read(path: Path) -> tuple[list[dict[str, Any]], bool]:
+def read_jsonl(path: Path) -> tuple[list[dict[str, Any]], bool]:
     if not path.exists():
         return [], False
     lines = [(number, line) for number, line in enumerate(path.read_text().splitlines(), start=1) if line.strip()]
@@ -106,7 +106,7 @@ def _read(path: Path) -> tuple[list[dict[str, Any]], bool]:
     return records, False
 
 
-def _end_with_newline(path: Path) -> None:
+def end_with_newline(path: Path) -> None:
     """Stopped after a record was written but before its newline: the line is valid and
     kept, but the next record must not be glued onto it."""
     if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
@@ -126,7 +126,7 @@ def _require_same_settings(out_dir: Path, settings: dict[str, Any]) -> None:
     path.write_text(json.dumps(settings))
 
 
-def _require_approved_for_claude(inputs: dict[str, Path], writers: list[Writer]) -> None:
+def require_approved_for_claude(inputs: dict[str, Path], writers: list[Writer]) -> None:
     """Claude is an external service: every input must be on the approved example list
     (privacy rule, ARCHITECTURE.md). Checked before anything is called or written."""
     if not any(writer.backend == "claude" for writer in writers):
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--writers", required=True,
                         help="comma-separated Ollama model names; anthropic:<model> goes to Claude")
-    parser.add_argument("--name", required=True, help="the run folder under evals/runs/")
+    parser.add_argument("--name", required=True, help="the run folder under evals/runs/, as date and purpose, e.g. 2026-12-12_baseline")
     parser.add_argument("--inputs", default=",".join(INPUTS), help=f"comma-separated, from: {', '.join(INPUTS)}")
     parser.add_argument("--audiences", default=",".join(AUDIENCES))
     parser.add_argument("--repeats", type=int, default=5)
