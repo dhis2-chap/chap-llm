@@ -22,3 +22,6 @@ build/
 
 # Eval harness results: replies hold location names (evals/README.md)
 evals/runs/
+
+# Reference group packs and guidelines: local drafts for now (CLIM-1881)
+evals/reference_group/
