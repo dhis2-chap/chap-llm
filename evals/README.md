@@ -46,6 +46,7 @@ back and run the report anywhere.
 | `header.py` | The header every report starts with: date, code version, run, inputs. |
 | `overview.py` | Every run so far, both layers, one column per run → `runs/OVERVIEW.md`. |
 | `reference_packs.py` | Packs for the reference group (CLIM-1881), see below → `reference_group/packs/` (gitignored). |
+| `edge_cases.py` | Made-up edge cases for the packs, made from the large Lao example. |
 | `runs/<name>/` | Results (see below). **Gitignored.** |
 
 Name a run folder by date and purpose, for example `2026-12-12_baseline`. The data is
@@ -163,6 +164,12 @@ labels). Everything is built from the pipeline's code, so regenerate the packs a
 facts, thresholds, caveats or prompts change. The wording follows the team's
 `terminology.yaml` (dhis2-chap/user-stories). `reference_group/` also holds the
 guidelines for the group, and stays local for now.
+
+`edge_cases.py` adds made-up cases the real examples do not show: no outbreaks with
+accuracy that could not be rated, too few places and periods without an outbreak with
+forecasts that get worse further ahead, and a model that looks strong but has too few
+outbreaks to judge. Each takes the large Lao example and changes only what the case
+needs; its packs are named `pack_edge_<case>_<audience>.md` and say so in the header.
 
 ## Privacy
 

@@ -9,9 +9,11 @@ from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.contracts.audience import SECTION_HEADINGS
 from chap_llm.facts import build_evaluation_facts, evaluation
 from chap_llm.facts.caveats import build_caveats
+from evals.edge_cases import make_edge_cases
 from evals.inputs import INPUTS
 from evals.reference_packs import AUDIENCES, main, render_pack
 
+EDGE_CASES = ["no_outbreaks_unrated_accuracy", "few_without_outbreak_worse_ahead", "strong_but_few_outbreaks"]
 UNJUDGED = {"unknown", "too_few_outbreaks", "too_few_non_outbreaks"}
 SOURCE = "Public example data, not real surveillance results."
 
@@ -28,9 +30,15 @@ SECTIONS = {
 }
 
 
+EDGE_NAMES = [f"edge_{case}" for case in EDGE_CASES]
+
+
 @pytest.fixture(scope="module")
 def results():
-    return {name: load_evaluation(path) for name, path in INPUTS.items()}
+    out = {name: load_evaluation(path) for name, path in INPUTS.items()}
+    for case, (_, result) in make_edge_cases(out["lao_large"]).items():
+        out[f"edge_{case}"] = result
+    return out
 
 
 def pack(results, name, audience):
@@ -38,7 +46,8 @@ def pack(results, name, audience):
 
 
 def cases():
-    return [(name, audience) for name in INPUTS for audience in AUDIENCES]
+    """Every example and edge case, for every audience."""
+    return [(name, audience) for name in [*INPUTS, *EDGE_NAMES] for audience in AUDIENCES]
 
 
 def leaves(value, path=()):
@@ -97,14 +106,14 @@ def test_the_rules_show_the_current_thresholds(results, monkeypatch):
     assert "below 0.66 = moderate" in text
 
 
-@pytest.mark.parametrize("name", INPUTS)
+@pytest.mark.parametrize("name", [*INPUTS, *EDGE_NAMES])
 def test_the_decision_maker_pack_has_no_counts_or_metric_numbers(results, name):
     sheet = section(pack(results, name, "decision_maker"), "## Facts sheet")
     sheet += section(pack(results, name, "decision_maker"), "### Outbreak detection")
     for cells in rows(sheet):
         assert cells[0] not in ("Outbreaks", "Signals raised", "Places and periods checked")
-        if cells[0] in ("Sensitivity", "Specificity"):
-            assert not re.search(r"\d", cells[1] + cells[2]), cells
+        if cells[0] in ("Sensitivity", "Specificity"):  # the meaning may name a rule's minimum, not a count
+            assert not re.search(r"\d", cells[1]) and not re.search(r"\d+ of \d+", cells[2]), cells
     for word in ("checked", "Caught", "CRPS", "MAE", "interval"):
         assert word not in sheet
 
@@ -175,10 +184,14 @@ def test_the_version_changes_with_a_rule_even_when_no_label_changes(results, mon
     assert re.search(r"Version `(\w+)`", after).group(1) != version
 
 
-def test_main_writes_one_pack_per_example_and_audience(tmp_path):
+def test_main_writes_one_pack_per_example_and_edge_case_and_audience(tmp_path):
     main(["--out", str(tmp_path)])
     written = sorted(path.name for path in tmp_path.iterdir())
-    assert written == sorted(f"pack_{name}_{audience}.md" for name, audience in cases())
+    examples = [f"pack_{name}_{audience}.md" for name in INPUTS for audience in AUDIENCES]
+    edges = [f"pack_edge_{case}_{audience}.md" for case in EDGE_CASES for audience in AUDIENCES]
+    assert written == sorted(examples + edges)
+    edge_pack = (tmp_path / f"pack_edge_{EDGE_CASES[0]}_decision_maker.md").read_text()
+    assert "changed by hand to show" in edge_pack
 
 
 def test_main_stops_on_data_that_is_not_an_approved_example(tmp_path, monkeypatch):

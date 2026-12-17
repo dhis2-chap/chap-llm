@@ -32,6 +32,7 @@ from chap_llm.prompt import (
     evaluation_epidemiologist,
 )
 from chap_llm.prompt._shared import OUTPUT_SCHEMA_HEADER
+from evals.edge_cases import make_edge_cases
 from evals.inputs import APPROVED_LIST, INPUTS
 
 PACKS = Path(__file__).resolve().parent / "reference_group" / "packs"
@@ -65,7 +66,7 @@ READERS = {
     "decision_maker": {
         "who": "A decision maker who allocates resources at national level. Little time, no "
                "technical background.",
-        "question": "How reliable is the system, what does it do well, and what does it not know?",
+        "question": "How reliable is this model, what does it do well, and what does it not know?",
         "gets": "Labels only: accuracy, bias, outbreak detection, and how outbreaks were defined.",
         "not": "Counts, numbers and technical metric names. Code adds the sentence on how "
                "outbreaks were defined.",
@@ -98,6 +99,7 @@ UNJUDGED_RATES = {
 }
 
 EXAMPLE_DATA = "Public example data, not real surveillance results."
+EDGE_CASE_BASE = "lao_large"  # the example the edge cases are made from (evals/edge_cases.py)
 
 
 def render_pack(example: str, audience: str, result: EvaluationResult, *, source: str) -> str:
@@ -167,7 +169,7 @@ def _table(header: list[str], rows: list[list[Any]]) -> list[str]:
 def _what_was_evaluated(facts: dict[str, Any]) -> str:
     m = facts["metadata"]
     return (
-        f"What was evaluated: model `{m['model_name']}` (version {_value(m['model_version'])}), "
+        f"What was evaluated: configured model `{m['model_name']}` (version {_value(m['model_version'])}), "
         f"{m['n_locations']} locations, {m['n_splits']} splits (points in the past the model forecasts from), forecasts up to "
         f"{m['max_horizon']} period{'' if m['max_horizon'] == 1 else 's'} ahead."
     )
@@ -383,12 +385,16 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"STOPPED: nothing was written. Input '{example}' is not on the approved "
                      f"example list ({APPROVED_LIST.name}).")
     args.out.mkdir(parents=True, exist_ok=True)
-    for example, path in INPUTS.items():
-        result = load_evaluation(path)
+    results = {example: load_evaluation(path) for example, path in INPUTS.items()}
+    packs = [(example, result, EXAMPLE_DATA) for example, result in results.items()]
+    for case, (shows, result) in make_edge_cases(results[EDGE_CASE_BASE]).items():
+        source = f"Lao example data, changed by hand to show: {shows}. Not real surveillance results."
+        packs.append((f"edge_{case}", result, source))
+    for name, result, source in packs:
         for audience in AUDIENCES:
-            pack = args.out / f"pack_{example}_{audience}.md"
-            pack.write_text(render_pack(example, audience, result, source=EXAMPLE_DATA))
-            print(pack)
+            path = args.out / f"pack_{name}_{audience}.md"
+            path.write_text(render_pack(name, audience, result, source=source))
+            print(path)
 
 
 if __name__ == "__main__":
