@@ -7,8 +7,7 @@ import pytest
 import evals.reference_packs as reference_packs
 from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.contracts.audience import SECTION_HEADINGS
-from chap_llm.facts import _thresholds as t
-from chap_llm.facts import build_evaluation_facts
+from chap_llm.facts import build_evaluation_facts, evaluation
 from chap_llm.facts.caveats import build_caveats
 from evals.inputs import INPUTS
 from evals.reference_packs import AUDIENCES, main, render_pack
@@ -91,8 +90,8 @@ def test_the_sentences_added_by_code_are_the_ones_readers_see(results, name, aud
 
 
 def test_the_rules_show_the_current_thresholds(results, monkeypatch):
-    monkeypatch.setattr(t, "SENSITIVITY_HIGH", 0.77)
-    monkeypatch.setattr(t, "CRPS_NORM_MODERATE_ERROR", 0.66)
+    monkeypatch.setattr(evaluation.t, "SENSITIVITY_HIGH", 0.77)
+    monkeypatch.setattr(evaluation.t, "CRPS_NORM_MODERATE_ERROR", 0.66)
     text = pack(results, "lao_large", "district_health_officer")
     assert "At least 0.77 = high" in text
     assert "below 0.66 = moderate" in text
@@ -170,7 +169,7 @@ def test_the_version_changes_with_a_rule_even_when_no_label_changes(results, mon
     before = pack(results, "lao_large", "district_health_officer")
     version = re.search(r"Version `(\w+)`", before).group(1)
     assert len(version) == 8
-    monkeypatch.setattr(t, "SENSITIVITY_HIGH", 0.77)  # sensitivity 0.6 stays moderate
+    monkeypatch.setattr(evaluation.t, "SENSITIVITY_HIGH", 0.77)  # sensitivity 0.6 stays moderate
     after = pack(results, "lao_large", "district_health_officer")
     assert section(after, "### D. Feedback on the facts") == section(before, "### D. Feedback on the facts")
     assert re.search(r"Version `(\w+)`", after).group(1) != version
