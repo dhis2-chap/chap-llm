@@ -73,8 +73,10 @@ REPLACED = {
 
 
 def _reader_words(text: str) -> str:
-    """The text without field names (snake_case) and quoted words, which name codes."""
-    return re.sub(r'"[^"\n]*"|\b\w+_\w+\b', " ", text)
+    """The text without field names (snake_case) and quoted single words, which name
+    codes or words to avoid. Longer quoted text (the headings and section guidance in
+    the JSON schema) is what the model copies, so it stays and is checked."""
+    return re.sub(r'"[^"\s]*"|\b\w+_\w+\b', " ", text)
 
 
 def _texts():
@@ -106,6 +108,10 @@ def test_the_reader_never_sees_a_name_the_terms_avoid(where, text):
     assert not avoided, f"{where} uses names the team avoids: {avoided}"
 
 
-def test_the_check_on_reader_words_catches_an_old_word():
-    words = _reader_words('The alert_policy and "alert" are code names, but the alerts were late.')
-    assert [m.group(0) for m in re.finditer(r"\balerts?\b", words)] == ["alerts"]
+@pytest.mark.parametrize("text,found", [
+    ('The alert_policy and "alert" are code names, but the alerts were late.', ["alerts"]),
+    ('{"heading": "Alert reliability", "body": "How often alerts were false alarms."}', ["Alert", "alerts"]),
+])
+def test_the_check_on_reader_words_catches_an_old_word(text, found):
+    words = _reader_words(text)
+    assert [m.group(0) for m in re.finditer(r"\balerts?\b", words, re.IGNORECASE)] == found

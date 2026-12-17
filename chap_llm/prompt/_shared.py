@@ -27,8 +27,9 @@ COMMON_RULES = """\
   text, and never write lists of "name: value" pairs. Say what each one means in
   words, for example "low error compared with the range of observed values".
 - The evaluation is a backtest: it describes past performance, not future signals.
-- Say "signal" and "signal policy", never "alert" or "alert policy", even where a
-  field name contains the word. Say "the model", not "the system".
+- Write signal and signal policy, never "alert" in any form, even where a field
+  name contains the word. Write the model, never "system", for what made the
+  forecasts.
 - A signal is raised by the forecast, not by the outbreak. Write "an outbreak that
   a signal was raised for", never "an outbreak that raised a signal".
 - Do not give medical or policy instructions. Describe what the model can and
@@ -56,9 +57,8 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   high_error.
 - bias: overestimates = forecasts tend to be above what happened;
   underestimates = tend to be below; unbiased = no clear tendency.
-- coverage_10_90 is about the 80% band (the range from the 10th to the 90th
-  percentile of the forecast); coverage_25_75 is about the 50% band (25th to 75th
-  percentile). Name each band on its own; never say "the bands" or "the
+- coverage_10_90 is about the 80% band (10th-90th percentile of the forecast);
+  coverage_25_75 is about the 50% band (25th-75th percentile). Name each band on its own; never say "the bands" or "the
   intervals" for both unless both have the same class.
   coverage_*_class: well_calibrated = the band held the reported value about as
   often as intended; intervals_too_narrow = the band missed the reported value too

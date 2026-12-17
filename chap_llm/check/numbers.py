@@ -24,11 +24,15 @@ from chap_llm.check.parse import Explanation
 _NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?![\s-]+(?i:percentile)))")
 
 # The names of the two bands, used as labels, not as values: the team terms
-# "80% band" and "50% band", and the older "10-90" and "25-75" (the percentiles
-# each band spans), which models still write.
+# "80% band" and "50% band" (also "80% interval", "80-percent band", "the 80% and
+# 50% bands"), and the percentiles each band spans ("10-90", "10th to the 90th"),
+# which models still write.
+_PERCENT = r"(?:80|50)\s*(?:%|-?\s*per\s*cent\b|-?\s*percent\b)"
+_BAND = r"(?:prediction\s+)?(?:bands?|intervals?|ranges?)\b"
 _INTERVAL_NAMES = re.compile(
-    r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to)\s*(?:90|75)(?:st|nd|rd|th)?\b"
-    r"|\b(?:80|50)\s*(?:%|per\s*cent\b|percent\b)[\s-]*bands?\b",
+    r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to(?:\s+the)?)\s*(?:90|75)(?:st|nd|rd|th)?\b"
+    rf"|\b{_PERCENT}?\s*(?:,|/|and|or)\s*(?:the\s+)?{_PERCENT}[\s-]*{_BAND}"
+    rf"|\b{_PERCENT}[\s-]*{_BAND}",
     re.IGNORECASE,
 )
 
