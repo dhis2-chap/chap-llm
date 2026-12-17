@@ -1,7 +1,7 @@
 """Classification bands used by the facts layer.
 
 PROVISIONAL. These are our own interpretation bands, not chap-core's (chap-core
-owns the *outbreak/alert* thresholds, which we reuse via the adapter). Whether one
+owns the outbreak thresholds and signal levels, which we reuse via the adapter). Whether one
 set of bands is valid across diseases, countries and temporal resolutions is an
 open question for the reference group. Keep every band here so it can be changed
 (or made configurable) in one place.
@@ -23,7 +23,7 @@ CRPS_NORM_MODERATE_ERROR = 0.6      # below -> "moderate_error", else "high_erro
 BIAS_TOLERANCE = 0.1                # |ratio - 0.5| <= tol -> "unbiased"
 # TODO: validate with reference group (CLIM-1881)
 
-# Prediction-interval coverage: nominal 0.80 (10-90) and 0.50 (25-75).
+# Coverage of the 80% band (10th to 90th percentile) and the 50% band (25th to 75th).
 COVERAGE_NOMINAL_10_90 = 0.80
 COVERAGE_NOMINAL_25_75 = 0.50
 COVERAGE_TOLERANCE = 0.1  # TODO: validate with reference group (CLIM-1881)

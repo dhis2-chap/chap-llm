@@ -20,8 +20,8 @@ The facts layer classifies all numbers in code before anything reaches the LLM. 
 
 | Value | Reader | Gets |
 |---|---|---|
-| `epidemiologist` | Technical — knows CRPS, sensitivity, baselines | Full metric detail, caveats, methodology |
-| `district_health_officer` | Operational — acts on alerts | Operational summary, counts, alert context |
+| `epidemiologist` | Technical — knows CRPS, sensitivity, baseline models | Full metric detail, caveats, methodology |
+| `district_health_officer` | Operational — acts on signals | Operational summary, counts, signal context |
 | `decision_maker` | Strategic — allocates resources | High-level reliability, what the model does and doesn't know |
 
 ## Privacy

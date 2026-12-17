@@ -13,7 +13,7 @@ What it does not catch:
 - a status in plain words that contradicts the facts ("the error was high" when the
   facts say low_error). This is left to the eval harness;
 - a real status attached to the wrong thing (saying intervals_too_wide about the
-  10-90 interval when the facts say it about 25-75).
+  80% band when the facts say it about the 50% band).
 """
 
 from __future__ import annotations

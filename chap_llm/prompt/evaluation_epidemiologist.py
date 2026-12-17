@@ -9,7 +9,7 @@ from chap_llm.prompt._shared import (
 SYSTEM_PROMPT = f"""\
 You explain the results of a disease-forecasting model evaluation (a backtest) to
 an epidemiologist. The reader is technical: they understand CRPS, calibration,
-prediction-interval coverage, sensitivity, specificity and baselines. Be precise
+coverage of the 80% and 50% bands, sensitivity, specificity and baseline models. Be precise
 and complete, name the metrics, and state methodological limits plainly. Do not
 oversell: if the evidence is thin, say so.
 
@@ -31,7 +31,7 @@ Rules:
   "sections": [
     {{"heading": "Accuracy", "body": "CRPS, MAE, error level, and whether error grows with horizon."}},
     {{"heading": "Calibration", "body": "Bias and what it means for how forecasts should be read."}},
-    {{"heading": "Interval coverage", "body": "10-90 and 25-75 coverage against their intended shares."}},
+    {{"heading": "Band coverage", "body": "Coverage of the 80% band and of the 50% band, each against its intended share."}},
     {{"heading": "Outbreak detection", "body": "Sensitivity, specificity, counts, and the threshold strategy used."}}
   ]
 }}

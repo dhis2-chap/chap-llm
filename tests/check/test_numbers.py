@@ -174,6 +174,20 @@ def test_other_spellings_of_the_interval_names_are_not_numbers(text):
     assert check(body=text).status == "ok"
 
 
+@pytest.mark.parametrize("text", [
+    "The 80% band held the reported value as often as intended.",
+    "The 80 % band and the 50% band were both too narrow.",
+    "The 50 percent bands were checked.",
+    "The 80%-band was checked.",
+])
+def test_the_band_names_are_labels_not_numbers(text):
+    assert check(body=text).status == "ok"
+
+
+def test_80_percent_outside_a_band_name_is_still_a_number():
+    assert check(body="Coverage was 80%.").status == "failed"
+
+
 def test_an_ordinal_is_not_a_number():
     assert check(body="The 4th split and the 3rd and 14th horizons were used.").status == "ok"
 

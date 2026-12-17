@@ -26,14 +26,18 @@ COMMON_RULES = """\
   (such as crps_norm, ratio_above_truth, baseline_years_used or low_error) into the
   text, and never write lists of "name: value" pairs. Say what each one means in
   words, for example "low error compared with the range of observed values".
-- The evaluation is a backtest: it describes past performance, not future alerts.
+- The evaluation is a backtest: it describes past performance, not future signals.
+- Say "signal" and "signal policy", never "alert" or "alert policy", even where a
+  field name contains the word. Say "the model", not "the system".
+- A signal is raised by the forecast, not by the outbreak. Write "an outbreak that
+  a signal was raised for", never "an outbreak that raised a signal".
 - Do not give medical or policy instructions. Describe what the model can and
   cannot be trusted for."""
 
-# Not for the decision maker: code states the alert policy for that audience
+# Not for the decision maker: code states the signal policy for that audience
 # (POLICY_STATED_BY_CODE in chap_llm/facts/caveats.py).
 POLICY_RULE = """\
-- Always state the threshold strategy used for outbreaks and alerts: name the
+- Always state the threshold strategy used for outbreaks and signals: name the
   strategy from the alert_policy in the facts, spelled as it is there (with spaces
   instead of underscores). If baseline_years_used is lower than
   baseline_years_requested, also write both numbers in one sentence. For example,
@@ -52,32 +56,42 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   high_error.
 - bias: overestimates = forecasts tend to be above what happened;
   underestimates = tend to be below; unbiased = no clear tendency.
-- coverage_*_class: well_calibrated = the prediction intervals contained the
-  observed value about as often as intended; intervals_too_narrow = too often
-  missed (the model is overconfident); intervals_too_wide = intervals were
-  wider than needed. The *_nominal fields give the intended share.
+- coverage_10_90 is about the 80% band (the range from the 10th to the 90th
+  percentile of the forecast); coverage_25_75 is about the 50% band (25th to 75th
+  percentile). Name each band on its own; never say "the bands" or "the
+  intervals" for both unless both have the same class.
+  coverage_*_class: well_calibrated = the band held the reported value about as
+  often as intended; intervals_too_narrow = the band missed the reported value too
+  often (the model is overconfident); intervals_too_wide = the band was wider than
+  needed. The *_nominal fields give the intended share.
 - trend (horizons): degrades_with_horizon = longer-range forecasts are clearly
   worse; stable = no clear difference.
-- sensitivity_status: share of real outbreaks that triggered an alert.
+- An outbreak is an event where the reported cases in a place go above the
+  outbreak threshold for that place and time. It is decided from the reported
+  cases alone. A signal is raised by the forecast for a place and period when the
+  forecast gives at least exceedance_threshold chance that the cases go above the
+  threshold. A signal comes from the forecast, an outbreak from the reported cases,
+  and one can occur without the other.
+- sensitivity_status: the share of outbreaks that a signal was raised for.
   high / moderate / low; too_few_outbreaks = too few outbreaks to judge;
   unknown = no outbreaks occurred in the test period.
-- specificity_status: share of non-outbreak periods that correctly raised no alert.
-  high / moderate / low; too_few_non_outbreaks = too few to judge;
-  unknown = no non-outbreak periods occurred in the test period.
-- An outbreak means observed cases above a threshold; an alert means the forecast
-  gave at least exceedance_threshold probability of exceeding it.
-- counts: tp = outbreaks that had an alert (caught); fn = outbreaks without an
-  alert (missed); fp = alerts without an outbreak (false alarms); tn = no outbreak
-  and no alert. n_outbreaks = tp + fn; n_non_outbreaks = tn + fp; n_alerts = tp + fp.
+- specificity_status: of the places and periods without an outbreak, the share
+  that no signal was raised for. high / moderate / low; too_few_non_outbreaks =
+  too few to judge; unknown = every place and period in the test had an outbreak.
+- counts: tp = outbreaks a signal was raised for (caught); fn = outbreaks no
+  signal was raised for (missed outbreaks); fp = signals where no outbreak
+  happened (false alarms); tn = no outbreak and no signal. n_outbreaks = tp + fn;
+  n_non_outbreaks = tn + fp; n_alerts = tp + fp is the number of signals.
   n_evaluated is the number of (location, period) cases that were checked.
-- alert_policy: how the outbreak threshold was set. strategy = the method;
-  quantile = the share of past values the threshold sits above; baseline_years_*
-  = how many past years the threshold is based on; source = where the policy
-  comes from.
-- caveats: backtest_only; thresholds_unvalidated (the bands behind labels such as
+- alert_policy is the signal policy: how the outbreak threshold was set.
+  strategy = the method; quantile = the share of past values the threshold sits
+  above; baseline_years_* = how many years of past data the threshold is based on
+  (this has nothing to do with a baseline model); source = where the policy comes
+  from.
+- caveats: backtest_only; thresholds_unvalidated (the cut-offs behind labels such as
   low_error or high are provisional and not yet validated by experts, so treat the
-  labels as indicative); short_baseline (fewer baseline years than requested, so
-  the threshold is unstable); no_outbreaks / few_outbreaks;
+  labels as indicative); short_baseline (fewer years of past data than requested,
+  so the threshold is less reliable); no_outbreaks / few_outbreaks;
   no_non_outbreaks / few_non_outbreaks; small_evaluation_sample; few_splits;
   accuracy_unclassified (accuracy could not be rated, so make no claim about it);
   model_version_unknown."""

@@ -23,9 +23,13 @@ from chap_llm.check.parse import Explanation
 # "75th percentile" (or "75th-percentile") is kept: it must match the threshold quantile.
 _NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|(?:st|nd|rd|th)\b(?![\s-]+(?i:percentile)))")
 
-# The names of the two prediction intervals, used as labels, not as values.
+# The names of the two bands, used as labels, not as values: the team terms
+# "80% band" and "50% band", and the older "10-90" and "25-75" (the percentiles
+# each band spans), which models still write.
 _INTERVAL_NAMES = re.compile(
-    r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to)\s*(?:90|75)(?:st|nd|rd|th)?\b", re.IGNORECASE
+    r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to)\s*(?:90|75)(?:st|nd|rd|th)?\b"
+    r"|\b(?:80|50)\s*(?:%|per\s*cent\b|percent\b)[\s-]*bands?\b",
+    re.IGNORECASE,
 )
 
 
