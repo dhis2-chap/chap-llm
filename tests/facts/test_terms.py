@@ -13,7 +13,7 @@ from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.facts.caveats import CAVEAT_TEXTS, POLICY_STATED_BY_CODE, build_caveats
 from chap_llm.facts.terms import TERM_FOR_CAVEAT, TERM_FOR_FIELD, WAITING_FOR_CHAP_CORE_SYNC, term_ids
-from chap_llm.prompt.builder import _SYSTEM_PROMPTS
+from chap_llm.prompt import build_prompt
 from tests.factories import make_result
 
 TERMS = load_terminology().terms
@@ -78,8 +78,9 @@ def _reader_words(text: str) -> str:
 
 
 def _texts():
-    for audience, prompt in _SYSTEM_PROMPTS.items():
-        yield f"system prompt ({audience})", prompt
+    for audience in AUDIENCES:
+        system_prompt, _ = build_prompt(build_evaluation_facts(make_result(), audience), audience)
+        yield f"system prompt ({audience})", system_prompt
     for code, by_audience in CAVEAT_TEXTS.items():
         for audience, sentence in by_audience.items():
             yield f"caveat {code} ({audience})", sentence
