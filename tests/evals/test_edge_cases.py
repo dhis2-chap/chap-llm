@@ -77,3 +77,12 @@ def test_the_base_result_is_not_changed(base):
     before = base.model_dump()
     make_edge_cases(base)
     assert base.model_dump() == before
+
+
+def test_the_horizon_case_keeps_mae_in_step_with_crps(base):
+    """Only the CRPS trend is made up: MAE moves with it, so the table stays believable."""
+    _, result = make_edge_cases(base)["few_without_outbreak_worse_ahead"]
+    before = {h.horizon_distance: h.metrics for h in base.per_horizon}
+    for h in result.per_horizon:
+        old = before[h.horizon_distance]
+        assert h.metrics.mae / h.metrics.crps == pytest.approx(old.mae / old.crps)

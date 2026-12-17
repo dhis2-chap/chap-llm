@@ -52,8 +52,10 @@ def _with_metrics_everywhere(base: EvaluationResult, **metrics) -> EvaluationRes
 
 
 def _with_horizon_crps(base: EvaluationResult, crps: list[float]) -> EvaluationResult:
+    """New CRPS per horizon. MAE is scaled with it, so the two still fit together."""
     horizons = [
-        h.model_copy(update={"metrics": h.metrics.model_copy(update={"crps": value})})
+        h.model_copy(update={"metrics": h.metrics.model_copy(
+            update={"crps": value, "mae": h.metrics.mae * value / h.metrics.crps})})
         for h, value in zip(sorted(base.per_horizon, key=lambda h: h.horizon_distance), crps, strict=True)
     ]
     return base.model_copy(update={"per_horizon": horizons})

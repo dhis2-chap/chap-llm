@@ -10,6 +10,7 @@ from chap_llm.contracts.audience import SECTION_HEADINGS
 from chap_llm.facts import build_evaluation_facts, evaluation
 from chap_llm.facts.caveats import build_caveats
 from evals.edge_cases import make_edge_cases
+from tests.factories import make_result
 from evals.inputs import INPUTS
 from evals.reference_packs import AUDIENCES, main, render_pack
 
@@ -201,3 +202,25 @@ def test_main_stops_on_data_that_is_not_an_approved_example(tmp_path, monkeypatc
     with pytest.raises(SystemExit, match="approved"):
         main(["--out", str(tmp_path / "packs")])
     assert not (tmp_path / "packs").exists()
+
+
+def test_main_removes_packs_it_did_not_write(tmp_path):
+    """A pack from a renamed or removed case must not stay next to the current ones."""
+    stale = tmp_path / "pack_edge_old_case_decision_maker.md"
+    stale.write_text("old")
+    notes = tmp_path / "notes.md"
+    notes.write_text("keep")
+    main(["--out", str(tmp_path)])
+    assert not stale.exists()
+    assert notes.exists()
+
+
+def test_every_label_the_classifiers_give_has_a_meaning():
+    labels = {evaluation.classify_error(x) for x in (None, 0.0, 0.45, 0.9)}
+    labels |= {evaluation.classify_bias(x) for x in (None, 0.1, 0.5, 0.9)}
+    labels |= {evaluation.classify_coverage(x, 0.8) for x in (None, 0.5, 0.8, 1.0)}
+    labels |= {
+        evaluation.classify_horizon_trend(make_result(horizons=horizons).per_horizon)
+        for horizons in (((1, 10.0),), ((1, 10.0), (3, 10.0)), ((1, 10.0), (3, 20.0)))
+    }
+    assert labels <= set(reference_packs.MEANINGS)

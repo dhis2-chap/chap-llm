@@ -68,7 +68,7 @@ READERS = {
                "technical background.",
         "question": "How reliable is this model, what does it do well, and what does it not know?",
         "gets": "Labels only: accuracy, bias, outbreak detection, and how outbreaks were defined.",
-        "not": "Counts, numbers and technical metric names. Code adds the sentence on how "
+        "not": "Counts, metric numbers and technical metric names. Code adds the sentence on how "
                "outbreaks were defined.",
     },
 }
@@ -385,7 +385,9 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"STOPPED: nothing was written. Input '{example}' is not on the approved "
                      f"example list ({APPROVED_LIST.name}).")
     args.out.mkdir(parents=True, exist_ok=True)
-    results = {example: load_evaluation(path) for example, path in INPUTS.items()}
+    for old in args.out.glob("pack_*.md"):  # a renamed or removed case must not leave a stale pack
+        old.unlink()
+    results ={example: load_evaluation(path) for example, path in INPUTS.items()}
     packs = [(example, result, EXAMPLE_DATA) for example, result in results.items()]
     for case, (shows, result) in make_edge_cases(results[EDGE_CASE_BASE]).items():
         source = f"Lao example data, changed by hand to show: {shows}. Not real surveillance results."
