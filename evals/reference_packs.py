@@ -206,9 +206,15 @@ def _trend_rule() -> str:
 # ── Facts sheet sections ──────────────────────────────────────────────────────
 
 
+def _with_percent(facts: dict[str, Any], key: str) -> str:
+    """A share, with the percentage the facts give for it (the epidemiologist's facts only)."""
+    percent = facts.get(f"{key}_percent")
+    return _value(facts[key]) + (f" = {percent}%" if percent is not None else "")
+
+
 def _with_number(code: str, facts: dict[str, Any], key: str) -> str:
     """The label, with its number when this audience's facts have one (also a missing one)."""
-    return f"{_label(code)} ({_value(facts[key])})" if key in facts else _label(code)
+    return f"{_label(code)} ({_with_percent(facts, key)})" if key in facts else _label(code)
 
 
 def _accuracy_rows(facts: dict[str, Any]) -> list[str]:
@@ -232,7 +238,7 @@ def _coverage_rows(facts: dict[str, Any]) -> list[str]:
     for name, key in (("80% band (10th to 90th percentile)", "coverage_10_90"),
                       ("50% band (25th to 75th percentile)", "coverage_25_75")):
         label, nominal = c[f"{key}_class"], c[f"{key}_nominal"]
-        value = f"{_label(label)} (held {_value(c[key])}, intended {nominal})"
+        value = f"{_label(label)} (held {_with_percent(c, key)}, intended {_with_percent(c, f'{key}_nominal')})"
         rows.append([name, value, MEANINGS[label], _coverage_rule(nominal)])
     return ["### Calibration: how often the bands held the reported value", ""] + _table(["Fact", "Value", "What it means", "Rule behind the label"], rows)
 
