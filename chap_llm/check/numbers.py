@@ -29,9 +29,15 @@ _NUMBER = re.compile(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(
 # which models still write.
 _PERCENT = r"(?:80|50)\s*(?:%|-?\s*per\s*cent\b|-?\s*percent\b)"
 _BAND = r"(?:prediction\s+)?(?:bands?|intervals?|ranges?)\b"
+_BANDS = r"(?:prediction\s+)?(?:bands|intervals|ranges)\b"
+_JOIN = r"\s*(?:,|/|and|or)\s*"
 _INTERVAL_NAMES = re.compile(
     r"\b(?:10|25)(?:st|nd|rd|th)?\s*(?:[-–—/]|to(?:\s+the)?)\s*(?:90|75)(?:st|nd|rd|th)?\b"
-    rf"|\b{_PERCENT}?\s*(?:,|/|and|or)\s*(?:the\s+)?{_PERCENT}[\s-]*{_BAND}"
+    # both with their own %: "the 80% and the 50% bands", "80%/50% bands"
+    rf"|\b{_PERCENT}{_JOIN}(?:the\s+)?{_PERCENT}[\s-]*{_BAND}"
+    # one shared %, naming two bands: "80 and 50% bands". A bare number needs the
+    # plural and nothing in between, so "was 80 or the 50% band" still checks the 80.
+    rf"|\b(?:80|50){_JOIN}{_PERCENT}[\s-]*{_BANDS}"
     rf"|\b{_PERCENT}[\s-]*{_BAND}",
     re.IGNORECASE,
 )

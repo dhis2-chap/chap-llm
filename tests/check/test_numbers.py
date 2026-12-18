@@ -189,7 +189,13 @@ def test_the_band_names_are_labels_not_numbers(text):
     assert check(body=text).status == "ok"
 
 
-@pytest.mark.parametrize("text", ["Coverage was 80%.", "80% of the 50 cases were outbreaks."])
+@pytest.mark.parametrize("text", [
+    "Coverage was 80%.",
+    "80% of the 50 cases were outbreaks.",
+    "Coverage was 80 or the 50% band.",  # a bare number before a band name is still a number
+    "The 50% band coverage was 50, the 80% band was fine.",
+    "Coverage was 80 or 50% band.",  # one band: a shared % needs the plural
+])
 def test_a_percentage_outside_a_band_name_is_still_a_number(text):
     assert check(body=text).status == "failed"
 
