@@ -114,7 +114,7 @@ def _classify_rate(
 
 
 def classify_sensitivity(rate: Optional[float], n_outbreaks: int) -> str:
-    """Share of real outbreaks that triggered an alert."""
+    """Share of outbreaks that a signal was raised for."""
     return _classify_rate(
         rate,
         n_outbreaks,
@@ -126,7 +126,7 @@ def classify_sensitivity(rate: Optional[float], n_outbreaks: int) -> str:
 
 
 def classify_specificity(rate: Optional[float], n_non_outbreaks: int) -> str:
-    """Share of non-outbreak periods that correctly raised no alert (1 - false-alarm rate)."""
+    """Of the places and periods without an outbreak, the share that no signal was raised for (1 - false-alarm rate)."""
     return _classify_rate(
         rate,
         n_non_outbreaks,
@@ -263,7 +263,7 @@ def _caveats(r: EvaluationResult) -> list[str]:
     """Machine-readable limitation codes. The prompt phrases them."""
     o, c = r.outbreak_metrics, r.outbreak_metrics.counts
     n_outbreaks, n_non_outbreaks = c.tp + c.fn, c.tn + c.fp
-    codes = ["backtest_only"]  # explains past performance, not live alerts
+    codes = ["backtest_only"]  # explains past performance, not live signals
     if not t.BANDS_VALIDATED:
         codes.append("thresholds_unvalidated")  # our classification bands are provisional
     if o.alert_policy.baseline_years_used < o.alert_policy.baseline_years_requested:

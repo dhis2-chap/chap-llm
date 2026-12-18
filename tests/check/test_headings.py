@@ -21,27 +21,27 @@ def test_the_right_headings_pass_for_every_audience(audience, headings):
 
 
 def test_a_wrong_heading_is_reported_with_the_expected_ones():
-    headings = ["Accuracy", "Bias", "Interval coverage", "Outbreak detection"]
+    headings = ["Accuracy", "Bias", "Band coverage", "Outbreak detection"]
     result = parse_reply(reply_with_headings(headings), "epidemiologist")
     assert result.problems == [
         "sections: the epidemiologist reply must have exactly these headings, in this order: "
-        "Accuracy, Calibration, Interval coverage, Outbreak detection."
+        "Accuracy, Calibration, Band coverage, Outbreak detection."
     ]
 
 
 def test_a_missing_section_is_reported():
-    result = parse_reply(reply_with_headings(["Alert reliability"]), "district_health_officer")
+    result = parse_reply(reply_with_headings(["Signal reliability"]), "district_health_officer")
     assert result.status == "failed"
-    assert "Alert reliability, Limitations" in result.problems[0]
+    assert "Signal reliability, Limitations" in result.problems[0]
 
 
 def test_headings_in_the_wrong_order_are_reported():
-    result = parse_reply(reply_with_headings(["Limitations", "Alert reliability"]), "district_health_officer")
+    result = parse_reply(reply_with_headings(["Limitations", "Signal reliability"]), "district_health_officer")
     assert result.status == "failed"
 
 
 def test_an_extra_section_is_reported():
-    result = parse_reply(reply_with_headings(["Alert reliability", "Limitations", "Extra"]), "district_health_officer")
+    result = parse_reply(reply_with_headings(["Signal reliability", "Limitations", "Extra"]), "district_health_officer")
     assert result.status == "failed"
 
 

@@ -10,7 +10,7 @@
       "body": "Bias is unbiased, and the 10-90 and 25-75 prediction intervals are too wide compared to their nominal sizes."
     },
     {
-      "heading": "Interval coverage",
+      "heading": "Band coverage",
       "body": "The 10-90 and 25-75 prediction intervals are well-calibrated against their nominal shares."
     },
     {

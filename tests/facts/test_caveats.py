@@ -98,7 +98,7 @@ def test_the_decision_maker_gets_the_policy_sentence_first():
         code="alert_policy",
         text=(
             "Outbreaks were defined with a percentile threshold based on 2 of the 5 requested years "
-            "of past data, so the outbreak level may be less reliable."
+            "of past data, so the outbreak threshold may be less reliable."
         ),
     )
     assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]

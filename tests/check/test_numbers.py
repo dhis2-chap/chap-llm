@@ -174,6 +174,32 @@ def test_other_spellings_of_the_interval_names_are_not_numbers(text):
     assert check(body=text).status == "ok"
 
 
+@pytest.mark.parametrize("text", [
+    "The 80% band held the reported value as often as intended.",
+    "The 80 % band and the 50% band were both too narrow.",
+    "The 50 percent bands were checked.",
+    "The 80%-band and the 80-percent band were checked.",
+    "Coverage of the 80% and 50% bands was checked.",  # the prompts' own wording
+    "The 80%/50% bands and the 80, 50% intervals were checked.",
+    "The 80% prediction interval and the 50% range were checked.",
+    "The 80% band (10th-90th percentile) was checked.",
+    "The band from the 10th to the 90th percentile was checked.",
+])
+def test_the_band_names_are_labels_not_numbers(text):
+    assert check(body=text).status == "ok"
+
+
+@pytest.mark.parametrize("text", [
+    "Coverage was 80%.",
+    "80% of the 50 cases were outbreaks.",
+    "Coverage was 80 or the 50% band.",  # a bare number before a band name is still a number
+    "The 50% band coverage was 50, the 80% band was fine.",
+    "Coverage was 80 or 50% band.",  # one band: a shared % needs the plural
+])
+def test_a_percentage_outside_a_band_name_is_still_a_number(text):
+    assert check(body=text).status == "failed"
+
+
 def test_an_ordinal_is_not_a_number():
     assert check(body="The 4th split and the 3rd and 14th horizons were used.").status == "ok"
 
