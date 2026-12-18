@@ -81,6 +81,8 @@ How to read the facts (these are definitions of the codes, not facts themselves)
 - specificity_status: of the places and periods without an outbreak, the share
   that no signal was raised for. high / moderate / low; too_few_non_outbreaks =
   too few to judge; unknown = every place and period in the test had an outbreak.
+  sensitivity_percent and specificity_percent, when given, are the same shares as
+  percentages, already computed: copy them, never convert a share yourself.
 - counts: tp = outbreaks a signal was raised for (caught); fn = outbreaks no
   signal was raised for (missed outbreaks); fp = signals where no outbreak
   happened (false alarms); tn = no outbreak and no signal. n_outbreaks = tp + fn;

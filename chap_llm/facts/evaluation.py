@@ -327,6 +327,11 @@ def build_evaluation_facts(result: EvaluationResult, audience: str) -> dict[str,
         facts["outbreak_detection"] = _outbreak(
             result.outbreak_metrics, with_counts=True, with_rates=True
         )
+        # Only the epidemiologist: the district health officer gets no percentages.
+        facts["outbreak_detection"] |= {
+            "sensitivity_percent": as_percent(result.outbreak_metrics.sensitivity),
+            "specificity_percent": as_percent(result.outbreak_metrics.specificity),
+        }
     elif aud == "district_health_officer":
         facts["accuracy"] = _accuracy(g, with_numbers=False)
         facts["calibration"] = _calibration(g, with_numbers=False)

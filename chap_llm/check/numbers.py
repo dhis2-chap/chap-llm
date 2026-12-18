@@ -52,41 +52,54 @@ _PERCENTILE_NAME = re.compile(r"\b(\d+(?:\.\d+)?)(?:st|nd|rd|th)[\s-]+percentile
 def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return one problem per number in the text that is not in the facts."""
     allowed = _numbers_in_facts(facts)
-    coverage_percents = _coverage_percents(facts)
+    labelled = _labelled_percents(facts)
+    every_percent = set().union(*(values for _, values in labelled))
     quantile = _threshold_quantile(facts)
     problems: list[str] = []
     for where, text in text_fields(explanation):
         seen: set[Decimal] = set()
         for sentence in _SENTENCE_END.split(text):
-            about_coverage = bool(_COVERAGE_WORDS.search(sentence))
+            here = set().union(*(values for words, values in labelled if words.search(sentence)))
             # Band names first: in "25th-75th percentile" the 75th is not the quantile.
             sentence = _INTERVAL_NAMES.sub(" ", sentence)
             sentence = _PERCENTILE_NAME.sub(
                 lambda m: "percentile" if Decimal(m.group(1)) / 100 == quantile else m.group(0), sentence)
             for value, token in numbers_in_text(sentence):
-                if value in allowed or value in seen or (about_coverage and value in coverage_percents):
+                if value in allowed or value in seen or value in here:
                     continue
                 seen.add(value)
-                problems.append(f"{where}: {_explain(token, value, allowed | coverage_percents)}")
+                problems.append(f"{where}: {_explain(token, value, allowed | every_percent)}")
     return problems
 
 
-# The coverage percentages (coverage_*_percent) count only in a sentence about coverage
-# or the bands. The check compares values, not labels, so without this a share that
-# equals a coverage (sensitivity 0.833 and coverage 0.833 in the Laos data) could be
-# written as "83.3% of outbreaks" and pass.
-_COVERAGE_WORDS = re.compile(r"\b(?:coverage|bands?|intervals?|calibrat\w*)\b", re.IGNORECASE)
+# The percentages computed by code (*_percent) count only in a sentence about what they
+# measure. The check compares values, not labels, so without this a share that equals
+# another (sensitivity and coverage are both 0.833 in the Laos data) could be written
+# under the wrong label and pass.
+_PERCENT_FIELDS = {
+    "interval_coverage": re.compile(r"\b(?:coverage|bands?|intervals?|calibrat\w*)\b", re.IGNORECASE),
+    "sensitivity_percent": re.compile(r"\b(?:sensitivity|caught|detect\w*)\b|\bof (?:the |all )?outbreaks\b", re.IGNORECASE),
+    "specificity_percent": re.compile(r"\b(?:specificity|false alarms?|non-outbreaks?)\b|\bwithout an outbreak\b", re.IGNORECASE),
+}
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
 
 
-def _coverage_percents(facts: dict[str, Any]) -> set[Decimal]:
+def _labelled_percents(facts: dict[str, Any]) -> list[tuple[re.Pattern[str], set[Decimal]]]:
+    """For each kind of percentage in the facts: the words that must be in the sentence, and the values."""
+    def number(value: Any) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    found: list[tuple[re.Pattern[str], set[Decimal]]] = []
     coverage = facts.get("interval_coverage")
-    if not isinstance(coverage, dict):
-        return set()
-    return {
-        Decimal(str(value)) for key, value in coverage.items()
-        if key.endswith("_percent") and isinstance(value, (int, float)) and not isinstance(value, bool)
-    }
+    if isinstance(coverage, dict):
+        values = {Decimal(str(v)) for k, v in coverage.items() if k.endswith("_percent") and number(v)}
+        found.append((_PERCENT_FIELDS["interval_coverage"], values))
+    detection = facts.get("outbreak_detection")
+    if isinstance(detection, dict):
+        for key in ("sensitivity_percent", "specificity_percent"):
+            if number(detection.get(key)):
+                found.append((_PERCENT_FIELDS[key], {Decimal(str(detection[key]))}))
+    return found
 
 
 def _explain(token: str, value: Decimal, allowed: set[Decimal]) -> str:

@@ -22,7 +22,7 @@ _OUTBREAK_RATES = {"sensitivity", "specificity"}
 EXPECTED_KEYS = {
     "epidemiologist": (
         _COMMON_TOP | {"interval_coverage", "horizons", "locations"},
-        _OUTBREAK_STATUS | _OUTBREAK_COUNTS | _OUTBREAK_RATES,
+        _OUTBREAK_STATUS | _OUTBREAK_COUNTS | _OUTBREAK_RATES | {"sensitivity_percent", "specificity_percent"},
     ),
     "district_health_officer": (_COMMON_TOP, _OUTBREAK_STATUS | _OUTBREAK_COUNTS | _OUTBREAK_RATES),
     "decision_maker": (_COMMON_TOP, _OUTBREAK_STATUS),
@@ -175,3 +175,11 @@ def test_a_missing_coverage_has_no_percentage(laos_evaluation):
     result = laos_evaluation.model_copy(update={"global_metrics": laos_evaluation.global_metrics.model_copy(update={"coverage_10_90": None})})
     coverage = build_evaluation_facts(result, "epidemiologist")["interval_coverage"]
     assert coverage["coverage_10_90_percent"] is None
+
+
+def test_sensitivity_and_specificity_percentages_only_for_the_epidemiologist(laos_evaluation):
+    epi = build_evaluation_facts(laos_evaluation, "epidemiologist")["outbreak_detection"]
+    assert epi["sensitivity"] == 0.833 and epi["sensitivity_percent"] == 83.3
+    assert epi["specificity"] is None and epi["specificity_percent"] is None  # no non-outbreaks in laos_small
+    dho = build_evaluation_facts(laos_evaluation, "district_health_officer")["outbreak_detection"]
+    assert "sensitivity_percent" not in dho and "specificity_percent" not in dho
