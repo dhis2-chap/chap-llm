@@ -1,6 +1,6 @@
 """Eval harness, layer 1: count the output check results per writer and audience.
 
-    uv run python -m evals.report evals/runs/2026-12-12_baseline
+    uv run python -m evals.report evals/runs/2026-12-12_naive_model
 
 Writes reports/layer1_check.md and .json in the run folder (the latest only: rebuilt
 from replies.jsonl at any time; the header says when). The report has

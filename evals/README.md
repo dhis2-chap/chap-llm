@@ -10,8 +10,8 @@ reply, and counts the results. It is a development tool: it is not part of the i
 From the repo root, with Ollama running for local writers:
 
 ```
-uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name 2026-12-12_baseline
-uv run python -m evals.report evals/runs/2026-12-12_baseline
+uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name 2026-12-12_naive_model
+uv run python -m evals.report evals/runs/2026-12-12_naive_model
 ```
 
 - `--writers`: comma-separated model names. Only `anthropic:<model>` (for example
@@ -47,14 +47,15 @@ back and run the report anywhere.
 | `overview.py` | Every run so far, both layers, one column per run → `runs/OVERVIEW.md`. |
 | `runs/<name>/` | Results (see below). **Gitignored.** |
 
-Name a run folder by date and purpose, for example `2026-12-12_baseline`. The data is
+Name a run folder by date and the Chap model or purpose, for example `2026-12-12_naive_model`
+(the forecast model behind the inputs was `naive_python_model_uv`). The data is
 the history: `replies.jsonl` and `judgements.jsonl` are only appended to. A report is a
 view of the data, so `reports/` holds only the latest one per layer (and per judge), and
 it can be rebuilt at any time; its header says when it was made. Numbers that back a
 decision go into FINDINGS.md.
 
 ```
-runs/2026-12-12_baseline/
+runs/2026-12-12_naive_model/
   replies.jsonl, settings.json     data, layer 1
   judgements.jsonl                 data, layer 2 (every judge and prompt version)
   reports/                         the latest reports
@@ -106,7 +107,7 @@ layer 2, the LLM judge, below.
 ## Layer 2, discovery: the LLM judge
 
 ```
-uv run python -m evals.judge evals/runs/2026-12-12_baseline --judge anthropic:claude-sonnet-5-5 --sample 30
+uv run python -m evals.judge evals/runs/2026-12-12_naive_model --judge anthropic:claude-sonnet-5-5 --sample 30
 ```
 
 The judge reads each reply against its facts. It splits the reply into statements, one
