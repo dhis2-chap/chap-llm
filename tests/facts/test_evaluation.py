@@ -162,3 +162,16 @@ def test_laos_known_quirks_surface_as_caveats(laos_evaluation):
 def test_laos_epidemiologist_locations_match_the_data(laos_evaluation):
     f = build_evaluation_facts(laos_evaluation, "epidemiologist")
     assert [l["location"] for l in f["locations"]] == sorted(laos_evaluation.locations)
+
+
+def test_coverage_is_also_given_as_a_percentage_computed_by_code(laos_evaluation):
+    coverage = build_evaluation_facts(laos_evaluation, "epidemiologist")["interval_coverage"]
+    assert coverage["coverage_10_90"] == 0.833 and coverage["coverage_10_90_percent"] == 83.3
+    assert coverage["coverage_10_90_nominal_percent"] == 80.0
+    assert coverage["coverage_25_75_nominal_percent"] == 50.0
+
+
+def test_a_missing_coverage_has_no_percentage(laos_evaluation):
+    result = laos_evaluation.model_copy(update={"global_metrics": laos_evaluation.global_metrics.model_copy(update={"coverage_10_90": None})})
+    coverage = build_evaluation_facts(result, "epidemiologist")["interval_coverage"]
+    assert coverage["coverage_10_90_percent"] is None

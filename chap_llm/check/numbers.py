@@ -52,17 +52,41 @@ _PERCENTILE_NAME = re.compile(r"\b(\d+(?:\.\d+)?)(?:st|nd|rd|th)[\s-]+percentile
 def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     """Return one problem per number in the text that is not in the facts."""
     allowed = _numbers_in_facts(facts)
+    coverage_percents = _coverage_percents(facts)
     quantile = _threshold_quantile(facts)
     problems: list[str] = []
     for where, text in text_fields(explanation):
-        text = _PERCENTILE_NAME.sub(lambda m: "percentile" if Decimal(m.group(1)) / 100 == quantile else m.group(0), text)
         seen: set[Decimal] = set()
-        for value, token in numbers_in_text(text):
-            if value in allowed or value in seen:
-                continue
-            seen.add(value)
-            problems.append(f"{where}: {_explain(token, value, allowed)}")
+        for sentence in _SENTENCE_END.split(text):
+            about_coverage = bool(_COVERAGE_WORDS.search(sentence))
+            # Band names first: in "25th-75th percentile" the 75th is not the quantile.
+            sentence = _INTERVAL_NAMES.sub(" ", sentence)
+            sentence = _PERCENTILE_NAME.sub(
+                lambda m: "percentile" if Decimal(m.group(1)) / 100 == quantile else m.group(0), sentence)
+            for value, token in numbers_in_text(sentence):
+                if value in allowed or value in seen or (about_coverage and value in coverage_percents):
+                    continue
+                seen.add(value)
+                problems.append(f"{where}: {_explain(token, value, allowed | coverage_percents)}")
     return problems
+
+
+# The coverage percentages (coverage_*_percent) count only in a sentence about coverage
+# or the bands. The check compares values, not labels, so without this a share that
+# equals a coverage (sensitivity 0.833 and coverage 0.833 in the Laos data) could be
+# written as "83.3% of outbreaks" and pass.
+_COVERAGE_WORDS = re.compile(r"\b(?:coverage|bands?|intervals?|calibrat\w*)\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+
+
+def _coverage_percents(facts: dict[str, Any]) -> set[Decimal]:
+    coverage = facts.get("interval_coverage")
+    if not isinstance(coverage, dict):
+        return set()
+    return {
+        Decimal(str(value)) for key, value in coverage.items()
+        if key.endswith("_percent") and isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
 
 
 def _explain(token: str, value: Decimal, allowed: set[Decimal]) -> str:
@@ -109,8 +133,9 @@ def _numbers_in_facts(facts: Any) -> set[Decimal]:
     elif isinstance(facts, str):
         found.update(value for value, _ in numbers_in_text(facts))
     elif isinstance(facts, dict):
-        for value in facts.values():  # keys are field names, not values
-            found |= _numbers_in_facts(value)
+        for key, value in facts.items():  # keys are field names, not values
+            if not str(key).endswith("_percent"):  # allowed only next to coverage words
+                found |= _numbers_in_facts(value)
     elif isinstance(facts, (list, tuple)):
         for value in facts:
             found |= _numbers_in_facts(value)

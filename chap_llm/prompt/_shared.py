@@ -63,7 +63,10 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   coverage_*_class: well_calibrated = the band held the reported value about as
   often as intended; intervals_too_narrow = the band missed the reported value too
   often (the model is overconfident); intervals_too_wide = the band was wider than
-  needed. The *_nominal fields give the intended share.
+  needed. The *_nominal fields give the intended share. The *_percent fields give
+  the same shares as percentages, already computed: to write a share as a
+  percentage, copy the *_percent value (coverage_10_90_percent 83.3 is "83.3%");
+  never convert a share yourself.
 - trend (horizons): degrades_with_horizon = longer-range forecasts are clearly
   worse; stable = no clear difference.
 - An outbreak is an event where the reported cases in a place go above the

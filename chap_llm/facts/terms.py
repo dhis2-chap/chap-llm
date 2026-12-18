@@ -51,9 +51,13 @@ TERM_FOR_FIELD: dict[str, str | None] = {
     "coverage_10_90": "80-band",
     "coverage_10_90_class": "80-band",
     "coverage_10_90_nominal": "80-band",
+    "coverage_10_90_percent": "80-band",
+    "coverage_10_90_nominal_percent": "80-band",
     "coverage_25_75": "50-band",
     "coverage_25_75_class": "50-band",
     "coverage_25_75_nominal": "50-band",
+    "coverage_25_75_percent": "50-band",
+    "coverage_25_75_nominal_percent": "50-band",
     # outbreak detection
     "outbreak_detection": "outbreak",
     "n_outbreaks": "outbreak",

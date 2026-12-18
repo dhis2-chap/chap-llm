@@ -206,3 +206,18 @@ def test_an_ordinal_is_not_a_number():
 
 def test_a_wrong_number_next_to_an_ordinal_is_still_caught():
     assert check(body="The 4th split had 99 cases.").status == "failed"
+
+
+@pytest.mark.parametrize("text,status", [
+    ("The 80% band held the reported value 83.3% of the time, against 80% intended.", "ok"),
+    ("Coverage of the 50% band was 83.3%, above the intended 50%.", "ok"),
+    ("The 50% band (25th-75th percentile) covered 83.3% of the time.", "ok"),  # 75th is not the quantile here
+    ("The model caught 83.3% of outbreaks.", "failed"),  # sensitivity 0.833 converted
+])
+def test_a_coverage_percentage_counts_only_in_a_sentence_about_coverage(laos_facts, text, status):
+    reply = json.dumps({"summary": "Summary.", "sections": [
+        {"heading": h, "body": text if h == "Band coverage" else "Text."}
+        for h in ("Accuracy", "Calibration", "Band coverage", "Outbreak detection")]})
+    result = check_reply(reply, "epidemiologist", laos_facts)
+    number_problems = [p for p in result.problems if "facts" in p and "strategy" not in p]
+    assert ("failed" if number_problems else "ok") == status, number_problems
