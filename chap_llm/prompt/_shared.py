@@ -63,7 +63,10 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   coverage_*_class: well_calibrated = the band held the reported value about as
   often as intended; intervals_too_narrow = the band missed the reported value too
   often (the model is overconfident); intervals_too_wide = the band was wider than
-  needed. The *_nominal fields give the intended share.
+  needed. The *_nominal fields give the intended share. The *_percent fields give
+  the same shares as percentages, already computed: to write a share as a
+  percentage, copy the *_percent value (coverage_10_90_percent 83.3 is "83.3%");
+  never convert a share yourself.
 - trend (horizons): degrades_with_horizon = longer-range forecasts are clearly
   worse; stable = no clear difference.
 - An outbreak is an event where the reported cases in a place go above the
@@ -78,6 +81,8 @@ How to read the facts (these are definitions of the codes, not facts themselves)
 - specificity_status: of the places and periods without an outbreak, the share
   that no signal was raised for. high / moderate / low; too_few_non_outbreaks =
   too few to judge; unknown = every place and period in the test had an outbreak.
+  sensitivity_percent and specificity_percent, when given, are the same shares as
+  percentages, already computed: copy them, never convert a share yourself.
 - counts: tp = outbreaks a signal was raised for (caught); fn = outbreaks no
   signal was raised for (missed outbreaks); fp = signals where no outbreak
   happened (false alarms); tn = no outbreak and no signal. n_outbreaks = tp + fn;

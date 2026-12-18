@@ -152,12 +152,14 @@ def laos_facts(laos_evaluation):
     return build_evaluation_facts(laos_evaluation, "epidemiologist")
 
 
-def test_real_3b_reply_is_caught_for_the_percentage_conversion(laos_facts):
+def test_real_3b_reply_sensitivity_as_a_percentage_now_matches_the_facts(laos_facts):
+    # "catching 83.3% of outbreaks" was a conversion by the model; the facts now give
+    # sensitivity_percent 83.3, so it is a copied number. The reply still fails, for
+    # leaving out the baseline years.
     reply = (DATA / "qwen_epidemiologist.json").read_text()
     result = check_reply(reply, "epidemiologist", laos_facts)
     assert result.status == "failed"
-    number_problems = [p for p in result.problems if " is not in the facts" in p]
-    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3"]
+    assert not [p for p in result.problems if "facts" in p and "baseline" not in p]
 
 
 def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):
@@ -206,3 +208,23 @@ def test_an_ordinal_is_not_a_number():
 
 def test_a_wrong_number_next_to_an_ordinal_is_still_caught():
     assert check(body="The 4th split had 99 cases.").status == "failed"
+
+
+@pytest.mark.parametrize("text,status", [
+    ("The 80% band held the reported value 83.3% of the time, against 80% intended.", "ok"),
+    ("The 50% band was too wide. It held the reported value 83.3% of the time.", "ok"),  # label in the sentence before
+    ("The model caught 80% of outbreaks, and the 80% band was too narrow.", "failed"),  # "band" is no label
+    ("Coverage was well calibrated. The model caught 80% of outbreaks.", "failed"),  # own label wins over the one before
+    ("Coverage of the 50% band was 83.3%, above the intended 50%.", "ok"),
+    ("The 50% band (25th-75th percentile) covered 83.3% of the time.", "ok"),  # 75th is not the quantile here
+    ("The model caught 83.3% of outbreaks, a sensitivity of 0.833.", "ok"),  # sensitivity_percent
+    ("The model caught 80% of outbreaks.", "failed"),  # 80 is the 80% band's share, not sensitivity
+    ("Overall bias: 41.2% of forecasts were above the truth.", "failed"),  # 0.412 converted by the model
+])
+def test_a_percentage_from_the_facts_counts_only_in_a_sentence_about_what_it_measures(laos_facts, text, status):
+    reply = json.dumps({"summary": "Summary.", "sections": [
+        {"heading": h, "body": text if h == "Band coverage" else "Text."}
+        for h in ("Accuracy", "Calibration", "Band coverage", "Outbreak detection")]})
+    result = check_reply(reply, "epidemiologist", laos_facts)
+    number_problems = [p for p in result.problems if "facts" in p and "strategy" not in p]
+    assert ("failed" if number_problems else "ok") == status, number_problems

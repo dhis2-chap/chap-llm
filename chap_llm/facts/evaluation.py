@@ -178,13 +178,27 @@ def _calibration(m: MetricSet, with_numbers: bool) -> dict[str, Any]:
     return out
 
 
+def as_percent(share: Optional[float]) -> Optional[float]:
+    """A share as a percentage, computed here so the LLM never converts: 0.833 -> 83.3.
+
+    Epidemiologists expect coverage as a percentage, and every model from 7B up wrote
+    it as one (eval runs 2026-12-17_ladder_*). Rounded from the rounded share, so the
+    percentage always matches the share the reader also sees.
+    """
+    return None if _missing(share) else round(round(share, DECIMALS) * 100, DECIMALS - 2)
+
+
 def _interval_coverage(m: MetricSet) -> dict[str, Any]:
     return {
         "coverage_10_90": _r(m.coverage_10_90),
+        "coverage_10_90_percent": as_percent(m.coverage_10_90),
         "coverage_10_90_nominal": t.COVERAGE_NOMINAL_10_90,
+        "coverage_10_90_nominal_percent": as_percent(t.COVERAGE_NOMINAL_10_90),
         "coverage_10_90_class": classify_coverage(m.coverage_10_90, t.COVERAGE_NOMINAL_10_90),
         "coverage_25_75": _r(m.coverage_25_75),
+        "coverage_25_75_percent": as_percent(m.coverage_25_75),
         "coverage_25_75_nominal": t.COVERAGE_NOMINAL_25_75,
+        "coverage_25_75_nominal_percent": as_percent(t.COVERAGE_NOMINAL_25_75),
         "coverage_25_75_class": classify_coverage(m.coverage_25_75, t.COVERAGE_NOMINAL_25_75),
     }
 
@@ -313,6 +327,11 @@ def build_evaluation_facts(result: EvaluationResult, audience: str) -> dict[str,
         facts["outbreak_detection"] = _outbreak(
             result.outbreak_metrics, with_counts=True, with_rates=True
         )
+        # Only the epidemiologist: the district health officer gets no percentages.
+        facts["outbreak_detection"] |= {
+            "sensitivity_percent": as_percent(result.outbreak_metrics.sensitivity),
+            "specificity_percent": as_percent(result.outbreak_metrics.specificity),
+        }
     elif aud == "district_health_officer":
         facts["accuracy"] = _accuracy(g, with_numbers=False)
         facts["calibration"] = _calibration(g, with_numbers=False)
