@@ -45,6 +45,8 @@ back and run the report anywhere.
 | `judge.py` | Layer 2 (LLM judge): judges the replies and writes its reports. |
 | `header.py` | The header every report starts with: date, code version, run, inputs. |
 | `overview.py` | Every run so far, both layers, one column per run → `runs/OVERVIEW.md`. |
+| `reference_packs.py` | Packs for the reference group (CLIM-1881), see below → `reference_group/packs/` (gitignored). |
+| `edge_cases.py` | Made-up edge cases for the packs, made from the large Lao example. |
 | `runs/<name>/` | Results (see below). **Gitignored.** |
 
 Name a run folder by date and purpose, for example `2026-12-12_baseline`. The data is
@@ -148,6 +150,26 @@ Layer 2 has one table per judge and judge prompt version, so different judges ar
 mixed in one number. The numbers are rebuilt from each run's data, never read from old
 report files. Counts only, but it stays local with the runs; numbers that back a
 decision go into FINDINGS.md.
+
+## Packs for the reference group
+
+```
+uv run python -m evals.reference_packs
+```
+
+Writes one pack per example and audience to `reference_group/packs/`: a reader card, the
+facts the LLM gets with the rule behind each label, the sentences code adds, and a form
+for the expert's reference (key points, must not say, model answer, feedback on the
+labels). Everything is built from the pipeline's code, so regenerate the packs after the
+facts, thresholds, caveats or prompts change. The wording follows the team's
+`terminology.yaml` (dhis2-chap/user-stories). `reference_group/` also holds the
+guidelines for the group, and stays local for now.
+
+`edge_cases.py` adds made-up cases the real examples do not show: no outbreaks with
+accuracy that could not be rated, too few places and periods without an outbreak with
+forecasts that get worse further ahead, and a model that looks strong but has too few
+outbreaks to judge. Each takes the large Lao example and changes only what the case
+needs; its packs are named `pack_edge_<case>_<audience>.md` and say so in the header.
 
 ## Privacy
 

@@ -7,7 +7,7 @@ import pytest
 
 from chap_llm.llm.client import LLMError
 from chap_llm.llm.example_data import file_sha256
-from chap_llm.prompt._shared import FACT_GLOSSARY
+from evals.judge import FACT_GLOSSARY  # the glossary the judge prompt uses
 from evals.judge import (
     JUDGE_PROMPT_VERSION, JUDGE_RULES, current_judgements, judge, judge_messages, judge_schema, read_judgements,
     prompt_version, summarise_judgements, write_judge_reports,
