@@ -56,5 +56,5 @@ class EvaluationResult(BaseModel):
     per_location: list[LocationResult]
     per_horizon: list[HorizonResult]
 
-    # alerts
+    # outbreak detection: outbreaks, signals and the signal policy
     outbreak_metrics: OutbreakMetrics

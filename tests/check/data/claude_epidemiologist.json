@@ -10,7 +10,7 @@
       "body": "Overall bias is classed as unbiased, with a ratio_above_truth of 0.412, so there is no clear tendency to over- or under-forecast across all cases. By location, Bokeo is classed as underestimates, while Savannakhet and Vientiane[prefecture] are unbiased. With 2 cases per location, these location-level bias labels are weak evidence."
     },
     {
-      "heading": "Interval coverage",
+      "heading": "Band coverage",
       "body": "10-90 coverage is 0.833 against a nominal 0.8, classed well_calibrated. 25-75 coverage is also 0.833 against a nominal 0.5, classed intervals_too_wide, meaning the inner intervals contained the observed value more often than intended. At location level, the 10-90 intervals are classed intervals_too_narrow for Bokeo and intervals_too_wide for Savannakhet and Vientiane[prefecture]. With 6 cases overall and 2 per location, coverage estimates are very coarse, and the overall well_calibrated label for the 10-90 interval should not be over-read."
     },
     {

@@ -12,8 +12,8 @@ AUDIENCES: tuple[str, ...] = get_args(Audience)
 # tell the model to use them, and the output check rejects any other headings.
 # The decision_maker reply has no sections, only a summary. Code adds the caveats.
 SECTION_HEADINGS: dict[str, tuple[str, ...]] = {
-    "epidemiologist": ("Accuracy", "Calibration", "Interval coverage", "Outbreak detection"),
-    "district_health_officer": ("Alert reliability", "Limitations"),
+    "epidemiologist": ("Accuracy", "Calibration", "Band coverage", "Outbreak detection"),
+    "district_health_officer": ("Signal reliability", "Limitations"),
     "decision_maker": (),
 }
 

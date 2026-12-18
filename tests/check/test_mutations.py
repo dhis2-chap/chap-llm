@@ -44,7 +44,7 @@ BASELINE_SENTENCE = "The baseline requested 5 years but only 2 were used, so the
 # id: (audience, base reply, damage)
 CAUGHT = {
     "number_not_in_facts": ("epidemiologist", EPI, lambda t: replace(t, "44.556", "45.556")),
-    "unnamed_conversion": ("epidemiologist", EPI, lambda t: replace(t, "Sensitivity is 0.833", "Sensitivity is 83.3%")),
+    "unnamed_conversion": ("epidemiologist", EPI, lambda t: replace(t, "ratio_above_truth of 0.412", "ratio_above_truth of 41.2%")),
     "invented_percentage": (
         "epidemiologist", EPI,
         lambda t: replace(t, "Each location has only 2 evaluated cases.", "Each location has only 2 evaluated cases. Error improved by 12%."),

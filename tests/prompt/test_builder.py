@@ -112,11 +112,11 @@ def test_only_audiences_that_write_the_alert_policy_are_told_to(audience):
     assert told == (audience not in POLICY_STATED_BY_CODE)
 
 
-def test_the_district_health_officer_limitations_still_ask_for_the_baseline_years():
+def test_the_district_health_officer_limitations_still_ask_for_the_years_of_past_data():
     """It must not tell the model to leave out what the policy check asks for."""
     _, system, _ = _prompts("district_health_officer")
     assert "Do not repeat or reword the caveat codes" not in system
-    assert "baseline years used and requested" in system
+    assert "years of past data used and requested" in system
 
 
 # The rules added after phi4-mini left out the baseline years and copied field names

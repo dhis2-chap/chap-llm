@@ -44,7 +44,7 @@ flowchart LR
 | Facts layer  | Turn numbers into facts in code ("underestimates", "too few outbreaks to judge") | Call an LLM                    |
 | Prompt       | Audience profile + template + selected facts                                     | Compute anything               |
 | LLM client   | Provider-agnostic call, returns the model's reply as a string (JSON text, not parsed here) | Be tied to one vendor, parse or check the reply |
-| Output check | Verify numbers and alert status in the text match the input; fallback            |                                |
+| Output check | Verify numbers and signal status in the text match the input; fallback           |                                |
 | Eval harness | Deterministic checks → LLM-as-judge with rubric → human calibration            |                                |
 
 ## Principles
@@ -53,7 +53,7 @@ flowchart LR
 2. **One contract, audience as a parameter.** Adaptation happens in the facts layer and prompt, not in separate contracts.
 3. **One adapter per data source**, with one function per result type and shared helpers.
 4. **Reuse chap-core.** Metrics, thresholds and scoring come from Chap's own functions.
-5. **Build one vertical slice first** (evaluation end to end) before adding alerts and XAI.
+5. **Build one vertical slice first** (evaluation end to end) before adding signals and XAI.
 6. **Honesty about uncertainty**, including uncertainty in the threshold itself.
 7. **chap_llm returns JSON, frontend renders.** No PNG or HTML generated here.
 
@@ -64,8 +64,8 @@ Audience is a parameter passed by the caller — never inferred automatically.
 | Value                       | Reader                                                | Focus                                                            |
 | --------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
 | `epidemiologist`          | Technical — understands CRPS, sensitivity, baselines | Full metric detail, caveats, methodology                         |
-| `district_health_officer` | Operational — acts on alerts                         | Whether the model can be trusted for decisions, what alerts mean |
-| `decision_maker`          | Strategic — allocates resources                      | High-level reliability, what the system does and doesn't know    |
+| `district_health_officer` | Operational — acts on signals                        | Whether the model can be trusted for decisions, what signals mean |
+| `decision_maker`          | Strategic — allocates resources                      | High-level reliability, what the model does and doesn't know     |
 
 The facts layer filters which facts are included per audience. The prompt template sets tone and detail level.
 
@@ -168,8 +168,8 @@ The reply has no `caveats` field. Code writes the caveats (see "Caveats" below),
 
 `sections` is audience-dependent:
 
-- `epidemiologist` — Accuracy, Calibration, Interval coverage, Outbreak detection
-- `district_health_officer` — Alert reliability, Limitations
+- `epidemiologist` — Accuracy, Calibration, Band coverage, Outbreak detection
+- `district_health_officer` — Signal reliability, Limitations
 - `decision_maker` — `sections` is empty; only `summary` is used
 
 ### Caveats
@@ -178,7 +178,7 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 
 ```json
 "caveats": [
-  { "code": "backtest_only", "text": "This is a backtest of past performance, not an assessment of live alerts." }
+  { "code": "backtest_only", "text": "This is a backtest of past performance, not an assessment of live signals." }
 ]
 ```
 
@@ -199,11 +199,20 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 - `.nc` contents: `forecast` [location × time_period × horizon_distance × sample], `observed` [location × time_period], `historical_observed`
 - **Outbreak** = observed cases > threshold. Threshold: 75th percentile of same month over baseline window (default).
 - **Exceeds** = share of forecast samples above the threshold (a probability).
-- **Alert** = exceeds ≥ `exceedance_threshold` (0.5 default).
+- **Signal** (an alert in chap-core's code) = exceeds ≥ `exceedance_threshold` (0.5 default).
 - **Short baseline:** `filter_to_baseline()` uses whatever years are available; silently truncates.
 - **`ratio_above_truth`** = share of samples above the observed value. 0.5 = unbiased.
 - **`crps_norm`** = CRPS / (max − min) of all observed values in the dataset. Not comparable per location.
 - `metrics.csv` from `chap export-metrics` aggregates all locations and horizons; not used by the adapter.
+
+## Terminology
+
+The team's terms have one source: `terminology.yaml` in [dhis2-chap/user-stories](https://github.com/dhis2-chap/user-stories). chap-core keeps a synced copy (`chap_core.terminology`, updated by a daily sync pull request in chap-core), and chap-llm reads that copy. chap-llm never syncs the file itself. To change or add a term, open a pull request to user-stories.
+
+- **What the reader sees uses the terms.** Prompts, the glossary for the LLM and the caveat sentences say "signal" and "signal policy" (not alert), "the model" (not the system), "the 80% band" and "the 50% band" (not 10-90 and 25-75), and "years of past data" (baseline means a baseline model).
+- **Field names may follow chap-core's code**, where chap-core still says alert: `alert_policy`, `n_alerts`. If chap-core renames them (CLIM-1560), chap-llm follows.
+- **`chap_llm/facts/terms.py`** maps every field in the facts and every caveat code to a term id, or to `None` when no team term applies. `tests/facts/test_terms.py` checks that every field and code has an entry, that every id is in `chap_core.terminology`, and that the prompts and caveat sentences use the terms and never a name the terms avoid.
+- Ids merged in user-stories but not yet synced to chap-core wait in `WAITING_FOR_CHAP_CORE_SYNC`. A test fails once they arrive, so the list is emptied.
 
 ## Decisions
 
@@ -238,8 +247,8 @@ The facts layer is still the data-minimization boundary. It gives the LLM client
 | Case counts                                           | 142 cases           | never — only derived metrics                         |
 | Metric values                                         | CRPS=0.45, MAE=12.3 | yes — aggregated                                     |
 | Sensitivity / specificity                             | 0.80 / None         | yes — no individual records                          |
-| Baseline years, split dates                           | 2010–2011          | yes — calendar metadata                              |
-| Alert counts                                          | tp=4, fp=1          | yes — aggregated counts                              |
+| Years of past data, split dates                       | 2010–2011          | yes — calendar metadata                              |
+| Signal counts                                         | tp=4, fp=1          | yes — aggregated counts                              |
 | Patient-level or individual data, model training data | —                  | never                                                 |
 
 ### LLM client requirements
@@ -289,7 +298,7 @@ A normal evolution, not a breaking change.
 - Laos example data has only ~3 years of history; thresholds are unstable.
 - `specificity` can be `None` (no non-outbreak periods in test window). Never explain as "no false alarms".
 - `crps_norm` is not comparable between locations in the same dataset.
-- Backtests explain past performance; real alerts come from `chap predict` or the API.
+- Backtests explain past performance; real signals come from `chap predict` or the API.
 - Threshold strategy changes conclusions significantly — explanations must always state the strategy used.
 
 ## Open questions
@@ -305,7 +314,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 ## Status
 
 - [X] chap-core v2.7.0.dev0 installed from clone; example evaluation run
-- [X] `load_evaluation()` — global, per-location, per-horizon metrics, alert data, metadata
+- [X] `load_evaluation()` — global, per-location, per-horizon metrics, signal data, metadata
 - [X] Tests: global metrics match `metrics.csv`; per-location averages match global; `specificity=None` case; short-baseline flag
 - [X] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/_thresholds.py` are provisional
 - [X] Prompt templates (all three audiences) — `chap_llm/prompt/`

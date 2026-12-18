@@ -152,12 +152,14 @@ def laos_facts(laos_evaluation):
     return build_evaluation_facts(laos_evaluation, "epidemiologist")
 
 
-def test_real_3b_reply_is_caught_for_the_percentage_conversion(laos_facts):
+def test_real_3b_reply_sensitivity_as_a_percentage_now_matches_the_facts(laos_facts):
+    # "catching 83.3% of outbreaks" was a conversion by the model; the facts now give
+    # sensitivity_percent 83.3, so it is a copied number. The reply still fails, for
+    # leaving out the baseline years.
     reply = (DATA / "qwen_epidemiologist.json").read_text()
     result = check_reply(reply, "epidemiologist", laos_facts)
     assert result.status == "failed"
-    number_problems = [p for p in result.problems if " is not in the facts" in p]
-    assert [p.split(" is not")[0] for p in number_problems] == ["sections.3.body: 83.3"]
+    assert not [p for p in result.problems if "facts" in p and "baseline" not in p]
 
 
 def test_real_claude_reply_passes_with_no_false_alarms(laos_facts):
@@ -174,9 +176,55 @@ def test_other_spellings_of_the_interval_names_are_not_numbers(text):
     assert check(body=text).status == "ok"
 
 
+@pytest.mark.parametrize("text", [
+    "The 80% band held the reported value as often as intended.",
+    "The 80 % band and the 50% band were both too narrow.",
+    "The 50 percent bands were checked.",
+    "The 80%-band and the 80-percent band were checked.",
+    "Coverage of the 80% and 50% bands was checked.",  # the prompts' own wording
+    "The 80%/50% bands and the 80, 50% intervals were checked.",
+    "The 80% prediction interval and the 50% range were checked.",
+    "The 80% band (10th-90th percentile) was checked.",
+    "The band from the 10th to the 90th percentile was checked.",
+])
+def test_the_band_names_are_labels_not_numbers(text):
+    assert check(body=text).status == "ok"
+
+
+@pytest.mark.parametrize("text", [
+    "Coverage was 80%.",
+    "80% of the 50 cases were outbreaks.",
+    "Coverage was 80 or the 50% band.",  # a bare number before a band name is still a number
+    "The 50% band coverage was 50, the 80% band was fine.",
+    "Coverage was 80 or 50% band.",  # one band: a shared % needs the plural
+])
+def test_a_percentage_outside_a_band_name_is_still_a_number(text):
+    assert check(body=text).status == "failed"
+
+
 def test_an_ordinal_is_not_a_number():
     assert check(body="The 4th split and the 3rd and 14th horizons were used.").status == "ok"
 
 
 def test_a_wrong_number_next_to_an_ordinal_is_still_caught():
     assert check(body="The 4th split had 99 cases.").status == "failed"
+
+
+@pytest.mark.parametrize("text,status", [
+    ("The 80% band held the reported value 83.3% of the time, against 80% intended.", "ok"),
+    ("The 50% band was too wide. It held the reported value 83.3% of the time.", "ok"),  # label in the sentence before
+    ("The model caught 80% of outbreaks, and the 80% band was too narrow.", "failed"),  # "band" is no label
+    ("Coverage was well calibrated. The model caught 80% of outbreaks.", "failed"),  # own label wins over the one before
+    ("Coverage of the 50% band was 83.3%, above the intended 50%.", "ok"),
+    ("The 50% band (25th-75th percentile) covered 83.3% of the time.", "ok"),  # 75th is not the quantile here
+    ("The model caught 83.3% of outbreaks, a sensitivity of 0.833.", "ok"),  # sensitivity_percent
+    ("The model caught 80% of outbreaks.", "failed"),  # 80 is the 80% band's share, not sensitivity
+    ("Overall bias: 41.2% of forecasts were above the truth.", "failed"),  # 0.412 converted by the model
+])
+def test_a_percentage_from_the_facts_counts_only_in_a_sentence_about_what_it_measures(laos_facts, text, status):
+    reply = json.dumps({"summary": "Summary.", "sections": [
+        {"heading": h, "body": text if h == "Band coverage" else "Text."}
+        for h in ("Accuracy", "Calibration", "Band coverage", "Outbreak detection")]})
+    result = check_reply(reply, "epidemiologist", laos_facts)
+    number_problems = [p for p in result.problems if "facts" in p and "strategy" not in p]
+    assert ("failed" if number_problems else "ok") == status, number_problems
