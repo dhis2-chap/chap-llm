@@ -55,11 +55,14 @@ def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     labelled = _labelled_percents(facts)
     every_percent = set().union(*(values for _, values in labelled))
     quantile = _threshold_quantile(facts)
+    headings = {f"sections.{i}.body": section.heading for i, section in enumerate(explanation.sections)}
     problems: list[str] = []
     for where, text in text_fields(explanation):
         seen: set[Decimal] = set()
+        previous = ""
         for sentence in _SENTENCE_END.split(text):
-            here = set().union(*(values for words, values in labelled if words.search(sentence)))
+            here = _percents_for(labelled, sentence, previous, headings.get(where, ""))
+            previous = sentence
             # Band names first: in "25th-75th percentile" the 75th is not the quantile.
             sentence = _INTERVAL_NAMES.sub(" ", sentence)
             sentence = _PERCENTILE_NAME.sub(
@@ -72,12 +75,28 @@ def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     return problems
 
 
-# The percentages computed by code (*_percent) count only in a sentence about what they
-# measure. The check compares values, not labels, so without this a share that equals
-# another (sensitivity and coverage are both 0.833 in the Laos data) could be written
-# under the wrong label and pass.
+def _percents_for(labelled: list[tuple[re.Pattern[str], set[Decimal]]], *texts: str) -> set[Decimal]:
+    """The computed percentages allowed in a sentence: those of the nearest label. The
+    sentence's own label words win; only without any does the sentence before count,
+    and then the section heading. Band names are removed first, since "80% band" is in
+    almost every sentence and says nothing about which share a number is."""
+    for text in texts:
+        words = _INTERVAL_NAMES.sub(" ", text)
+        kinds = [values for pattern, values in labelled if pattern.search(words)]
+        if kinds:
+            return set().union(*kinds)
+    return set()
+
+
+# The percentages computed by code (*_percent) count only next to what they measure
+# (see _percents_for). The check compares values, not labels, so without this a share
+# that equals another (sensitivity and coverage are both 0.833 in the Laos data) could
+# be written under the wrong label and pass. Known limit: a sentence that names two
+# labels allows both their percentages, so a swap inside one sentence ("sensitivity
+# 33.2% and specificity 60%") is not caught.
 _PERCENT_FIELDS = {
-    "interval_coverage": re.compile(r"\b(?:coverage|bands?|intervals?|calibrat\w*)\b", re.IGNORECASE),
+    "interval_coverage": re.compile(
+        r"\b(?:coverage|covered|covers?|covering|held|holds?|contain\w*|calibrat\w*)\b", re.IGNORECASE),
     "sensitivity_percent": re.compile(r"\b(?:sensitivity|caught|detect\w*)\b|\bof (?:the |all )?outbreaks\b", re.IGNORECASE),
     "specificity_percent": re.compile(r"\b(?:specificity|false alarms?|non-outbreaks?)\b|\bwithout an outbreak\b", re.IGNORECASE),
 }

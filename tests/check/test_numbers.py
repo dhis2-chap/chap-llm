@@ -212,6 +212,9 @@ def test_a_wrong_number_next_to_an_ordinal_is_still_caught():
 
 @pytest.mark.parametrize("text,status", [
     ("The 80% band held the reported value 83.3% of the time, against 80% intended.", "ok"),
+    ("The 50% band was too wide. It held the reported value 83.3% of the time.", "ok"),  # label in the sentence before
+    ("The model caught 80% of outbreaks, and the 80% band was too narrow.", "failed"),  # "band" is no label
+    ("Coverage was well calibrated. The model caught 80% of outbreaks.", "failed"),  # own label wins over the one before
     ("Coverage of the 50% band was 83.3%, above the intended 50%.", "ok"),
     ("The 50% band (25th-75th percentile) covered 83.3% of the time.", "ok"),  # 75th is not the quantile here
     ("The model caught 83.3% of outbreaks, a sensitivity of 0.833.", "ok"),  # sensitivity_percent
