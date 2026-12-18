@@ -121,7 +121,7 @@ a reply can pass here and still be wrong in plain words. That is layer 2, the LL
   nothing about the model. Cut-off and empty replies count as not passed.
 - **Statuses**: `ok` passed; `failed` the check found problems (Failed steps says where);
   `cut_off` stopped at max_tokens; `empty` the model returned no text; `error` the call failed.
-- **Distinct replies per case**: different texts among the repeats of one input. 1.0 means
+- **Distinct replies per case**: different texts among the repeats of one input for one audience. 1.0 means
   the repeats were copies, so more repeats add nothing.
 - **Median time**: the model call only, errors left out.
 - **By input**: the same counts per writer and input. Each input comes from a different

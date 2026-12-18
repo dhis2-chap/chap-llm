@@ -10,7 +10,7 @@ reply, and counts the results. It is a development tool: it is not part of the i
 From the repo root, with Ollama running for local writers:
 
 ```
-uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --repeats 5 --name 2026-12-12_naive_model
+uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --inputs laos_small,lao_large --repeats 5 --name 2026-12-12_naive_model
 uv run python -m evals.report evals/runs/2026-12-12_naive_model
 ```
 
@@ -18,7 +18,17 @@ uv run python -m evals.report evals/runs/2026-12-12_naive_model
   `anthropic:claude-sonnet-5-5`) goes to Claude and needs `ANTHROPIC_API_KEY`; every
   other name goes to the local Ollama server. The prefix is explicit so that a local
   model's name can never send data off the machine.
-- `--inputs`: `laos_small`, `lao_large` or both (default), see `inputs.py`.
+- `--inputs`: comma-separated; the default is all of them (`inputs.py`). Each input is a
+  chap-core evaluation; the name does not always say which forecast model made it:
+
+  | Input | Forecast model (Chap) | Data |
+  |---|---|---|
+  | `laos_small` | naive (`naive_python_model_uv`) | 3 Lao provinces, 2 splits, 1 horizon |
+  | `lao_large` | naive (`naive_python_model_uv`) | 16 Lao provinces, 24 splits, 3 horizons |
+  | `lao_seasonal_median` | seasonal median (built-in baseline) | same as `lao_large` |
+  | `lao_simple_multistep` | Simple Multistep (rainfall, mean temperature) | same as `lao_large` |
+
+  `lao_large` keeps its name, because earlier runs are recorded under it.
 - `--audiences`: default all three.
 - `--repeats`: replies per case (default 5).
 - `--temperature`: for local writers (default 0, the production setting). Claude rejects
@@ -95,7 +105,7 @@ Per writer and audience: calls, pass rate, counts per status, which check steps 
 and how often, distinct replies per case, and the median time.
 - **Pass rate** is `ok` out of all calls except `error` (server down, timeout), which
   says nothing about the model. `cut_off` and `empty` count as not passed.
-- **Distinct replies per case** is how many different texts the repeats of one case gave,
+- **Distinct replies per case** is how many different texts the repeats of one case (one input for one audience) gave,
   counting only complete replies (`ok` or `failed`). 1.0 means the repeats were copies
   (usual at temperature 0), so more repeats add nothing.
 - If an input file was regenerated (new hash) between runs, only the replies to its newest

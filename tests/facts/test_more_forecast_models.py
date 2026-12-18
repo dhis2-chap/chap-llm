@@ -59,10 +59,20 @@ def test_the_covariate_model_overestimates_and_gets_worse_further_ahead(lao_simp
     assert f["outbreak_detection"]["sensitivity_status"] == "high"
 
 
-def test_no_file_holds_a_local_address():
+LOCAL_TRACES = (b"127.0.0.1", b"localhost", b"0.0.0.0", b"192.168.", b"/Users/", b"/home/")
+
+
+def test_no_file_holds_a_local_address_or_path():
     """chap stores the address of a chapkit service in the file; it was replaced. The bytes
     are checked, not only the attributes: netCDF keeps a replaced attribute's old bytes."""
     data = Path(__file__).parents[1] / "data"
-    for name in ("lao_seasonal_median_eval.nc", "lao_simple_multistep_eval.nc"):
+    for name in ("lao_naive_eval.nc", "lao_seasonal_median_eval.nc", "lao_simple_multistep_eval.nc"):
         content = (data / name).read_bytes()
-        assert b"127.0.0.1" not in content and b"localhost" not in content, name
+        for trace in LOCAL_TRACES:
+            assert trace not in content, (name, trace)
+
+
+@pytest.mark.parametrize("fixture", ["lao_large_evaluation", *MODELS])
+def test_the_model_name_the_llm_gets_is_not_an_address(request, fixture):
+    name = facts(request, fixture)["metadata"]["model_name"]
+    assert "://" not in name, name

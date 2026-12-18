@@ -13,6 +13,7 @@ RUNS = Path(__file__).resolve().parent / "runs"  # gitignored: replies hold loca
 
 INPUTS = {
     "laos_small": DATA / "eval.nc",  # 3 provinces, 2 splits, 1 horizon, no non-outbreaks
+    # lao_large is the naive model; the name stays, because earlier runs are recorded under it.
     "lao_large": DATA / "lao_naive_eval.nc",  # 16 provinces, 24 splits, 3 horizons
     # The same data and backtest as lao_large, other Chap forecast models:
     "lao_seasonal_median": DATA / "lao_seasonal_median_eval.nc",  # built-in baseline

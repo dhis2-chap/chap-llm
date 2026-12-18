@@ -141,7 +141,10 @@ Then, in the folder with the CSV and a `model_config.yaml` holding
 About 1 minute. **The service address was replaced afterwards.** For a chapkit service
 chap stores the address (`http://127.0.0.1:8765`) as `model_name`, and our facts send
 `model_name` to the LLM. It also stores it as `source_url` and `rest_api_url` inside the
-`model_info` attribute. Changed, and nothing else:
+`model_info` attribute. The new `model_name` is the model's Model Marketplace id
+(`chapkit_simple_multistep_model`, with underscores). The hyphenated name in
+`model_info` (`chapkit-simple-multistep-model`) is the service id and is left as it is.
+Changed, and nothing else:
 ```python
 import json, netCDF4
 with netCDF4.Dataset("lao_simple_multistep_eval.nc", "r+") as ds:
