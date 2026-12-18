@@ -152,3 +152,33 @@ def test_a_new_report_replaces_the_last_one(tmp_path):
     main([str(tmp_path)])
     main([str(tmp_path)])
     assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["layer1_check.json", "layer1_check.md"]
+
+
+def test_rows_can_be_grouped_by_writer_and_input():
+    """With several forecast models as inputs, each input needs its own row: a pooled pass
+    rate cannot be compared with a run on other inputs."""
+    rows = summarise([record(input="a"), record(input="a", audience="decision_maker"),
+                      record(input="b", status="failed", failed_steps=["numbers"])], by=("writer", "input"))
+    assert {key: row["pass_rate"] for key, row in rows.items()} == {("a", "a"): 1.0, ("a", "b"): 0.0}
+    text = to_markdown(rows, by=("writer", "input"))
+    assert "| Writer | Input |" in text and "| a | b |" in text
+
+
+def test_the_report_has_a_table_by_input(tmp_path):
+    import json
+
+    records = [record(input="laos_small"), record(input="lao_large", status="failed", failed_steps=["numbers"])]
+    (tmp_path / "replies.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+    (tmp_path / "settings.json").write_text(json.dumps({"temperature": 0.0, "constrained_json": False}))
+    main([str(tmp_path)])
+    text = (tmp_path / "reports" / "layer1_check.md").read_text()
+    by_input = text.split("## By input")[1]
+    assert "| a | laos_small | 1 | 100% |" in by_input and "| a | lao_large | 1 | 0% |" in by_input
+
+
+def test_distinct_replies_count_each_input_and_audience_as_its_own_case():
+    """Grouped by input, the audiences differ: their replies are not repeats of one case."""
+    records = [record(audience=audience, repeat=repeat, reply=f"text for {audience}")
+               for audience in ("epidemiologist", "decision_maker") for repeat in (1, 2)]
+    rows = summarise(records, by=("writer", "input"))
+    assert rows[("a", "small")]["distinct_replies_per_case"] == 1.0

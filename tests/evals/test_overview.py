@@ -73,3 +73,21 @@ def test_a_judge_call_retried_after_an_error_is_counted_once(tmp_path):
     failed = judgement() | {"status": "error", "statements": None}
     make_run(tmp_path, "2026-12-12_naive_model", [reply()], [failed, judgement()])
     assert "| qwen2.5:3b | epidemiologist | 1.0 (1 errors, 1 replies) |" in build_overview(tmp_path)
+
+
+def test_runs_with_other_inputs_are_compared_per_input(tmp_path):
+    """A run with more inputs pools other forecast models into its writer rows; the by-input
+    table keeps the shared input comparable."""
+    make_run(tmp_path, "2026-12-12_naive_model", [reply()])
+    make_run(tmp_path, "2026-12-20_four_models", [reply(), {**reply(status="failed"), "input": "lao_simple_multistep"}])
+    text = build_overview(tmp_path)
+    by_input = text.split("## Layer 1: pass rate by input")[1].split("##")[0]
+    assert "| qwen2.5:3b | laos_small | 100% | 100% |" in by_input
+    assert "| qwen2.5:3b | lao_simple_multistep | - | 0% |" in by_input
+
+
+def test_layer2_also_has_a_table_by_input(tmp_path):
+    make_run(tmp_path, "2026-12-12_naive_model", [reply()], [judgement()])
+    text = build_overview(tmp_path)
+    assert "| Writer | Input | 2026-12-12_naive_model |" in text
+    assert "| qwen2.5:3b | laos_small | 1.0 (1 errors, 1 replies) |" in text

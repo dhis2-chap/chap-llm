@@ -45,11 +45,19 @@ def _without_retried_errors(records: list[dict[str, Any]]) -> list[dict[str, Any
             if record["status"] != "error" or last[key(record)] == index]
 
 
-def summarise(records: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
-    """One row per (writer, audience), in the order they first appear."""
+# How the rows are grouped. By audience is the main table. By input gives each forecast
+# model its own row, so runs on other inputs can still be compared input by input.
+BY_AUDIENCE = ("writer", "audience")
+BY_INPUT = ("writer", "input")
+LABELS = {"writer": "Writer", "audience": "Audience", "input": "Input"}
+
+
+def summarise(records: list[dict[str, Any]], by: tuple[str, str] = BY_AUDIENCE) -> dict[tuple[str, str], dict[str, Any]]:
+    """One row per value of ``by`` (writer and audience, or writer and input), in the order
+    they first appear."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for record in _without_retried_errors(newest_inputs(records)):
-        groups[(record["writer"], record["audience"])].append(record)
+        groups[(record[by[0]], record[by[1]])].append(record)
 
     rows = {}
     for key, group in groups.items():
@@ -79,23 +87,23 @@ def _rate(part: int, whole: int) -> float | None:
 def _distinct_replies_per_case(group: list[dict[str, Any]]) -> float | None:
     """How many different texts the repeats of one case gave, averaged over the cases.
     1.0 means the repeats were copies (temperature 0), so more repeats add nothing."""
-    by_case: dict[str, set[str]] = defaultdict(set)
+    by_case: dict[tuple[str, str], set[str]] = defaultdict(set)  # a case is one input for one audience
     for record in group:
         if record["status"] in ("ok", "failed"):  # a cut-off fragment is not a reply
-            by_case[record["input"]].add(record["reply"])
+            by_case[(record["input"], record["audience"])].add(record["reply"])
     return round(mean(len(texts) for texts in by_case.values()), 2) if by_case else None
 
 
-def to_markdown(rows: dict[tuple[str, str], dict[str, Any]]) -> str:
+def to_markdown(rows: dict[tuple[str, str], dict[str, Any]], by: tuple[str, str] = BY_AUDIENCE) -> str:
     lines = [
-        "| Writer | Audience | Calls | Pass rate | ok | Failed | Cut off | Empty | Errors | Failed steps "
+        f"| {LABELS[by[0]]} | {LABELS[by[1]]} | Calls | Pass rate | ok | Failed | Cut off | Empty | Errors | Failed steps "
         "| Distinct replies per case | Median time (s) |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
-    for (writer, audience), row in rows.items():
+    for (first, second), row in rows.items():
         steps = ", ".join(f"{step} {count}" for step, count in row["failed_steps"].items()) or "-"
         lines.append(
-            f"| {writer} | {audience} | {row['n']} | {percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
+            f"| {first} | {second} | {row['n']} | {percent(row['pass_rate'])} | {row['ok']} | {row['failed']} "
             f"| {row['cut_off']} | {row['empty']} | {row['error']} | {steps} | {row['distinct_replies_per_case']} | {_dash(row['median_s'])} |"
         )
     return "\n".join(lines) + "\n"
@@ -116,10 +124,13 @@ a reply can pass here and still be wrong in plain words. That is layer 2, the LL
 - **Distinct replies per case**: different texts among the repeats of one input. 1.0 means
   the repeats were copies, so more repeats add nothing.
 - **Median time**: the model call only, errors left out.
+- **By input**: the same counts per writer and input. Each input comes from a different
+  forecast model or dataset, so compare runs with other inputs on this table.
 """
 
 
-def render(rows: dict[tuple[str, str], dict[str, Any]], meta: dict[str, Any]) -> str:
+def render(rows: dict[tuple[str, str], dict[str, Any]], meta: dict[str, Any],
+           by_input: dict[tuple[str, str], dict[str, Any]] | None = None) -> str:
     lines = h.header(f"Layer 1 report (output check): {meta['run']}", [
         ("Date", meta["date"]),
         ("Code", meta["code"]),
@@ -130,7 +141,10 @@ def render(rows: dict[tuple[str, str], dict[str, Any]], meta: dict[str, Any]) ->
         ("Calls", f"{meta['calls']}" + (f" ({meta['left_out']} to an older input version left out)"
                                         if meta["left_out"] else "")),
     ])
-    return "\n".join(lines) + "\n## Results\n\n" + to_markdown(rows) + "\n" + HOW_TO_READ
+    text = "\n".join(lines) + "\n## Results\n\n" + to_markdown(rows) + "\n"
+    if by_input:
+        text += "## By input\n\n" + to_markdown(by_input, BY_INPUT) + "\n"
+    return text + HOW_TO_READ
 
 
 def _dash(value: float | None) -> str:
@@ -163,11 +177,14 @@ def main(argv: list[str] | None = None) -> None:
         "calls": sum(row["n"] for row in rows.values()),
         "left_out": len(records) - len(current),
     }
-    text = render(rows, meta)
+    by_input = summarise(records, BY_INPUT)
+    text = render(rows, meta, by_input)
     stem = h.reports_dir(args.run_dir) / "layer1_check"
     stem.with_suffix(".md").write_text(text)
     stem.with_suffix(".json").write_text(json.dumps({"meta": meta, "rows": [
         {"writer": writer, "audience": audience, **row} for (writer, audience), row in rows.items()
+    ], "rows_by_input": [
+        {"writer": writer, "input": name, **row} for (writer, name), row in by_input.items()
     ]}, indent=2))
     print(text)
     print(f"Wrote {stem}.md and .json (counts only: safe to share).")

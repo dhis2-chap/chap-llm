@@ -5,6 +5,8 @@ naive model always gives a stable trend and underestimates. If a file is regener
 these must still hold. See tests/data/README.md.
 """
 
+from pathlib import Path
+
 import pytest
 
 from chap_llm.facts import build_evaluation_facts
@@ -55,3 +57,12 @@ def test_the_covariate_model_overestimates_and_gets_worse_further_ahead(lao_simp
     assert f["calibration"]["bias"] == "overestimates"
     assert f["horizons"]["trend"] == "degrades_with_horizon"
     assert f["outbreak_detection"]["sensitivity_status"] == "high"
+
+
+def test_no_file_holds_a_local_address():
+    """chap stores the address of a chapkit service in the file; it was replaced. The bytes
+    are checked, not only the attributes: netCDF keeps a replaced attribute's old bytes."""
+    data = Path(__file__).parents[1] / "data"
+    for name in ("lao_seasonal_median_eval.nc", "lao_simple_multistep_eval.nc"):
+        content = (data / name).read_bytes()
+        assert b"127.0.0.1" not in content and b"localhost" not in content, name
