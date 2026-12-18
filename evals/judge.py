@@ -41,7 +41,7 @@ from chap_llm.llm.example_data import file_sha256
 from chap_llm.prompt._shared import FACT_GLOSSARY
 from evals import header as h
 from evals.inputs import INPUTS
-from evals.report import newest_inputs
+from evals.report import BY_AUDIENCE, BY_INPUT, LABELS, newest_inputs
 from evals.run import end_with_newline, read_jsonl, read_records, require_approved_for_claude
 from evals.writers import Writer, parse_writers, writer_config
 
@@ -278,14 +278,15 @@ def counted_judgements(judgements: list[dict[str, Any]], records: list[dict[str,
 
 # ── the discovery summary ─────────────────────────────────────────────────────
 
-def summarise_judgements(judgements: list[dict[str, Any]]) -> dict[str, Any]:
-    """Per (writer, audience): verdict counts, errors, and error types. An error is a
+def summarise_judgements(judgements: list[dict[str, Any]], by: tuple[str, str] = BY_AUDIENCE) -> dict[str, Any]:
+    """Per ``by`` (writer and audience, or writer and input): verdict counts, errors, and
+    error types. An error is a
     contradicted or a not_in_facts statement: the discovery run showed not_in_facts holds
     wrong and made-up claims. Every "other" problem and every not_in_facts statement is
     listed, to read by hand."""
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for judgement in judgements:
-        groups[(judgement["writer"], judgement["audience"])].append(judgement)
+        groups[(judgement[by[0]], judgement[by[1]])].append(judgement)
     rows, other, not_in_facts = {}, [], []
     for key, group in groups.items():
         judged = [j for j in group if j["status"] == "ok"]
@@ -313,7 +314,8 @@ check) has already checked every number, so the judge looks only at what the wor
 - **Error**: a statement the facts contradict, or one they do not contain. A
   not-in-the-facts statement counts: in the first runs they were wrong or made-up claims.
 - **Errors per reply**: errors divided by the replies judged. Each distinct reply text is
-  judged once; repeats that copied an earlier text are not judged again.
+  judged once; repeats that copied an earlier text are not judged again. The table by input
+  gives each forecast model its own row: compare runs with other inputs on that table.
 - **Types**: status, direction, reason, unsupported, judged_unknown, overgeneralised
   (true for a part, said of the whole), and other. The types overlap: trust the error
   count more than the split by type.
@@ -361,15 +363,16 @@ def _header(meta: dict[str, Any]) -> list[str]:
     ])
 
 
-def _per_reply_table(summary: dict[str, Any]) -> list[str]:
-    lines = ["## Errors per reply", "",
-             "| Writer | Audience | Replies | Statements | Errors | Per reply | Contradicted | Not in facts "
+def _per_reply_table(summary: dict[str, Any], by: tuple[str, str] = BY_AUDIENCE) -> list[str]:
+    title = "## Errors per reply" + (", by input" if by == BY_INPUT else "")
+    lines = [title, "",
+             f"| {LABELS[by[0]]} | {LABELS[by[1]]} | Replies | Statements | Errors | Per reply | Contradicted | Not in facts "
              "| Main types |", "|---|---|---|---|---|---|---|---|---|"]
-    for (writer, audience), row in summary["rows"].items():
+    for (first, second), row in summary["rows"].items():
         v = row["verdicts"]
         per_reply = f"{row['errors'] / row['judged']:.1f}" if row["judged"] else "-"
         types = ", ".join(f"{t} {n}" for t, n in Counter(row["error_types"]).most_common(3)) or "-"
-        lines.append(f"| {writer} | {audience} | {row['judged']} | {row['statements']} | {row['errors']} "
+        lines.append(f"| {first} | {second} | {row['judged']} | {row['statements']} | {row['errors']} "
                      f"| {per_reply} | {v.get('contradicted', 0)} | {v.get('not_in_facts', 0)} | {types} |")
     return lines + [""]
 
@@ -412,6 +415,8 @@ def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, P
     judgements = counted_judgements(current_judgements(read_judgements(run_dir), judge_writer),
                                     read_records(run_dir))
     summary = summarise_judgements(judgements)
+    summary_by_input = summarise_judgements(judgements, BY_INPUT)
+    by_input = _per_reply_table(summary_by_input, BY_INPUT)
     meta = _meta(run_dir, judge_writer, inputs, moment)
     head = _header(meta)
 
@@ -421,9 +426,9 @@ def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, P
         hand += [f"### {title}", ""]
         hand += [f"- {w} / {a} / {field}: {h.cell(text)}" for w, a, field, text in items] or ["None."]
         hand += [""]
-    full = [*head, *_per_reply_table(summary), *_types_table(summary, _examples(judgements)),
+    full = [*head, *_per_reply_table(summary), *by_input, *_types_table(summary, _examples(judgements)),
             HOW_TO_READ, "## To read by hand", "", *hand]
-    counts = [*head, *_per_reply_table(summary), *_types_table(summary, None), HOW_TO_READ,
+    counts = [*head, *_per_reply_table(summary), *by_input, *_types_table(summary, None), HOW_TO_READ,
               f"The full report lists {len(summary['other'])} statements of type other and "
               f"{len(summary['not_in_facts'])} not in the facts, with their text. It stays in runs/.", ""]
 
@@ -435,6 +440,7 @@ def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, P
     paths[2].write_text(json.dumps({
         "meta": meta,
         "rows": [{"writer": w, "audience": a, **row} for (w, a), row in summary["rows"].items()],
+        "rows_by_input": [{"writer": w, "input": i, **row} for (w, i), row in summary_by_input["rows"].items()],
         "error_types": dict(_type_counts(summary)),
         "other_count": len(summary["other"]), "not_in_facts_count": len(summary["not_in_facts"]),
     }, indent=2))

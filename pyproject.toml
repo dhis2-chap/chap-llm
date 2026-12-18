@@ -7,7 +7,7 @@ name = "chap_llm"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
-    "chap-core",
+    "chap-core>=2.8",  # tests/data files made with chap 2.10 use evaluation format 2
     "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
     "httpx>=0.28",
     "pycountry>=24.6.1",

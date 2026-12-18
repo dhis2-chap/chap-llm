@@ -31,3 +31,21 @@ def lao_large_evaluation():
 def laos_metrics_row():
     """Reference global metrics for the same backtest (metrics.csv, first row)."""
     return pd.read_csv(DATA / "metrics.csv").iloc[0]
+
+
+@pytest.fixture(scope="session")
+def lao_seasonal_median_evaluation():
+    """The same Lao data and backtest as lao_naive_eval.nc, with Chap's built-in seasonal
+    median baseline. See tests/data/README.md."""
+    from chap_llm.adapter.evaluation import load_evaluation
+
+    return load_evaluation(DATA / "lao_seasonal_median_eval.nc")
+
+
+@pytest.fixture(scope="session")
+def lao_simple_multistep_evaluation():
+    """The same Lao data and backtest as lao_naive_eval.nc, with the Model Marketplace's
+    Simple Multistep model using rainfall and mean temperature. See tests/data/README.md."""
+    from chap_llm.adapter.evaluation import load_evaluation
+
+    return load_evaluation(DATA / "lao_simple_multistep_eval.nc")

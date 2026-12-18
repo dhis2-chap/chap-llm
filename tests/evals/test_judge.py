@@ -253,7 +253,7 @@ def test_the_reports_are_named_by_layer_and_judge_and_the_counts_file_has_no_rep
     shared_json = (reports / f"{stem}.json").read_text()
     assert full.startswith(f"# Layer 2 report (LLM judge): {tmp_path.name}")
     for label in ("| Date |", "| Judge |", "| Code |", "| Inputs |", "| Judged |", "## How to read this",
-                  "## Errors per reply", "## Errors by type"):
+                  "## Errors per reply", "## Errors per reply, by input", "## Errors by type"):
         assert label in full and label in counts
     assert JUDGE_PROMPT_VERSION in full
     assert "2 distinct replies (3 before removing copies)" in full

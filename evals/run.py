@@ -1,6 +1,6 @@
 """Eval harness, step 1: generate replies and run the output check on each (CLIM-2178).
 
-    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,anthropic:claude-sonnet-5-5 --repeats 5 --name 2026-12-12_baseline
+    uv run python -m evals.run --writers qwen2.5:3b,phi4-mini,anthropic:claude-sonnet-5-5 --inputs laos_small,lao_large --repeats 5 --name 2026-12-12_naive_model
 
 For every input x audience x writer x repeat it builds the prompt, calls the writer, runs
 the output check, and appends one JSON line to evals/runs/<name>/replies.jsonl. A
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--writers", required=True,
                         help="comma-separated Ollama model names; anthropic:<model> goes to Claude")
-    parser.add_argument("--name", required=True, help="the run folder under evals/runs/, as date and purpose, e.g. 2026-12-12_baseline")
+    parser.add_argument("--name", required=True, help="the run folder under evals/runs/, as date and the Chap model or purpose, e.g. 2026-12-12_naive_model (laos_small and lao_large are both naive-model inputs)")
     parser.add_argument("--inputs", default=",".join(INPUTS), help=f"comma-separated, from: {', '.join(INPUTS)}")
     parser.add_argument("--audiences", default=",".join(AUDIENCES))
     parser.add_argument("--repeats", type=int, default=5)
