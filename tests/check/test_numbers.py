@@ -228,3 +228,27 @@ def test_a_percentage_from_the_facts_counts_only_in_a_sentence_about_what_it_mea
     result = check_reply(reply, "epidemiologist", laos_facts)
     number_problems = [p for p in result.problems if "facts" in p and "strategy" not in p]
     assert ("failed" if number_problems else "ok") == status, number_problems
+
+
+@pytest.fixture(scope="module")
+def lao_large_facts(lao_large_evaluation):
+    """sensitivity_percent 60.0 and specificity_percent 33.2: both percentages exist."""
+    return build_evaluation_facts(lao_large_evaluation, "epidemiologist")
+
+
+@pytest.mark.parametrize("text,status", [
+    # Baseline v2 (FINDINGS 21): qwen2.5:32b wrote this three times and it was a false alarm.
+    ("It correctly identified 357 outbreaks out of 595 (60.0%), but raised 368 false alarms "
+     "out of 551 non-outbreak periods.", "ok"),
+    ("The system identified 60.0% of the outbreaks.", "ok"),
+    ("357 outbreaks out of 595 (60.0%) got a signal, against 368 false alarms.", "ok"),
+    ("It raised 368 false alarms (60.0%).", "failed"),  # 60.0 is sensitivity, not a false-alarm share
+    ("It identified 33.2% of the outbreaks.", "failed"),  # 33.2 is specificity
+])
+def test_identified_and_outbreaks_out_of_are_about_sensitivity(lao_large_facts, text, status):
+    reply = json.dumps({"summary": "Summary.", "sections": [
+        {"heading": h, "body": text if h == "Outbreak detection" else "Text."}
+        for h in ("Accuracy", "Calibration", "Band coverage", "Outbreak detection")]})
+    result = check_reply(reply, "epidemiologist", lao_large_facts)
+    number_problems = [p for p in result.problems if "facts" in p and "strategy" not in p]
+    assert ("failed" if number_problems else "ok") == status, number_problems
