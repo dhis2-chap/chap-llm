@@ -97,7 +97,9 @@ def _percents_for(labelled: list[tuple[re.Pattern[str], set[Decimal]]], *texts: 
 _PERCENT_FIELDS = {
     "interval_coverage": re.compile(
         r"\b(?:coverage|covered|covers?|covering|held|holds?|contain\w*|calibrat\w*)\b", re.IGNORECASE),
-    "sensitivity_percent": re.compile(r"\b(?:sensitivity|caught|detect\w*)\b|\bof (?:the |all )?outbreaks\b", re.IGNORECASE),
+    "sensitivity_percent": re.compile(
+        r"\b(?:sensitivity|caught|detect\w*|identif\w*)\b|\bof (?:the |all )?outbreaks\b|\boutbreaks out of\b",
+        re.IGNORECASE),
     "specificity_percent": re.compile(r"\b(?:specificity|false alarms?|non-outbreaks?)\b|\bwithout an outbreak\b", re.IGNORECASE),
 }
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
