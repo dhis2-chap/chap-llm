@@ -42,7 +42,7 @@ def test_system_prompt_states_core_rules(audience):
     assert '"caveats":' not in system  # code writes the caveats, the schema has no such key
 
 
-@pytest.mark.parametrize("audience,headings", SECTION_HEADINGS.items())
+@pytest.mark.parametrize("audience,headings", SECTION_HEADINGS["evaluation"].items())
 def test_system_prompt_defines_audience_sections(audience, headings):
     _, system, _ = _prompts(audience)
     found = re.findall(r'"heading": "([^"]+)"', system)

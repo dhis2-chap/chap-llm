@@ -36,7 +36,7 @@ COMMON_RULES = """\
   cannot be trusted for."""
 
 # Not for the decision maker: code states the signal policy for that audience
-# (POLICY_STATED_BY_CODE in chap_llm/facts/caveats.py).
+# (POLICY_STATED_BY_CODE in chap_llm/facts/evaluation_caveats.py).
 POLICY_RULE = """\
 - Always state the threshold strategy used for outbreaks and signals: name the
   strategy from the alert_policy in the facts, spelled as it is there (with spaces

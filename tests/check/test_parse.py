@@ -146,7 +146,7 @@ def test_an_extra_key_in_the_reply_fails():
 
 
 def test_an_extra_key_in_a_section_fails():
-    sections = [{"heading": h, "body": "ok", "extra": "x"} for h in SECTION_HEADINGS["district_health_officer"]]
+    sections = [{"heading": h, "body": "ok", "extra": "x"} for h in SECTION_HEADINGS["evaluation"]["district_health_officer"]]
     reply = json.dumps({"summary": "ok", "sections": sections})
     result = parse_reply(reply, "district_health_officer")
     assert result.status == "failed"

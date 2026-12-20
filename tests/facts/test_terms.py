@@ -11,13 +11,19 @@ from chap_core.terminology import load_terminology
 
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
-from chap_llm.facts.caveats import CAVEAT_TEXTS, POLICY_STATED_BY_CODE, build_caveats
-from chap_llm.facts.terms import TERM_FOR_CAVEAT, TERM_FOR_FIELD, WAITING_FOR_CHAP_CORE_SYNC, term_ids
+from chap_llm.facts.caveats import CAVEAT_MODULES, POLICY_STATED_BY_CODE, build_caveats
+from chap_llm.facts.terms import TERM_MODULES, WAITING_FOR_CHAP_CORE_SYNC, term_ids
 from chap_llm.prompt import build_prompt
 from tests.factories import make_result
 
 TERMS = load_terminology().terms
 TERM_IDS = {term["id"] for term in TERMS}
+
+# Facts to check the terms and the prompts against, per result type. A new result type
+# adds one line here.
+SAMPLE_FACTS = {
+    "evaluation": lambda audience: build_evaluation_facts(make_result(), audience),
+}
 
 
 def _fields(value) -> set[str]:
@@ -31,15 +37,24 @@ def _fields(value) -> set[str]:
 # ── every fact is about a known term ──────────────────────────────────────────
 
 
+def test_every_result_type_with_terms_has_sample_facts():
+    assert set(SAMPLE_FACTS) == set(TERM_MODULES)
+
+
+@pytest.mark.parametrize("result_type", TERM_MODULES)
 @pytest.mark.parametrize("audience", AUDIENCES)
-def test_every_field_in_the_facts_has_a_term_decision(audience):
-    fields = _fields(build_evaluation_facts(make_result(), audience))
-    missing = sorted(fields - set(TERM_FOR_FIELD))
-    assert not missing, f"Add these fields to TERM_FOR_FIELD in chap_llm/facts/terms.py: {missing}"
+def test_every_field_in_the_facts_has_a_term_decision(audience, result_type):
+    fields = _fields(SAMPLE_FACTS[result_type](audience))
+    missing = sorted(fields - set(TERM_MODULES[result_type].TERM_FOR_FIELD))
+    assert not missing, f"Add these fields to TERM_FOR_FIELD in chap_llm/facts/{result_type}_terms.py: {missing}"
 
 
-def test_every_caveat_code_has_a_term_decision():
-    assert set(TERM_FOR_CAVEAT) == set(CAVEAT_TEXTS)
+@pytest.mark.parametrize("result_type", sorted({*TERM_MODULES, *CAVEAT_MODULES}))
+def test_every_caveat_code_has_a_term_decision(result_type):
+    assert result_type in TERM_MODULES and result_type in CAVEAT_MODULES, (
+        f"Add both chap_llm/facts/{result_type}_terms.py and {result_type}_caveats.py, and register them."
+    )
+    assert set(TERM_MODULES[result_type].TERM_FOR_CAVEAT) == set(CAVEAT_MODULES[result_type].CAVEAT_TEXTS)
 
 
 def test_every_term_id_is_in_the_team_terminology():
@@ -80,12 +95,14 @@ def _reader_words(text: str) -> str:
 
 
 def _texts():
-    for audience in AUDIENCES:
-        system_prompt, _ = build_prompt(build_evaluation_facts(make_result(), audience), audience)
-        yield f"system prompt ({audience})", system_prompt
-    for code, by_audience in CAVEAT_TEXTS.items():
-        for audience, sentence in by_audience.items():
-            yield f"caveat {code} ({audience})", sentence
+    for result_type, sample_facts in SAMPLE_FACTS.items():
+        for audience in AUDIENCES:
+            system_prompt, _ = build_prompt(sample_facts(audience), audience, result_type=result_type)
+            yield f"{result_type} system prompt ({audience})", system_prompt
+    for result_type, module in CAVEAT_MODULES.items():
+        for code, by_audience in module.CAVEAT_TEXTS.items():
+            for audience, sentence in by_audience.items():
+                yield f"{result_type} caveat {code} ({audience})", sentence
     policy = {"strategy": "percentile", "baseline_years_used": 2, "baseline_years_requested": 5}
     for audience in POLICY_STATED_BY_CODE:
         yield f"policy sentence ({audience})", build_caveats([], audience, alert_policy=policy)[0].text

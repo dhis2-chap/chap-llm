@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from chap_llm.contracts.audience import SECTION_HEADINGS, validate_audience
+from chap_llm.contracts.audience import section_headings, validate_audience
 from chap_llm.facts.caveats import Caveat
 
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -54,31 +54,31 @@ class CheckResult(BaseModel):
     raw_reply: str = Field(repr=False, exclude=True)
 
 
-def parse_reply(reply: str, audience: str) -> CheckResult:
-    """Parse the LLM reply and check its shape for the given audience."""
+def parse_reply(reply: str, audience: str, *, result_type: str = "evaluation") -> CheckResult:
+    """Parse the LLM reply and check its shape for the given audience and result type."""
     aud = validate_audience(audience)
+    expected = section_headings(aud, result_type)
     problems: list[str] = []
 
     data = _parse_json(reply, problems)
-    if isinstance(data, dict) and not SECTION_HEADINGS[aud]:
+    if isinstance(data, dict) and not expected:
         # An audience without sections (the decision maker) may leave the key out:
         # its reply schema has only a summary (chap_llm/check/schema.py).
         data.setdefault("sections", [])
     explanation = _validate_shape(data, problems) if not problems else None
     if explanation is not None:
-        problems.extend(_check_headings(explanation, aud))
+        problems.extend(_check_headings(explanation, aud, expected))
 
     if problems:
         return CheckResult(status="failed", problems=problems, failed_steps=["parse"], raw_reply=reply)
     return CheckResult(status="ok", explanation=explanation, raw_reply=reply)
 
 
-def _check_headings(explanation: Explanation, aud: str) -> list[str]:
-    """The sections must have exactly the headings for this audience, in order.
+def _check_headings(explanation: Explanation, aud: str, expected: tuple[str, ...]) -> list[str]:
+    """The sections must have exactly the expected headings for this audience, in order.
 
     The problem names the expected headings, not the ones found (reply text is never quoted).
     """
-    expected = SECTION_HEADINGS[aud]
     found = tuple(section.heading for section in explanation.sections)
     if found == expected:
         return []

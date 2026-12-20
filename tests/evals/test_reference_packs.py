@@ -166,7 +166,7 @@ def test_the_feedback_table_lists_the_labels_in_the_pack(results, name, audience
 def test_the_form_uses_the_headings_of_the_audiences_output(results, audience):
     form = section(pack(results, "lao_large", audience), "### C. Model answer")
     bold = [line.split("**")[1] for line in form.splitlines() if line.startswith("**")]
-    assert bold == ["Summary", *SECTION_HEADINGS[audience]]
+    assert bold == ["Summary", *SECTION_HEADINGS["evaluation"][audience]]
 
 
 def test_the_pack_says_where_its_data_comes_from(results):

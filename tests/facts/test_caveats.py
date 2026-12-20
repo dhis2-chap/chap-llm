@@ -10,7 +10,15 @@ import pytest
 
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
-from chap_llm.facts.caveats import ALERT_POLICY_CODE, CAVEAT_TEXTS, POLICY_STATED_BY_CODE, Caveat, build_caveats, validate_caveat_codes
+from chap_llm.facts.caveats import (
+    ALERT_POLICY_CODE,
+    CAVEAT_MODULES,
+    CAVEAT_TEXTS,
+    POLICY_STATED_BY_CODE,
+    Caveat,
+    build_caveats,
+    validate_caveat_codes,
+)
 from tests.factories import make_result
 
 # One scenario per code that the facts layer can emit (see the same list in tests/prompt).
@@ -33,28 +41,31 @@ def emitted_codes() -> set[str]:
     return codes
 
 
-def test_every_code_the_facts_layer_can_emit_has_a_sentence_for_every_audience():
+@pytest.mark.parametrize("result_type", CAVEAT_MODULES)
+def test_every_code_has_a_sentence_for_every_audience(result_type):
+    for code, by_audience in CAVEAT_MODULES[result_type].CAVEAT_TEXTS.items():
+        assert set(by_audience) == set(AUDIENCES), (result_type, code)
+
+
+def test_the_evaluation_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
     codes = emitted_codes()
     assert len(codes) >= 11, codes
-    for code in codes:
-        assert set(CAVEAT_TEXTS[code]) == set(AUDIENCES), code
+    assert set(CAVEAT_TEXTS) == codes
 
 
-def test_there_is_no_sentence_for_a_code_that_is_never_emitted():
-    assert set(CAVEAT_TEXTS) == emitted_codes()
-
-
+@pytest.mark.parametrize("result_type", CAVEAT_MODULES)
 @pytest.mark.parametrize("audience", AUDIENCES)
-def test_sentences_are_plain_text_without_digits_or_code_words(audience):
-    for code, by_audience in CAVEAT_TEXTS.items():
+def test_sentences_are_plain_text_without_digits_or_code_words(audience, result_type):
+    for code, by_audience in CAVEAT_MODULES[result_type].CAVEAT_TEXTS.items():
         text = by_audience[audience]
-        assert text.strip() == text and text.endswith("."), (code, audience)
-        assert not re.search(r"\d|_", text), (code, audience)
+        assert text.strip() == text and text.endswith("."), (result_type, code, audience)
+        assert not re.search(r"\d|_", text), (result_type, code, audience)
 
 
-def test_a_sentence_differs_between_audiences_for_at_least_one_code():
+@pytest.mark.parametrize("result_type", CAVEAT_MODULES)
+def test_a_sentence_differs_between_audiences_for_at_least_one_code(result_type):
     """The point of choosing the sentence by audience: not every audience gets the same text."""
-    assert any(len(set(by_audience.values())) > 1 for by_audience in CAVEAT_TEXTS.values())
+    assert any(len(set(by_audience.values())) > 1 for by_audience in CAVEAT_MODULES[result_type].CAVEAT_TEXTS.values())
 
 
 @pytest.mark.parametrize("audience", AUDIENCES)

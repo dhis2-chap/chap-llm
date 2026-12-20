@@ -13,12 +13,12 @@ missing ``sections`` as an empty list for that audience.
 
 from __future__ import annotations
 
-from chap_llm.contracts.audience import SECTION_HEADINGS, validate_audience
+from chap_llm.contracts.audience import section_headings
 
 
-def explanation_json_schema(audience: str) -> dict:
+def explanation_json_schema(audience: str, *, result_type: str = "evaluation") -> dict:
     """JSON Schema for ``{"summary", "sections": [{"heading", "body"}]}``. No caveats: code writes them."""
-    headings = list(SECTION_HEADINGS[validate_audience(audience)])
+    headings = list(section_headings(audience, result_type))
     if not headings:  # the decision maker: no sections at all
         return {
             "type": "object",

@@ -7,7 +7,7 @@ from chap_llm.check.schema import explanation_json_schema
 from chap_llm.contracts.audience import AUDIENCES, SECTION_HEADINGS
 
 
-WITH_SECTIONS = [audience for audience in AUDIENCES if SECTION_HEADINGS[audience]]
+WITH_SECTIONS = [audience for audience in AUDIENCES if SECTION_HEADINGS["evaluation"][audience]]
 
 
 @pytest.mark.parametrize("audience", WITH_SECTIONS)
@@ -37,7 +37,7 @@ def test_no_extra_keys_are_allowed_at_any_level(audience):
 @pytest.mark.parametrize("audience", WITH_SECTIONS)
 def test_headings_are_limited_to_the_ones_for_the_audience(audience):
     heading = explanation_json_schema(audience)["properties"]["sections"]["items"]["properties"]["heading"]
-    assert heading["enum"] == list(SECTION_HEADINGS[audience])
+    assert heading["enum"] == list(SECTION_HEADINGS["evaluation"][audience])
 
 
 def test_the_schema_uses_no_length_or_count_limits():
