@@ -7,8 +7,9 @@ every time.
 
 Each result type has its own module, ``<result type>/caveats.py``, with:
 - ``CAVEAT_TEXTS``: caveat code -> audience -> sentence;
-- ``caveat_sentences(codes, audience, alert_policy)``: the ``(code, sentence)`` pairs for
-  codes and an audience that are already validated.
+- ``caveat_sentences(codes, audience, facts)``: the ``(code, sentence)`` pairs for codes
+  and an audience that are already validated. It reads anything else it needs (for
+  evaluation, the signal policy) from ``facts`` itself, so this module stays shared.
 Register the module in ``CAVEAT_MODULES`` with one line. The tests in
 ``tests/facts/test_caveats.py`` check every registered module.
 """
@@ -65,19 +66,19 @@ def validate_caveat_codes(codes: Any, result_type: str = "evaluation") -> list[s
 def build_caveats(
     codes: Any,
     audience: str,
-    alert_policy: dict[str, Any] | None = None,
+    facts: dict[str, Any] | None = None,
     *,
     result_type: str = "evaluation",
 ) -> list[Caveat]:
     """The sentences for these codes, in the same order, for this audience and result type.
 
     For evaluation, an audience in ``POLICY_STATED_BY_CODE`` first gets a sentence about
-    how outbreaks were defined (code ``alert_policy``), built from ``alert_policy`` in the
-    facts, and ``short_baseline`` is left out because that sentence already gives the years.
+    how outbreaks were defined (code ``alert_policy``), built from the signal policy in
+    ``facts``, and ``short_baseline`` is left out because that sentence already gives the years.
     Raises ValueError for an unknown audience or bad codes: a caveat must never be
     dropped silently. Raises NotImplementedError for a result type that is not built yet.
     """
     aud = validate_audience(audience)
     codes = validate_caveat_codes(codes, result_type)
-    sentences = _caveats_module(result_type).caveat_sentences(codes, aud, alert_policy)
+    sentences = _caveats_module(result_type).caveat_sentences(codes, aud, facts or {})
     return [Caveat(code=code, text=text) for code, text in sentences]

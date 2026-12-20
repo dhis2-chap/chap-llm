@@ -103,8 +103,13 @@ SHORT = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_year
 FULL = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_years_used": 5}
 
 
+def policy_facts(policy):
+    """Facts with this signal policy, where the evaluation facts keep it."""
+    return {"outbreak_detection": {"alert_policy": policy}}
+
+
 def test_the_decision_maker_gets_the_policy_sentence_first():
-    caveats = build_caveats(["backtest_only"], "decision_maker", alert_policy=SHORT)
+    caveats = build_caveats(["backtest_only"], "decision_maker", facts=policy_facts(SHORT))
     assert caveats[0] == Caveat(
         code="alert_policy",
         text=(
@@ -116,7 +121,7 @@ def test_the_decision_maker_gets_the_policy_sentence_first():
 
 
 def test_the_policy_sentence_when_all_requested_years_were_used():
-    caveats = build_caveats([], "decision_maker", alert_policy=FULL)
+    caveats = build_caveats([], "decision_maker", facts=policy_facts(FULL))
     assert caveats == [Caveat(
         code="alert_policy",
         text="Outbreaks were defined with a percentile threshold based on 5 years of past data.",
@@ -125,18 +130,18 @@ def test_the_policy_sentence_when_all_requested_years_were_used():
 
 def test_the_policy_sentence_replaces_short_baseline_for_the_decision_maker():
     """Both would say the same thing: the policy sentence gives the years and the warning."""
-    caveats = build_caveats(["backtest_only", "short_baseline"], "decision_maker", alert_policy=SHORT)
+    caveats = build_caveats(["backtest_only", "short_baseline"], "decision_maker", facts=policy_facts(SHORT))
     assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]
 
 
 def test_short_baseline_stays_for_the_decision_maker_without_an_alert_policy():
-    caveats = build_caveats(["short_baseline"], "decision_maker", alert_policy=None)
+    caveats = build_caveats(["short_baseline"], "decision_maker", facts={})
     assert [c.code for c in caveats] == ["short_baseline"]
 
 
 def test_one_year_is_singular():
     one = {"strategy": "percentile", "baseline_years_requested": 1, "baseline_years_used": 1}
-    assert build_caveats([], "decision_maker", alert_policy=one)[0].text == (
+    assert build_caveats([], "decision_maker", facts=policy_facts(one))[0].text == (
         "Outbreaks were defined with a percentile threshold based on 1 year of past data."
     )
 
@@ -147,9 +152,9 @@ def test_the_policy_code_has_no_entry_in_the_fixed_sentences():
 
 
 def test_no_policy_sentence_without_an_alert_policy():
-    assert build_caveats([], "decision_maker", alert_policy=None) == []
+    assert build_caveats([], "decision_maker", facts={}) == []
 
 
 @pytest.mark.parametrize("audience", [a for a in AUDIENCES if a not in POLICY_STATED_BY_CODE])
 def test_other_audiences_state_the_policy_themselves(audience):
-    assert build_caveats([], audience, alert_policy=SHORT) == []
+    assert build_caveats([], audience, facts=policy_facts(SHORT)) == []

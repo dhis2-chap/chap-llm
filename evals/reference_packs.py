@@ -320,7 +320,7 @@ def _policy_rows(facts: dict[str, Any]) -> list[str]:
 
 
 def _added_by_code(facts: dict[str, Any], audience: str) -> list[str]:
-    caveats = build_caveats(facts["caveats"], audience, facts["outbreak_detection"]["alert_policy"])
+    caveats = build_caveats(facts["caveats"], audience, facts)
     return (["## Added by code (do not write these, but check them in part D)", ""]
             + [f"- {caveat.text}" for caveat in caveats] + [""])
 

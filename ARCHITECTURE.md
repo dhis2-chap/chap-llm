@@ -75,6 +75,7 @@ Every LLM endpoint returns an `ExplanationResponse` (`chap_llm/contracts/respons
 
 ```python
 class ExplanationResponse(BaseModel):
+    schema_version: Literal["0.1"]  # 0.1: caveats are a list of {code, text} written by code
     audience: Audience             # contracts/audience.py
     result_type: ResultType        # contracts/result_type.py: "evaluation", "xai" or "alarm"
     explanation: dict              # structured JSON produced by the LLM (see Prompt section)
@@ -177,7 +178,7 @@ The reply has no `caveats` field. Code writes the caveats (see "Caveats" below),
 
 ### Caveats
 
-Caveats are written by code, not by the LLM (decision 2026-12-07). The facts layer lists the codes that apply (`facts["caveats"]`, for example `short_baseline`). `chap_llm.facts.caveats.build_caveats(codes, audience, alert_policy, *, result_type="evaluation")` turns each code into one fixed sentence in the audience's wording. `check_reply` attaches them to the result when the reply is ok.
+Caveats are written by code, not by the LLM (decision 2026-12-07). The facts layer lists the codes that apply (`facts["caveats"]`, for example `short_baseline`). `chap_llm.facts.caveats.build_caveats(codes, audience, facts, *, result_type="evaluation")` turns each code into one fixed sentence in the audience's wording. Each result type's caveats module reads what else it needs from `facts` (for evaluation, the signal policy), so the shared code knows no result type's fields. `check_reply` attaches them to the result when the reply is ok.
 
 ```json
 "caveats": [
@@ -189,7 +190,7 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 - The decision maker reply is a two-sentence summary, so code also writes how outbreaks were defined as its first caveat (code `alert_policy`, with the baseline years from the facts), and the output check does not ask the reply to state it. This sentence is computed, so it is not in `CAVEAT_TEXTS`, and it replaces `short_baseline` for that audience.
 - Every code the facts layer can emit needs a sentence for every audience. A test enforces it.
 - The sentences for each result type are in their own module (`facts/evaluation/caveats.py`), registered in `CAVEAT_MODULES` in `facts/caveats.py`.
-- This replaces the earlier `caveats` string written by the LLM and the output check step that looked for words about each code. The shape of `caveats` changed from a string to a list, so this needs a `schema_version` bump once `ExplanationResponse` exists.
+- This replaces the earlier `caveats` string written by the LLM and the output check step that looked for words about each code. The shape of `caveats` changed from a string to a list, so `ExplanationResponse` starts at `schema_version` 0.1.
 
 ### Rules enforced in the system prompt (and re-checked by the output check)
 

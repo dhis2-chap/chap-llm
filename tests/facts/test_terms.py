@@ -105,7 +105,7 @@ def _texts():
                 yield f"{result_type} caveat {code} ({audience})", sentence
     policy = {"strategy": "percentile", "baseline_years_used": 2, "baseline_years_requested": 5}
     for audience in POLICY_STATED_BY_CODE:
-        yield f"policy sentence ({audience})", build_caveats([], audience, alert_policy=policy)[0].text
+        yield f"policy sentence ({audience})", build_caveats([], audience, {"outbreak_detection": {"alert_policy": policy}})[0].text
 
 
 TEXTS = list(_texts())

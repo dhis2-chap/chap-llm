@@ -92,14 +92,16 @@ POLICY_STATED_BY_CODE = frozenset({"decision_maker"})
 ALERT_POLICY_CODE = "alert_policy"
 
 
-def caveat_sentences(codes: list[str], audience: str, alert_policy: dict[str, Any] | None) -> list[tuple[str, str]]:
+def caveat_sentences(codes: list[str], audience: str, facts: dict[str, Any]) -> list[tuple[str, str]]:
     """``(code, sentence)`` pairs for these known codes, in the same order, for this audience.
 
     For an audience in ``POLICY_STATED_BY_CODE``, a sentence about how outbreaks were
-    defined (code ``alert_policy``) comes first, built from ``alert_policy`` in the facts,
+    defined (code ``alert_policy``) comes first, built from the signal policy in the facts
+    (``facts["outbreak_detection"]["alert_policy"]``),
     and ``short_baseline`` is left out because that sentence already gives the years.
     The codes and the audience are already validated by ``build_caveats``.
     """
+    alert_policy = (facts.get("outbreak_detection") or {}).get("alert_policy")
     sentences = []
     if audience in POLICY_STATED_BY_CODE and alert_policy:
         sentences.append((ALERT_POLICY_CODE, _policy_sentence(alert_policy)))

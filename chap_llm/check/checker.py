@@ -28,15 +28,17 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any], *, result_type
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
     codes in ``facts["caveats"]`` (in the audience's wording) are attached to the result.
     Bad caveat codes in the facts are a bug and raise ValueError, whatever the reply is.
-    A result type that is not built yet raises NotImplementedError.
+    A result type that is not built yet raises NotImplementedError. Facts that name a
+    different result type raise ValueError, as in ``build_prompt``.
 
     Known gap: for the decision maker, nothing checks that the reply leaves the signal
     policy out. A reply that states it differently from the code-written sentence can
     pass if its numbers are in the facts (for example "a 5-year baseline").
     """
     run_steps = for_result_type(_CHECK_STEPS, result_type, "check steps")
-    alert_policy = (facts.get("outbreak_detection") or {}).get("alert_policy")
-    caveats = build_caveats(facts.get("caveats", []), audience, alert_policy, result_type=result_type)
+    if "result_type" in facts and facts["result_type"] != result_type:
+        raise ValueError(f"Expected {result_type} facts, got {facts['result_type']!r}.")
+    caveats = build_caveats(facts.get("caveats", []), audience, facts, result_type=result_type)
 
     result = parse_reply(reply, audience, result_type=result_type)
     if result.status == "failed":

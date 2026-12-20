@@ -95,7 +95,7 @@ def test_every_fact_value_is_in_its_part_of_the_sheet(results, name, audience):
 def test_the_sentences_added_by_code_are_the_ones_readers_see(results, name, audience):
     facts = build_evaluation_facts(results[name], audience)
     added = section(pack(results, name, audience), "## Added by code")
-    for caveat in build_caveats(facts["caveats"], audience, facts["outbreak_detection"]["alert_policy"]):
+    for caveat in build_caveats(facts["caveats"], audience, facts):
         assert f"- {caveat.text}" in added
 
 
