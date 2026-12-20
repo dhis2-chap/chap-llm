@@ -22,25 +22,21 @@ from typing import Any
 from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.contracts.evaluation import EvaluationResult
-from chap_llm.facts import _thresholds as t
+from chap_llm.facts.evaluation import _thresholds as t
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.facts.caveats import build_caveats
 from chap_llm.llm.example_data import is_approved_example
-from chap_llm.prompt import (
-    evaluation_decision_maker,
-    evaluation_district_health_officer,
-    evaluation_epidemiologist,
-)
-from chap_llm.prompt._shared import OUTPUT_SCHEMA_HEADER
+from chap_llm.prompt.evaluation import decision_maker, district_health_officer, epidemiologist
+from chap_llm.prompt.evaluation.shared import OUTPUT_SCHEMA_HEADER
 from evals.edge_cases import make_edge_cases
 from evals.inputs import APPROVED_LIST, INPUTS
 
 PACKS = Path(__file__).resolve().parent / "reference_group" / "packs"
 
 PROMPTS = {
-    "epidemiologist": evaluation_epidemiologist.SYSTEM_PROMPT,
-    "district_health_officer": evaluation_district_health_officer.SYSTEM_PROMPT,
-    "decision_maker": evaluation_decision_maker.SYSTEM_PROMPT,
+    "epidemiologist": epidemiologist.SYSTEM_PROMPT,
+    "district_health_officer": district_health_officer.SYSTEM_PROMPT,
+    "decision_maker": decision_maker.SYSTEM_PROMPT,
 }
 
 # Who reads the explanation, written from each audience's prompt.

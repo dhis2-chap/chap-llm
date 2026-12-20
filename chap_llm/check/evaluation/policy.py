@@ -1,6 +1,6 @@
 """Output check, step 5: the threshold strategy and baseline years must be stated.
 
-The prompt rule (POLICY_RULE in chap_llm/prompt/_shared.py, not for the decision maker)
+The prompt rule (POLICY_RULE in chap_llm/prompt/evaluation/shared.py, not for the decision maker)
 is: name the threshold strategy from alert_policy in the facts, and when
 baseline_years_used is lower than baseline_years_requested, write both numbers in one
 sentence. This checks two things:
@@ -23,8 +23,8 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from chap_llm.check.numbers import numbers_in_text, text_fields
-from chap_llm.check.parse import Explanation
+from chap_llm.check.evaluation.numbers import numbers_in_text
+from chap_llm.check.parse import Explanation, text_fields
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _ABOUT_BASELINE = re.compile(r"baseline|years?", re.IGNORECASE)

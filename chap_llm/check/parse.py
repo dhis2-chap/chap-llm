@@ -54,6 +54,14 @@ class CheckResult(BaseModel):
     raw_reply: str = Field(repr=False, exclude=True)
 
 
+def text_fields(explanation: Explanation):
+    """(where, text) for the summary and every section heading and body, for the check steps."""
+    yield "summary", explanation.summary
+    for i, section in enumerate(explanation.sections):
+        yield f"sections.{i}.heading", section.heading
+        yield f"sections.{i}.body", section.body
+
+
 def parse_reply(reply: str, audience: str, *, result_type: str = "evaluation") -> CheckResult:
     """Parse the LLM reply and check its shape for the given audience and result type."""
     aud = validate_audience(audience)

@@ -22,7 +22,7 @@ from chap_llm.contracts.evaluation import (
     MetricSet,
     OutbreakMetrics,
 )
-from chap_llm.facts import _thresholds as t
+from chap_llm.facts.evaluation import _thresholds as t
 
 DECIMALS = 3
 _EPS = 1e-9  # float slack so values exactly on a band edge stay inside it

@@ -9,7 +9,7 @@ from chap_llm.check import check_reply
 from tests.check.helpers import epidemiologist_sections
 from chap_llm.facts import build_evaluation_facts
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parents[1] / "data"
 
 
 def facts_with(policy):

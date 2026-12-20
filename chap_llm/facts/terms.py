@@ -4,7 +4,7 @@ The one source of the team's terms is ``terminology.yaml`` in dhis2-chap/user-st
 chap-core keeps a synced copy (``chap_core.terminology``), and chap-llm reads that copy;
 it never syncs the file itself.
 
-Each result type has its own module, ``<result type>_terms.py``, with two tables:
+Each result type has its own module, ``<result type>/terms.py``, with two tables:
 ``TERM_FOR_FIELD`` (field name in the facts -> term id, or None) and ``TERM_FOR_CAVEAT``
 (caveat code -> term id, or None). Register the module in ``TERM_MODULES`` with one line.
 The tests in ``tests/facts/test_terms.py`` check every registered module.
@@ -15,7 +15,7 @@ from __future__ import annotations
 from types import ModuleType
 
 from chap_llm.contracts.result_type import ResultType
-from chap_llm.facts import evaluation_terms
+from chap_llm.facts.evaluation import terms as evaluation_terms
 
 # Result type -> its terms module. A result type with no entry is not built yet.
 TERM_MODULES: dict[ResultType, ModuleType] = {

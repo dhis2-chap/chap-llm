@@ -21,8 +21,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from chap_llm.check.numbers import text_fields
-from chap_llm.check.parse import Explanation
+from chap_llm.check.parse import Explanation, text_fields
 
 # lower-case words joined by underscores: low_error, crps_norm, short_baseline
 _SNAKE_WORD = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b")

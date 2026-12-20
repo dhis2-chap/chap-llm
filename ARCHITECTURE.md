@@ -134,11 +134,12 @@ from chap_core.assessment.thresholds.percentile import filter_to_baseline
 
 ```
 chap_llm/prompt/
-    evaluation_epidemiologist.py    SYSTEM_PROMPT for epidemiologist audience
-    evaluation_district_health_officer.py  SYSTEM_PROMPT for district health officer audience
-    evaluation_decision_maker.py    SYSTEM_PROMPT for decision maker audience
-    _shared.py                      rules/glossary/output-rule text identical across audiences (no conditionals)
     builder.py                      build_prompt(facts, audience, *, result_type="evaluation") → (system_prompt, user_prompt)
+    evaluation/
+        epidemiologist.py           SYSTEM_PROMPT for epidemiologist audience
+        district_health_officer.py  SYSTEM_PROMPT for district health officer audience
+        decision_maker.py           SYSTEM_PROMPT for decision maker audience
+        shared.py                   rules/glossary/output-rule text identical across audiences (no conditionals)
 ```
 
 Three separate system prompt files — one per audience. Audiences differ enough in tone, detail level, and output structure that shared templates with conditionals would be harder to read and maintain.
@@ -187,7 +188,7 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 - The same code and audience always give the same text. An empty list means no caveats apply.
 - The decision maker reply is a two-sentence summary, so code also writes how outbreaks were defined as its first caveat (code `alert_policy`, with the baseline years from the facts), and the output check does not ask the reply to state it. This sentence is computed, so it is not in `CAVEAT_TEXTS`, and it replaces `short_baseline` for that audience.
 - Every code the facts layer can emit needs a sentence for every audience. A test enforces it.
-- The sentences for each result type are in their own module (`facts/evaluation_caveats.py`), registered in `CAVEAT_MODULES` in `facts/caveats.py`.
+- The sentences for each result type are in their own module (`facts/evaluation/caveats.py`), registered in `CAVEAT_MODULES` in `facts/caveats.py`.
 - This replaces the earlier `caveats` string written by the LLM and the output check step that looked for words about each code. The shape of `caveats` changed from a string to a list, so this needs a `schema_version` bump once `ExplanationResponse` exists.
 
 ### Rules enforced in the system prompt (and re-checked by the output check)
@@ -201,11 +202,13 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 
 ```
 chap_llm/check/
+    checker.py            check_reply(reply, audience, facts, *, result_type="evaluation") → CheckResult
     parse.py              parse_reply(reply, audience, *, result_type="evaluation") → CheckResult: valid JSON, right headings
     schema.py             explanation_json_schema(audience, *, result_type="evaluation"): the reply schema for the LLM server
-    evaluation_steps.py   the evaluation steps: numbers, counts, statuses, names, policy
-    checker.py            check_reply(reply, audience, facts, *, result_type="evaluation") → CheckResult
-    numbers.py, counts.py, statuses.py, names.py, policy.py   one check step each
+    statuses.py, names.py steps that work for any result type: status words and place names
+    evaluation/
+        steps.py          the evaluation steps: numbers, counts, statuses, names, policy
+        numbers.py, counts.py, policy.py   steps that read evaluation fields (bands, outbreak counts, signal policy)
 ```
 
 `check_reply` parses the reply first. If that passes, it runs the check steps for the result type, chosen in a small registry in `checker.py`, and reports every problem at once. When the reply is ok, it attaches the caveats written by code.
@@ -227,15 +230,16 @@ The team's terms have one source: `terminology.yaml` in [dhis2-chap/user-stories
 
 - **What the reader sees uses the terms.** Prompts, the glossary for the LLM and the caveat sentences say "signal" and "signal policy" (not alert), "the model" (not the system), "the 80% band" and "the 50% band" (not 10-90 and 25-75), and "years of past data" (baseline means a baseline model).
 - **Field names may follow chap-core's code**, where chap-core still says alert: `alert_policy`, `n_alerts`. If chap-core renames them (CLIM-1560), chap-llm follows.
-- **`chap_llm/facts/<result type>_terms.py`** (for now `evaluation_terms.py`) maps every field in the facts and every caveat code to a term id, or to `None` when no team term applies. `facts/terms.py` collects these modules in `TERM_MODULES`. `tests/facts/test_terms.py` checks, for every registered result type, that every field and code has an entry, that every id is in `chap_core.terminology`, and that the prompts and caveat sentences use the terms and never a name the terms avoid.
+- **`chap_llm/facts/<result type>/terms.py`** (for now `facts/evaluation/terms.py`) maps every field in the facts and every caveat code to a term id, or to `None` when no team term applies. `facts/terms.py` collects these modules in `TERM_MODULES`. `tests/facts/test_terms.py` checks, for every registered result type, that every field and code has an entry, that every id is in `chap_core.terminology`, and that the prompts and caveat sentences use the terms and never a name the terms avoid.
 - Ids merged in user-stories but not yet synced to chap-core wait in `WAITING_FOR_CHAP_CORE_SYNC`. A test fails once they arrive, so the list is emptied.
 
 ## Parallel work
 
 Evaluation, XAI and alarm can be built at the same time, each by its own person or agent.
 
-- A new result type is added as new files only: its contract, adapter, facts, `<type>_terms.py`, `<type>_caveats.py`, prompts and check steps.
-- Each new file is registered with one entry in its registry: `SECTION_HEADINGS` (`contracts/audience.py`), the prompt registry (`prompt/builder.py`), the check steps (`check/checker.py`), `CAVEAT_MODULES` (`facts/caveats.py`), `TERM_MODULES` (`facts/terms.py`) and `SAMPLE_FACTS` (`tests/facts/test_terms.py`).
+- A new result type is added as new files only. A layer with one file per result type stays flat; a layer with several gets a folder per type. Shared code (registries, parsing, steps that work for any result type) stays at the layer root.
+- A lane owns `contracts/<type>.py`, `adapter/<type>.py`, `facts/<type>/` (facts, `terms.py`, `caveats.py`), `prompt/<type>/`, `check/<type>/`, and the same folders under `tests/`.
+- It adds one registry entry in each shared file: `SECTION_HEADINGS` (`contracts/audience.py`), the prompt registry (`prompt/builder.py`), the check steps (`check/checker.py`), `CAVEAT_MODULES` (`facts/caveats.py`), `TERM_MODULES` (`facts/terms.py`) and `SAMPLE_FACTS` (`tests/facts/test_terms.py`).
 - The contract and a hand-made factory for it are agreed first. The other files are built against them.
 - Each lane owns its files. A change to a shared file is agreed first.
 
@@ -334,14 +338,14 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 2. REST API or CLI or both as the delivery mechanism for chap_llm.
 3. Which local LLM backends and models do we recommend for production (Ollama/Mistral, vLLM, other)?
 4. LIME: should chap_llm call `explain_lime()` itself, or consume pre-computed output?
-5. **Context-dependent thresholds (CLIM-1881).** Classification bands in `_thresholds.py` are currently global constants. Whether one set of bands fits all diseases (malaria vs dengue), countries, and temporal resolutions (weekly vs monthly) is an open question for the reference group. If context-dependent thresholds are needed, the classifiers in `facts/evaluation.py` will need to accept a context parameter. The current design supports this change without touching the contract or prompt layers.
+5. **Context-dependent thresholds (CLIM-1881).** Classification bands in `facts/evaluation/_thresholds.py` are currently global constants. Whether one set of bands fits all diseases (malaria vs dengue), countries, and temporal resolutions (weekly vs monthly) is an open question for the reference group. If context-dependent thresholds are needed, the classifiers in `facts/evaluation/facts.py` will need to accept a context parameter. The current design supports this change without touching the contract or prompt layers.
 
 ## Status
 
 - [X] chap-core v2.7.0.dev0 installed from clone; example evaluation run
 - [X] `load_evaluation()` — global, per-location, per-horizon metrics, signal data, metadata
 - [X] Tests: global metrics match `metrics.csv`; per-location averages match global; `specificity=None` case; short-baseline flag
-- [X] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/_thresholds.py` are provisional
+- [X] Facts layer for evaluation (all three audiences) — `chap_llm/facts/`; bands in `facts/evaluation/_thresholds.py` are provisional
 - [X] Prompt templates (all three audiences) — `chap_llm/prompt/`
 - [X] Provider-agnostic LLM client
 - [X] Output check (`check_reply`)

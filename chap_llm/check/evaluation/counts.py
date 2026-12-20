@@ -19,8 +19,7 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from chap_llm.check.numbers import text_fields
-from chap_llm.check.parse import Explanation
+from chap_llm.check.parse import Explanation, text_fields
 
 # Written-out labels: the number comes right before them ("1 false alarm").
 _PHRASES = {

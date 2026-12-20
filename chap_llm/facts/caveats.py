@@ -5,7 +5,7 @@ turns each code into one fixed sentence for the audience. The LLM does not write
 caveats, so none can be dropped or reworded, and the same code gives the same text
 every time.
 
-Each result type has its own module, ``<result type>_caveats.py``, with:
+Each result type has its own module, ``<result type>/caveats.py``, with:
 - ``CAVEAT_TEXTS``: caveat code -> audience -> sentence;
 - ``caveat_sentences(codes, audience, alert_policy)``: the ``(code, sentence)`` pairs for
   codes and an audience that are already validated.
@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from chap_llm.contracts.audience import validate_audience
 from chap_llm.contracts.result_type import ResultType, for_result_type
-from chap_llm.facts import evaluation_caveats
+from chap_llm.facts.evaluation import caveats as evaluation_caveats
 
 # Result type -> its caveats module. A result type with no entry is not built yet.
 CAVEAT_MODULES: dict[ResultType, ModuleType] = {

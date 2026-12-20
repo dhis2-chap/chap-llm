@@ -46,13 +46,13 @@ def test_every_result_type_with_terms_has_sample_facts():
 def test_every_field_in_the_facts_has_a_term_decision(audience, result_type):
     fields = _fields(SAMPLE_FACTS[result_type](audience))
     missing = sorted(fields - set(TERM_MODULES[result_type].TERM_FOR_FIELD))
-    assert not missing, f"Add these fields to TERM_FOR_FIELD in chap_llm/facts/{result_type}_terms.py: {missing}"
+    assert not missing, f"Add these fields to TERM_FOR_FIELD in chap_llm/facts/{result_type}/terms.py: {missing}"
 
 
 @pytest.mark.parametrize("result_type", sorted({*TERM_MODULES, *CAVEAT_MODULES}))
 def test_every_caveat_code_has_a_term_decision(result_type):
     assert result_type in TERM_MODULES and result_type in CAVEAT_MODULES, (
-        f"Add both chap_llm/facts/{result_type}_terms.py and {result_type}_caveats.py, and register them."
+        f"Add both chap_llm/facts/{result_type}/terms.py and {result_type}/caveats.py, and register them."
     )
     assert set(TERM_MODULES[result_type].TERM_FOR_CAVEAT) == set(CAVEAT_MODULES[result_type].CAVEAT_TEXTS)
 

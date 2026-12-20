@@ -83,7 +83,7 @@ licence was not checked), and it asks users to cite:
    ```
    About 25 s. The warnings about unused columns are expected: the naive model ignores
    the climate columns and population.
-4. Run `uv run pytest tests/facts/test_lao_large_evaluation.py`, then replace the hash in
+4. Run `uv run pytest tests/facts/evaluation/test_lao_large_evaluation.py`, then replace the hash in
    `example_hashes.txt` (a regenerated file has a new hash and must be approved again).
 
 **Why 24 splits:** the forecasts then cover 2008-11 to 2010-12, a low year, a normal
@@ -176,4 +176,4 @@ because they come from the reported cases alone):
 | Specificity | 0.995, high | 0.301, low |
 | Caveats | backtest_only, thresholds_unvalidated | backtest_only, thresholds_unvalidated |
 
-Tests: `tests/facts/test_more_forecast_models.py`.
+Tests: `tests/facts/evaluation/test_more_forecast_models.py`.

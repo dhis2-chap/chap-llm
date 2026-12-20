@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from chap_llm.check.counts import check_counts
+from chap_llm.check.evaluation.counts import check_counts
+from chap_llm.check.evaluation.numbers import check_numbers
+from chap_llm.check.evaluation.policy import check_policy
 from chap_llm.check.names import check_names
-from chap_llm.check.numbers import check_numbers
 from chap_llm.check.parse import Explanation
-from chap_llm.check.policy import check_policy
 from chap_llm.check.statuses import check_statuses
-from chap_llm.facts.evaluation_caveats import POLICY_STATED_BY_CODE
+from chap_llm.facts.evaluation.caveats import POLICY_STATED_BY_CODE
 
 
 def evaluation_check_steps(explanation: Explanation, facts: dict[str, Any], audience: str) -> dict[str, list[str]]:

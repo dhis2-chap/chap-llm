@@ -21,7 +21,7 @@ from chap_llm.facts.caveats import (
 )
 from tests.factories import make_result
 
-# One scenario per code that the facts layer can emit (see the same list in tests/prompt).
+# One scenario per code that the facts layer can emit (see the same list in tests/prompt/evaluation).
 SCENARIOS = [
     dict(),
     dict(baseline_used=2, version=None),
