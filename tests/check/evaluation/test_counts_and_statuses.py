@@ -1,4 +1,5 @@
-"""Tests for output check steps 3 and 4: outbreak counts and status words."""
+"""Tests for the evaluation count check (tp, fp, fn, tn), and real evaluation replies
+against the counts and statuses together."""
 
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ from chap_llm.check import check_reply
 from tests.check.helpers import epidemiologist_sections
 from chap_llm.facts import build_evaluation_facts
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parents[1] / "data"
 
 FACTS = {
     "audience": "epidemiologist",
@@ -60,26 +61,7 @@ def test_counts_are_not_checked_when_the_facts_have_none():
     assert check_reply(reply, "decision_maker", {"n": 3, "outbreak_detection": {"counts": None}}).status == "ok"
 
 
-# ── statuses ──────────────────────────────────────────────────────────────────
-
-def test_status_codes_and_field_names_from_the_facts_pass():
-    result = check(body="The error is low_error (crps_norm 0.123), coverage well_calibrated, see short_baseline.")
-    assert result.status == "ok", result.problems
-
-
-def test_an_invented_status_is_caught():
-    result = check(body="The error level is high_error.")
-    assert result.problems == ["sections.0.body: a snake_case word is not a status, code or field in the facts."]
-
-
-def test_each_invented_status_is_reported_once_per_field():
-    result = check(body="high_error, high_error and bad_coverage.")
-    assert len(result.problems) == 2
-
-
-def test_ordinary_words_are_not_statuses():
-    assert check(body="The model has low error and is well calibrated.").status == "ok"
-
+# The status tests are in tests/check/test_statuses.py (the status check is shared).
 
 # ── real replies against the real Laos facts (needs chap-core installed) ──────
 

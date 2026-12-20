@@ -65,7 +65,7 @@ LOCAL_TRACES = (b"127.0.0.1", b"localhost", b"0.0.0.0", b"192.168.", b"/Users/",
 def test_no_file_holds_a_local_address_or_path():
     """chap stores the address of a chapkit service in the file; it was replaced. The bytes
     are checked, not only the attributes: netCDF keeps a replaced attribute's old bytes."""
-    data = Path(__file__).parents[1] / "data"
+    data = Path(__file__).parents[2] / "data"
     for name in ("lao_naive_eval.nc", "lao_seasonal_median_eval.nc", "lao_simple_multistep_eval.nc"):
         content = (data / name).read_bytes()
         for trace in LOCAL_TRACES:

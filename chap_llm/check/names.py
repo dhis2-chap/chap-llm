@@ -47,8 +47,7 @@ from typing import Any
 
 import pycountry
 
-from chap_llm.check.numbers import text_fields
-from chap_llm.check.parse import Explanation
+from chap_llm.check.parse import Explanation, text_fields
 
 _MODEL = "en_core_web_sm"
 _PLACE_LABELS = {"GPE", "LOC", "FAC"}

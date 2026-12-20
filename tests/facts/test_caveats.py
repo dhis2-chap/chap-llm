@@ -10,10 +10,18 @@ import pytest
 
 from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
-from chap_llm.facts.caveats import ALERT_POLICY_CODE, CAVEAT_TEXTS, POLICY_STATED_BY_CODE, Caveat, build_caveats, validate_caveat_codes
+from chap_llm.facts.caveats import (
+    ALERT_POLICY_CODE,
+    CAVEAT_MODULES,
+    CAVEAT_TEXTS,
+    POLICY_STATED_BY_CODE,
+    Caveat,
+    build_caveats,
+    validate_caveat_codes,
+)
 from tests.factories import make_result
 
-# One scenario per code that the facts layer can emit (see the same list in tests/prompt).
+# One scenario per code that the facts layer can emit (see the same list in tests/prompt/evaluation).
 SCENARIOS = [
     dict(),
     dict(baseline_used=2, version=None),
@@ -33,28 +41,31 @@ def emitted_codes() -> set[str]:
     return codes
 
 
-def test_every_code_the_facts_layer_can_emit_has_a_sentence_for_every_audience():
+@pytest.mark.parametrize("result_type", CAVEAT_MODULES)
+def test_every_code_has_a_sentence_for_every_audience(result_type):
+    for code, by_audience in CAVEAT_MODULES[result_type].CAVEAT_TEXTS.items():
+        assert set(by_audience) == set(AUDIENCES), (result_type, code)
+
+
+def test_the_evaluation_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
     codes = emitted_codes()
     assert len(codes) >= 11, codes
-    for code in codes:
-        assert set(CAVEAT_TEXTS[code]) == set(AUDIENCES), code
+    assert set(CAVEAT_TEXTS) == codes
 
 
-def test_there_is_no_sentence_for_a_code_that_is_never_emitted():
-    assert set(CAVEAT_TEXTS) == emitted_codes()
-
-
+@pytest.mark.parametrize("result_type", CAVEAT_MODULES)
 @pytest.mark.parametrize("audience", AUDIENCES)
-def test_sentences_are_plain_text_without_digits_or_code_words(audience):
-    for code, by_audience in CAVEAT_TEXTS.items():
+def test_sentences_are_plain_text_without_digits_or_code_words(audience, result_type):
+    for code, by_audience in CAVEAT_MODULES[result_type].CAVEAT_TEXTS.items():
         text = by_audience[audience]
-        assert text.strip() == text and text.endswith("."), (code, audience)
-        assert not re.search(r"\d|_", text), (code, audience)
+        assert text.strip() == text and text.endswith("."), (result_type, code, audience)
+        assert not re.search(r"\d|_", text), (result_type, code, audience)
 
 
-def test_a_sentence_differs_between_audiences_for_at_least_one_code():
+@pytest.mark.parametrize("result_type", CAVEAT_MODULES)
+def test_a_sentence_differs_between_audiences_for_at_least_one_code(result_type):
     """The point of choosing the sentence by audience: not every audience gets the same text."""
-    assert any(len(set(by_audience.values())) > 1 for by_audience in CAVEAT_TEXTS.values())
+    assert any(len(set(by_audience.values())) > 1 for by_audience in CAVEAT_MODULES[result_type].CAVEAT_TEXTS.values())
 
 
 @pytest.mark.parametrize("audience", AUDIENCES)
@@ -92,8 +103,13 @@ SHORT = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_year
 FULL = {"strategy": "percentile", "baseline_years_requested": 5, "baseline_years_used": 5}
 
 
+def policy_facts(policy):
+    """Facts with this signal policy, where the evaluation facts keep it."""
+    return {"outbreak_detection": {"alert_policy": policy}}
+
+
 def test_the_decision_maker_gets_the_policy_sentence_first():
-    caveats = build_caveats(["backtest_only"], "decision_maker", alert_policy=SHORT)
+    caveats = build_caveats(["backtest_only"], "decision_maker", facts=policy_facts(SHORT))
     assert caveats[0] == Caveat(
         code="alert_policy",
         text=(
@@ -105,7 +121,7 @@ def test_the_decision_maker_gets_the_policy_sentence_first():
 
 
 def test_the_policy_sentence_when_all_requested_years_were_used():
-    caveats = build_caveats([], "decision_maker", alert_policy=FULL)
+    caveats = build_caveats([], "decision_maker", facts=policy_facts(FULL))
     assert caveats == [Caveat(
         code="alert_policy",
         text="Outbreaks were defined with a percentile threshold based on 5 years of past data.",
@@ -114,18 +130,18 @@ def test_the_policy_sentence_when_all_requested_years_were_used():
 
 def test_the_policy_sentence_replaces_short_baseline_for_the_decision_maker():
     """Both would say the same thing: the policy sentence gives the years and the warning."""
-    caveats = build_caveats(["backtest_only", "short_baseline"], "decision_maker", alert_policy=SHORT)
+    caveats = build_caveats(["backtest_only", "short_baseline"], "decision_maker", facts=policy_facts(SHORT))
     assert [c.code for c in caveats] == ["alert_policy", "backtest_only"]
 
 
 def test_short_baseline_stays_for_the_decision_maker_without_an_alert_policy():
-    caveats = build_caveats(["short_baseline"], "decision_maker", alert_policy=None)
+    caveats = build_caveats(["short_baseline"], "decision_maker", facts={})
     assert [c.code for c in caveats] == ["short_baseline"]
 
 
 def test_one_year_is_singular():
     one = {"strategy": "percentile", "baseline_years_requested": 1, "baseline_years_used": 1}
-    assert build_caveats([], "decision_maker", alert_policy=one)[0].text == (
+    assert build_caveats([], "decision_maker", facts=policy_facts(one))[0].text == (
         "Outbreaks were defined with a percentile threshold based on 1 year of past data."
     )
 
@@ -136,9 +152,9 @@ def test_the_policy_code_has_no_entry_in_the_fixed_sentences():
 
 
 def test_no_policy_sentence_without_an_alert_policy():
-    assert build_caveats([], "decision_maker", alert_policy=None) == []
+    assert build_caveats([], "decision_maker", facts={}) == []
 
 
 @pytest.mark.parametrize("audience", [a for a in AUDIENCES if a not in POLICY_STATED_BY_CODE])
 def test_other_audiences_state_the_policy_themselves(audience):
-    assert build_caveats([], audience, alert_policy=SHORT) == []
+    assert build_caveats([], audience, facts=policy_facts(SHORT)) == []

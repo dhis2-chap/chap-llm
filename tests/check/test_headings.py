@@ -15,7 +15,7 @@ def reply_with_headings(headings):
     })
 
 
-@pytest.mark.parametrize("audience,headings", SECTION_HEADINGS.items())
+@pytest.mark.parametrize("audience,headings", SECTION_HEADINGS["evaluation"].items())
 def test_the_right_headings_pass_for_every_audience(audience, headings):
     assert parse_reply(reply_with_headings(headings), audience).status == "ok"
 

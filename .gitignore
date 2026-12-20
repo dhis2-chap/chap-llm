@@ -20,6 +20,9 @@ build/
 .env.*
 !.env.example
 
+# Git worktrees made by Claude Code agents: never commit them
+.claude/worktrees/
+
 # Eval harness results: replies hold location names (evals/README.md)
 evals/runs/
 

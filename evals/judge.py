@@ -38,7 +38,7 @@ from chap_llm.check.parse import parse_reply
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.example_data import file_sha256
-from chap_llm.prompt._shared import FACT_GLOSSARY
+from chap_llm.prompt.evaluation.shared import FACT_GLOSSARY
 from evals import header as h
 from evals.inputs import INPUTS
 from evals.report import BY_AUDIENCE, BY_INPUT, LABELS, newest_inputs

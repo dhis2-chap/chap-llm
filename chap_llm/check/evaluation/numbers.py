@@ -15,7 +15,7 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from chap_llm.check.parse import Explanation
+from chap_llm.check.parse import Explanation, text_fields
 
 # "1,234.5" with thousands separators, or a plain "12" / "0.833".
 # Digits glued to a word or a dot ("v2", "chap_ewars_v2", "a.1") are not numbers.
@@ -140,13 +140,6 @@ def _threshold_quantile(facts: dict[str, Any]) -> Decimal | None:
         return None
     quantile = policy.get("quantile")
     return Decimal(str(quantile)) if isinstance(quantile, (int, float)) and not isinstance(quantile, bool) else None
-
-
-def text_fields(explanation: Explanation):
-    yield "summary", explanation.summary
-    for i, section in enumerate(explanation.sections):
-        yield f"sections.{i}.heading", section.heading
-        yield f"sections.{i}.body", section.body
 
 
 def numbers_in_text(text: str):

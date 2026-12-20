@@ -1,4 +1,4 @@
-from chap_llm.prompt._shared import (
+from chap_llm.prompt.evaluation.shared import (
     COMMON_RULES,
     FACT_GLOSSARY,
     OUTPUT_RULES,
