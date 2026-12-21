@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from chap_llm.contracts.xai import FeatureWeight, SegmentSpan
-from tests.factories_xai import MULTISTEP_SEGMENTS, make_lime_result, make_run
+from tests.factories_xai import MULTISTEP_SEGMENTS, SETTINGS, make_lime_result, make_run, spans
 
 
 @pytest.mark.parametrize("example,top", [
@@ -15,7 +15,7 @@ def test_the_real_runs_fit_the_contract(example, top):
     result = make_lime_result(example)
     assert [run.seed for run in result.runs] == [0, 1, 2, 3, 4]
     assert [w.feature for w in result.runs[0].weights[:2]] == top
-    assert [span.lag for span in result.segment_periods] == list(range(10))
+    assert [span.lag for span in result.segment_periods["disease_cases"]] == list(range(10))
     assert result.features_used_by_model is None
 
 
@@ -37,9 +37,27 @@ def test_runs_with_different_features_are_rejected():
 
 @pytest.mark.parametrize("lags", [(0, 0, 2), (0,), tuple(range(11))])
 def test_segment_periods_must_have_one_span_per_lag_in_the_weights(lags):
-    spans = [SegmentSpan(lag=lag, first_period="2024-01", last_period="2024-06") for lag in lags]
+    rows = [(lag, "2024-01", "2024-06") for lag in lags]
     with pytest.raises(ValidationError, match="one span per lag"):
-        make_lime_result(segment_periods=spans)
+        make_lime_result(segment_periods={"disease_cases": spans(rows)})
+
+
+@pytest.mark.parametrize("inputs", [[], ["disease_cases", "rainfall"]])
+def test_segment_periods_must_cover_exactly_the_inputs_with_lags(inputs):
+    with pytest.raises(ValidationError, match="spans for the inputs with lags"):
+        make_lime_result("multistep", segment_periods={name: spans(MULTISTEP_SEGMENTS) for name in inputs})
+
+
+def test_each_input_may_have_its_own_segments():
+    """Data-driven segmenters cut each input's history differently."""
+    runs = [make_run(seed, weights=(("disease_cases_lag_0", 0.5), ("disease_cases_lag_1", 0.1),
+                                    ("rainfall_lag_0", -0.4), ("rainfall_lag_1", 0.05))) for seed in (0, 1)]
+    periods = {
+        "disease_cases": spans([(0, "2009-01", "2010-12"), (1, "1998-01", "2008-12")]),
+        "rainfall": spans([(0, "2010-06", "2010-12"), (1, "1998-01", "2010-05")]),
+    }
+    result = make_lime_result(runs=runs, segment_periods=periods)
+    assert result.segment_periods["rainfall"][0].first_period == "2010-06"
 
 
 def test_a_segment_that_runs_backwards_is_rejected():
@@ -90,22 +108,20 @@ def test_a_declared_input_with_no_weight_is_kept_for_the_facts_layer():
     assert "population_density" in result.features_used_by_model
 
 
-def _spans(rows):
-    return [SegmentSpan(lag=lag, first_period=f, last_period=l) for lag, f, l in rows]
-
-
 def test_segments_out_of_lag_order_are_rejected():
     rows = list(MULTISTEP_SEGMENTS)
     rows[0], rows[9] = (0, *rows[9][1:]), (9, *rows[0][1:])   # lag 0 gets the oldest span
     with pytest.raises(ValidationError, match="lag 0 is the most recent"):
-        make_lime_result("multistep", segment_periods=_spans(rows))
+        make_lime_result("multistep", segment_periods={"disease_cases": spans(rows)})
 
 
-def test_segments_with_mixed_period_formats_are_rejected():
+@pytest.mark.parametrize("row", [(1, "2008W01", "2008W52"), (1, "2008-1", "2009-03")])
+def test_segments_with_mixed_period_formats_are_rejected(row):
+    """Weekly "2008W01" and monthly "2008-01" have the same length but not the same format."""
     rows = list(MULTISTEP_SEGMENTS)
-    rows[1] = (1, "2008-1", "2009-03")
-    with pytest.raises(ValidationError, match="mix period formats"):
-        make_lime_result("multistep", segment_periods=_spans(rows))
+    rows[1] = row
+    with pytest.raises(ValidationError, match="mix"):
+        make_lime_result("multistep", segment_periods={"disease_cases": spans(rows)})
 
 
 @pytest.mark.parametrize("kw", [dict(r2=1.2), dict(n_eff=0.0)])
@@ -116,3 +132,35 @@ def test_an_impossible_fit_or_effective_n_is_rejected(kw):
 
 def test_a_negative_r2_is_allowed():
     assert make_run(r2=-0.3).surrogate_r2 == -0.3
+
+
+def test_a_future_feature_beyond_the_horizon_is_rejected():
+    runs = [make_run(seed, weights=(("rainfall_fut_1", -0.4), ("rainfall_fut_3", 0.1))) for seed in (0, 1)]
+    with pytest.raises(ValidationError, match="beyond horizon 2"):
+        make_lime_result(runs=runs, horizon=2)
+
+
+def test_the_same_feature_name_must_have_the_same_parts_in_every_seed():
+    as_lag = make_run(1, weights=(("cases_lag_12", 0.3), ("rainfall", -0.4)))   # input "cases", lag 12
+    column = FeatureWeight(feature="cases_lag_12", input="cases_lag_12", coefficient=0.3)
+    as_column = as_lag.model_copy(update={"seed": 0, "weights": [as_lag.weights[0], column]})
+    assert {w.feature for w in as_column.weights} == {w.feature for w in as_lag.weights}
+    with pytest.raises(ValidationError, match="same parts"):
+        make_lime_result(runs=[as_column, as_lag])
+
+
+@pytest.mark.parametrize("declared,match", [([], "at least 1"), (["rainfall", "rainfall"], "repeats an input")])
+def test_declared_inputs_must_be_none_or_a_list_without_repeats(declared, match):
+    with pytest.raises(ValidationError, match=match):
+        make_lime_result(features_used_by_model=declared)
+
+
+@pytest.mark.parametrize("field", ["granularity", "num_perturbations"])
+def test_settings_below_one_are_rejected(field):
+    with pytest.raises(ValidationError):
+        SETTINGS.model_validate(SETTINGS.model_dump() | {field: 0})
+
+
+def test_an_effective_n_above_the_perturbations_is_rejected():
+    with pytest.raises(ValidationError, match="Effective N above the 300"):
+        make_lime_result(runs=[make_run(n_eff=301.0)])

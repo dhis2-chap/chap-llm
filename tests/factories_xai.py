@@ -91,6 +91,11 @@ def make_run(seed=0, weights=(("rainfall", -2.0), ("population", 0.1)), r2=0.95,
     )
 
 
+def spans(rows) -> list[SegmentSpan]:
+    """SegmentSpans from (lag, first period, last period) rows."""
+    return [SegmentSpan(lag=lag, first_period=f, last_period=l) for lag, f, l in rows]
+
+
 def make_lime_result(example="minimalist", *, runs=None, features_used_by_model=None, **kw) -> LimeResult:
     """A real example ("minimalist" or "multistep"). Pass ``runs`` (from make_run) for other cases,
     and ``features_used_by_model`` when the model declares its inputs. The example's segment
@@ -102,7 +107,9 @@ def make_lime_result(example="minimalist", *, runs=None, features_used_by_model=
             make_run(seed, weights, r2, n_eff, delta_eloss=d, auc_top_k=top, auc_bottom_k=bottom)
             for seed, r2, n_eff, d, top, bottom, weights in ex["runs"]
         ]
-        segments = [SegmentSpan(lag=lag, first_period=f, last_period=l) for lag, f, l in ex["segments"]]
+        # only the case history is segmented in both examples (rainfall and temperature are
+        # single features), so only disease_cases has spans
+        segments = {"disease_cases": spans(ex["segments"])}
     base = dict(
         model_name=ex["model_name"], model_version=None, training_data=ex["training_data"],
         location="Bokeo", horizon=1, settings=SETTINGS, runs=runs,

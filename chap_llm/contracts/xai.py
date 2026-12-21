@@ -69,6 +69,11 @@ class LimeRun(BaseModel):
         return sorted(weights, key=lambda w: abs(w.coefficient), reverse=True)
 
 
+def _shape(period: str) -> str:
+    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024W03" -> "9999W99"."""
+    return "".join("9" if ch.isdigit() else ch for ch in period)
+
+
 class SegmentSpan(BaseModel):
     """The time periods one history segment covers, e.g. lag 0 = "2024-09" to "2025-12"."""
 
@@ -78,14 +83,17 @@ class SegmentSpan(BaseModel):
 
     @model_validator(mode="after")
     def _in_time_order(self) -> SegmentSpan:
+        if _shape(self.first_period) != _shape(self.last_period):
+            raise ValueError(f"Segment {self.lag} mixes period formats: {self.first_period}, {self.last_period}.")
+        # periods of one format compare as text in time order ("2009-04" < "2010-12")
         if self.first_period > self.last_period:
             raise ValueError(f"Segment {self.lag} runs backwards: {self.first_period} to {self.last_period}.")
         return self
 
 
 class LimeSettings(BaseModel):
-    granularity: int
-    num_perturbations: int
+    granularity: int = Field(ge=1)
+    num_perturbations: int = Field(ge=1)
     surrogate: str
     segmenter: str
     sampler: str
@@ -109,39 +117,65 @@ class LimeResult(BaseModel):
     # the inputs the model declares it uses, as data columns (FeatureWeight.input form). None
     # when the model does not declare them. A declared input may have no weight (LIME left it
     # out); the facts layer handles that.
-    features_used_by_model: Optional[list[str]] = None
+    features_used_by_model: Optional[list[str]] = Field(default=None, min_length=1)
 
-    # the time periods each history segment (``<input>_lag_<k>``) covers. chap-core cuts
-    # every input's history into the same segments, so one list serves all inputs.
-    # None when unknown; then the facts cannot say how recent "recent" is.
-    segment_periods: Optional[list[SegmentSpan]] = None
+    # per input, the time periods each history segment (``<input>_lag_<k>``) covers. Some
+    # chap-core segmenters cut each input's history differently, so each input has its own
+    # list (the adapter fills it from chap-core's per-input segment indices). None when
+    # unknown; then the facts cannot say how recent "recent" is.
+    segment_periods: Optional[dict[str, list[SegmentSpan]]] = None
 
     @model_validator(mode="after")
     def _runs_are_comparable(self) -> LimeResult:
         seeds = [run.seed for run in self.runs]
         if len(set(seeds)) != len(seeds):
             raise ValueError(f"Each run needs its own seed, got {seeds}.")
-        features = {frozenset(w.feature for w in run.weights) for run in self.runs}
+        features = {
+            frozenset((w.feature, w.input, w.lag, w.future_step) for w in run.weights) for run in self.runs
+        }
         if len(features) != 1:
-            raise ValueError("Every run must have weights for the same features.")
-        lags = {w.lag for w in self.runs[0].weights if w.lag is not None}
+            raise ValueError("Every run must have weights for the same features, with the same parts.")
+        weights = self.runs[0].weights
+        too_far = sorted(w.feature for w in weights if w.future_step is not None and w.future_step > self.horizon)
+        if too_far:
+            raise ValueError(f"Future features beyond horizon {self.horizon}: {too_far}.")
+        too_many = [run.seed for run in self.runs if run.effective_n > self.settings.num_perturbations]
+        if too_many:
+            raise ValueError(
+                f"Effective N above the {self.settings.num_perturbations} perturbations in seeds {too_many}."
+            )
+        declared = self.features_used_by_model or []
+        if len(set(declared)) != len(declared):
+            raise ValueError(f"features_used_by_model repeats an input: {declared}.")
         if self.segment_periods is not None:
-            self._check_segment_periods(sorted(lags))
+            self._check_segment_periods(weights)
         return self
 
-    def _check_segment_periods(self, lags: list[int]) -> None:
-        spans = sorted(self.segment_periods, key=lambda span: span.lag)
-        if [span.lag for span in spans] != lags:
+    def _check_segment_periods(self, weights: list[FeatureWeight]) -> None:
+        lags_by_input: dict[str, list[int]] = {}
+        for w in weights:
+            if w.lag is not None:
+                lags_by_input.setdefault(w.input, []).append(w.lag)
+        if set(self.segment_periods) != set(lags_by_input):
             raise ValueError(
-                f"segment_periods must have one span per lag in the weights {lags}, got {[s.lag for s in spans]}."
+                f"segment_periods must have spans for the inputs with lags {sorted(lags_by_input)}, "
+                f"got {sorted(self.segment_periods)}."
             )
-        periods = [p for span in spans for p in (span.first_period, span.last_period)]
-        if len({len(p) for p in periods}) > 1:
-            raise ValueError(f"segment_periods mix period formats: {sorted(set(periods))}.")
-        # periods of one format compare as text in time order ("2009-04" < "2010-12")
-        for newer, older in zip(spans, spans[1:]):
-            if not older.last_period < newer.first_period:
+        shapes = {_shape(span.first_period) for spans in self.segment_periods.values() for span in spans}
+        if len(shapes) > 1:
+            raise ValueError(f"segment_periods mix period formats: {sorted(shapes)}.")
+        for name, spans in self.segment_periods.items():
+            spans = sorted(spans, key=lambda span: span.lag)
+            lags = sorted(lags_by_input[name])
+            if [span.lag for span in spans] != lags:
                 raise ValueError(
-                    f"Segment {older.lag} ({older.first_period} to {older.last_period}) must end before "
-                    f"segment {newer.lag} ({newer.first_period} to {newer.last_period}) starts; lag 0 is the most recent."
+                    f"segment_periods[{name!r}] must have one span per lag in the weights {lags}, "
+                    f"got {[span.lag for span in spans]}."
                 )
+            for newer, older in zip(spans, spans[1:]):
+                if not older.last_period < newer.first_period:
+                    raise ValueError(
+                        f"{name}: segment {older.lag} ({older.first_period} to {older.last_period}) must end "
+                        f"before segment {newer.lag} ({newer.first_period} to {newer.last_period}) starts; "
+                        "lag 0 is the most recent."
+                    )
