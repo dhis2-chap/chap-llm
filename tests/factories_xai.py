@@ -31,7 +31,7 @@ MINIMALIST_ELOSS = (1597.17, 1754.41, 157.24)
 # (seed, surrogate R², effective N, delta_eloss, auc_top_k, auc_bottom_k, weights)
 MULTISTEP_RUNS = [
     (0, 0.440, 298.2, 134.76, 171.97, 37.22, [("disease_cases_lag_0", 0.852), ("rainfall", -0.398), ("disease_cases_lag_8", 0.162), ("mean_temperature", -0.154), ("population", -0.135), ("disease_cases_lag_6", -0.076), ("disease_cases_lag_9", -0.062), ("disease_cases_lag_5", 0.041), ("mean_relative_humidity", 0.035), ("disease_cases_lag_1", -0.028), ("disease_cases_lag_2", -0.027), ("disease_cases_lag_7", -0.026), ("disease_cases_lag_3", 0.016), ("disease_cases_lag_4", 0.007)]),
-    (1, 0.174, 298.4, 154.41, 213.59, 59.18, [("rainfall", -0.389), ("disease_cases_lag_0", 0.247), ("mean_temperature", -0.158), ("population", 0.101), ("disease_cases_lag_7", 0.088), ("disease_cases_lag_1", 0.087), ("mean_relative_humidity", 0.072), ("disease_cases_lag_3", 0.053), ("disease_cases_lag_8", -0.042), ("disease_cases_lag_6", -0.034), ("disease_cases_lag_5", 0.024), ("disease_cases_lag_9", 0.019), ("disease_cases_lag_2", -0.013), ("disease_cases_lag_4", -0.000)]),
+    (1, 0.174, 298.4, 154.41, 213.59, 59.18, [("rainfall", -0.389), ("disease_cases_lag_0", 0.247), ("mean_temperature", -0.158), ("population", 0.101), ("disease_cases_lag_7", 0.088), ("disease_cases_lag_1", 0.087), ("mean_relative_humidity", 0.072), ("disease_cases_lag_3", 0.053), ("disease_cases_lag_8", -0.042), ("disease_cases_lag_6", -0.034), ("disease_cases_lag_5", 0.024), ("disease_cases_lag_9", 0.019), ("disease_cases_lag_2", -0.013), ("disease_cases_lag_4", 0.0)]),
     (2, 0.263, 298.4, 191.58, 221.57, 29.99, [("disease_cases_lag_0", 0.554), ("rainfall", -0.441), ("mean_temperature", -0.230), ("disease_cases_lag_2", 0.069), ("disease_cases_lag_6", -0.057), ("disease_cases_lag_8", 0.055), ("population", -0.032), ("disease_cases_lag_4", -0.023), ("disease_cases_lag_3", 0.019), ("mean_relative_humidity", -0.013), ("disease_cases_lag_5", 0.011), ("disease_cases_lag_1", 0.008), ("disease_cases_lag_7", -0.008), ("disease_cases_lag_9", 0.006)]),
     (3, 0.125, 298.4, -19.80, 113.84, 133.63, [("rainfall", -0.406), ("disease_cases_lag_7", -0.201), ("mean_temperature", -0.194), ("disease_cases_lag_0", 0.190), ("disease_cases_lag_2", -0.130), ("disease_cases_lag_8", 0.120), ("disease_cases_lag_5", 0.046), ("disease_cases_lag_3", -0.039), ("disease_cases_lag_6", 0.037), ("disease_cases_lag_4", -0.034), ("population", -0.027), ("disease_cases_lag_1", 0.024), ("disease_cases_lag_9", 0.021), ("mean_relative_humidity", -0.018)]),
     (4, 0.154, 298.4, 633.96, 667.75, 33.80, [("rainfall", -0.369), ("disease_cases_lag_0", 0.266), ("mean_temperature", -0.226), ("disease_cases_lag_3", 0.071), ("disease_cases_lag_1", 0.041), ("disease_cases_lag_7", -0.032), ("disease_cases_lag_4", 0.025), ("disease_cases_lag_5", -0.023), ("disease_cases_lag_8", -0.020), ("disease_cases_lag_2", -0.010), ("disease_cases_lag_6", -0.009), ("disease_cases_lag_9", 0.008), ("population", -0.005), ("mean_relative_humidity", 0.005)]),
@@ -73,10 +73,20 @@ EXAMPLES = {
 }
 
 
+def weight(feature: str, coefficient: float) -> FeatureWeight:
+    """A weight from a test feature name. The adapter takes the parts from chap-core; here they
+    are read off the name, which is safe for these hand-written names only."""
+    for marker, part in (("_lag_", "lag"), ("_fut_", "future_step")):
+        if marker in feature:
+            name, index = feature.rsplit(marker, 1)
+            return FeatureWeight(feature=feature, input=name, coefficient=coefficient, **{part: int(index)})
+    return FeatureWeight(feature=feature, input=feature, coefficient=coefficient)
+
+
 def make_run(seed=0, weights=(("rainfall", -2.0), ("population", 0.1)), r2=0.95, n_eff=298.0, **kw) -> LimeRun:
     """One run. ``weights`` are (feature, coefficient) pairs, in any order (the contract sorts them)."""
     return LimeRun(
-        seed=seed, weights=[FeatureWeight(feature=f, coefficient=c) for f, c in weights],
+        seed=seed, weights=[weight(f, c) for f, c in weights],
         surrogate_r2=r2, effective_n=n_eff, **kw,
     )
 

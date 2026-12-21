@@ -14,10 +14,10 @@ from chap_llm.prompt.builder import SYSTEM_PROMPTS
 
 # The result types each entry point has, from the registries it reads. A lane registers
 # its type in one registry at a time, so each entry point is checked on its own.
-# A result type has prompts once it has one for every audience.
-PROMPTED = {rt for rt in RESULT_TYPES if all((rt, audience) in SYSTEM_PROMPTS for audience in AUDIENCES)}
+# build_prompt is called below for the epidemiologist, so it counts as built once that
+# prompt is registered; test_a_result_type_with_prompts_has_one_for_every_audience checks the rest.
 BUILT = {
-    "build_prompt": PROMPTED & set(CAVEAT_MODULES),
+    "build_prompt": {rt for rt, audience in SYSTEM_PROMPTS if audience == "epidemiologist"} & set(CAVEAT_MODULES),
     "check_reply": set(CHECK_STEPS) & set(CAVEAT_MODULES) & set(SECTION_HEADINGS),
     "parse_reply": set(SECTION_HEADINGS),
     "explanation_json_schema": set(SECTION_HEADINGS),

@@ -15,28 +15,37 @@ segment k of that input's history, with ``lag_0`` the most recent segment.
 
 from __future__ import annotations
 
-import re
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-_LAG = re.compile(r"^(?P<input>.+)_lag_(?P<lag>\d+)$")
-
-
-def split_feature(feature: str) -> tuple[str, Optional[int]]:
-    """A LIME feature name as (input, lag): "disease_cases_lag_3" -> ("disease_cases", 3),
-    "rainfall" -> ("rainfall", None). Inputs in ``features_used_by_model`` use the input form."""
-    match = _LAG.match(feature)
-    if match is None:
-        return feature, None
-    return match["input"], int(match["lag"])
-
 
 class FeatureWeight(BaseModel):
+    """One feature's weight. ``input``, ``lag`` and ``future_step`` say which input and which
+    part of it the feature is. The adapter fills them from chap-core (``build_feature_map``
+    for lags); chap-llm does not guess them from the name."""
+
     model_config = ConfigDict(allow_inf_nan=False)
 
-    feature: str                     # chap-core's name: "rainfall", "disease_cases_lag_0", "population"
+    feature: str                     # chap-core's name: "rainfall", "disease_cases_lag_0", "rainfall_fut_2"
+    input: str                       # the data column: "rainfall", "disease_cases"
+    lag: Optional[int] = Field(default=None, ge=0)          # history segment; None if not segmented
+    future_step: Optional[int] = Field(default=None, ge=1)  # forecast period of a future input; None if not split
     coefficient: float               # surrogate weight; sign = direction, size on a log scale
+
+    @model_validator(mode="after")
+    def _name_matches_its_parts(self) -> FeatureWeight:
+        if self.lag is not None and self.future_step is not None:
+            raise ValueError(f"{self.feature}: a feature is a history segment or a future period, not both.")
+        if self.lag is not None:
+            expected = f"{self.input}_lag_{self.lag}"
+        elif self.future_step is not None:
+            expected = f"{self.input}_fut_{self.future_step}"
+        else:
+            expected = self.input
+        if self.feature != expected:
+            raise ValueError(f"Feature {self.feature!r} does not match its parts (expected {expected!r}).")
+        return self
 
 
 class LimeRun(BaseModel):
@@ -44,8 +53,8 @@ class LimeRun(BaseModel):
 
     seed: int
     weights: list[FeatureWeight] = Field(min_length=1)   # sorted by |coefficient|, largest first
-    surrogate_r2: float              # weighted R² of the surrogate around this forecast
-    effective_n: float               # effective number of perturbations after weighting
+    surrogate_r2: float = Field(le=1)   # weighted R² of the surrogate around this forecast; may be negative
+    effective_n: float = Field(gt=0)    # effective number of perturbations after weighting
     delta_eloss: Optional[float] = None   # faithfulness check; None when not computed
     auc_top_k: Optional[float] = None
     auc_bottom_k: Optional[float] = None
@@ -64,7 +73,7 @@ class SegmentSpan(BaseModel):
     """The time periods one history segment covers, e.g. lag 0 = "2024-09" to "2025-12"."""
 
     lag: int = Field(ge=0)           # 0 = the most recent segment
-    first_period: str                # chap time period, e.g. "2024-09"
+    first_period: str                # chap time period, e.g. "2024-09"; all spans use one format
     last_period: str
 
     @model_validator(mode="after")
@@ -97,8 +106,9 @@ class LimeResult(BaseModel):
     settings: LimeSettings
     runs: list[LimeRun] = Field(min_length=1)
 
-    # the inputs the model declares it uses, in input form ("disease_cases", not
-    # "disease_cases_lag_0"; see split_feature). None when the model does not declare them.
+    # the inputs the model declares it uses, as data columns (FeatureWeight.input form). None
+    # when the model does not declare them. A declared input may have no weight (LIME left it
+    # out); the facts layer handles that.
     features_used_by_model: Optional[list[str]] = None
 
     # the time periods each history segment (``<input>_lag_<k>``) covers. chap-core cuts
@@ -114,20 +124,24 @@ class LimeResult(BaseModel):
         features = {frozenset(w.feature for w in run.weights) for run in self.runs}
         if len(features) != 1:
             raise ValueError("Every run must have weights for the same features.")
-        inputs, lags = set(), set()
-        for weight in self.runs[0].weights:
-            name, lag = split_feature(weight.feature)
-            inputs.add(name)
-            if lag is not None:
-                lags.add(lag)
+        lags = {w.lag for w in self.runs[0].weights if w.lag is not None}
         if self.segment_periods is not None:
-            span_lags = sorted(span.lag for span in self.segment_periods)
-            if span_lags != sorted(lags):
-                raise ValueError(
-                    f"segment_periods must have one span per lag in the weights {sorted(lags)}, got {span_lags}."
-                )
-        if self.features_used_by_model is not None:
-            unknown = sorted(set(self.features_used_by_model) - inputs)
-            if unknown:
-                raise ValueError(f"features_used_by_model names inputs with no weight: {unknown}.")
+            self._check_segment_periods(sorted(lags))
         return self
+
+    def _check_segment_periods(self, lags: list[int]) -> None:
+        spans = sorted(self.segment_periods, key=lambda span: span.lag)
+        if [span.lag for span in spans] != lags:
+            raise ValueError(
+                f"segment_periods must have one span per lag in the weights {lags}, got {[s.lag for s in spans]}."
+            )
+        periods = [p for span in spans for p in (span.first_period, span.last_period)]
+        if len({len(p) for p in periods}) > 1:
+            raise ValueError(f"segment_periods mix period formats: {sorted(set(periods))}.")
+        # periods of one format compare as text in time order ("2009-04" < "2010-12")
+        for newer, older in zip(spans, spans[1:]):
+            if not older.last_period < newer.first_period:
+                raise ValueError(
+                    f"Segment {older.lag} ({older.first_period} to {older.last_period}) must end before "
+                    f"segment {newer.lag} ({newer.first_period} to {newer.last_period}) starts; lag 0 is the most recent."
+                )

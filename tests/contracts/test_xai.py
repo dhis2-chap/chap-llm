@@ -3,8 +3,8 @@
 import pytest
 from pydantic import ValidationError
 
-from chap_llm.contracts.xai import SegmentSpan, split_feature
-from tests.factories_xai import make_lime_result, make_run
+from chap_llm.contracts.xai import FeatureWeight, SegmentSpan
+from tests.factories_xai import MULTISTEP_SEGMENTS, make_lime_result, make_run
 
 
 @pytest.mark.parametrize("example,top", [
@@ -65,26 +65,54 @@ def test_weights_are_sorted_by_size_largest_first():
     assert [w.feature for w in run.weights] == ["rainfall", "mean_temperature", "population"]
 
 
-@pytest.mark.parametrize("feature,expected", [
-    ("disease_cases_lag_3", ("disease_cases", 3)),
-    ("rainfall", ("rainfall", None)),
-    ("mean_relative_humidity", ("mean_relative_humidity", None)),
+@pytest.mark.parametrize("parts", [
+    dict(feature="disease_cases_lag_3", input="disease_cases", lag=3),
+    dict(feature="rainfall_fut_2", input="rainfall", future_step=2),
+    dict(feature="rainfall", input="rainfall"),
+    dict(feature="cases_lag_12", input="cases_lag_12"),   # a column whose own name ends in _lag_<n>
 ])
-def test_a_feature_name_splits_into_input_and_lag(feature, expected):
-    assert split_feature(feature) == expected
+def test_a_feature_name_matching_its_parts_is_accepted(parts):
+    assert FeatureWeight(coefficient=0.1, **parts).feature == parts["feature"]
 
 
-def test_declared_inputs_match_lag_features_by_input_name():
-    result = make_lime_result(features_used_by_model=["disease_cases", "rainfall", "mean_temperature"])
-    assert result.features_used_by_model == ["disease_cases", "rainfall", "mean_temperature"]
-
-
-def test_a_declared_input_with_no_weight_is_rejected():
-    with pytest.raises(ValidationError, match="no weight: \\['disease_cases_lag_0'\\]"):
-        make_lime_result(features_used_by_model=["disease_cases_lag_0", "rainfall"])
-
-
-@pytest.mark.parametrize("field,value", [("runs", []), ("horizon", 0)])
-def test_no_runs_or_a_horizon_below_one_is_rejected(field, value):
+@pytest.mark.parametrize("parts", [
+    dict(feature="rainfall_fut_1", input="rainfall"),
+    dict(feature="disease_cases_lag_3", input="disease_cases", lag=2),
+    dict(feature="rainfall_lag_0", input="rainfall", lag=0, future_step=1),
+])
+def test_a_feature_name_that_does_not_match_its_parts_is_rejected(parts):
     with pytest.raises(ValidationError):
-        make_lime_result(**{field: value})
+        FeatureWeight(coefficient=0.1, **parts)
+
+
+def test_a_declared_input_with_no_weight_is_kept_for_the_facts_layer():
+    result = make_lime_result(features_used_by_model=["disease_cases", "rainfall", "population_density"])
+    assert "population_density" in result.features_used_by_model
+
+
+def _spans(rows):
+    return [SegmentSpan(lag=lag, first_period=f, last_period=l) for lag, f, l in rows]
+
+
+def test_segments_out_of_lag_order_are_rejected():
+    rows = list(MULTISTEP_SEGMENTS)
+    rows[0], rows[9] = (0, *rows[9][1:]), (9, *rows[0][1:])   # lag 0 gets the oldest span
+    with pytest.raises(ValidationError, match="lag 0 is the most recent"):
+        make_lime_result("multistep", segment_periods=_spans(rows))
+
+
+def test_segments_with_mixed_period_formats_are_rejected():
+    rows = list(MULTISTEP_SEGMENTS)
+    rows[1] = (1, "2008-1", "2009-03")
+    with pytest.raises(ValidationError, match="mix period formats"):
+        make_lime_result("multistep", segment_periods=_spans(rows))
+
+
+@pytest.mark.parametrize("kw", [dict(r2=1.2), dict(n_eff=0.0)])
+def test_an_impossible_fit_or_effective_n_is_rejected(kw):
+    with pytest.raises(ValidationError):
+        make_run(**kw)
+
+
+def test_a_negative_r2_is_allowed():
+    assert make_run(r2=-0.3).surrogate_r2 == -0.3
