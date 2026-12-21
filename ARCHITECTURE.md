@@ -113,7 +113,7 @@ sequenceDiagram
 chap_llm/adapter/
     evaluation.py    load_evaluation(nc_path) → EvaluationResult    ✅ done
     alarm.py         load_alarm(...)           → AlarmResult         (after evaluation slice)
-    xai.py           load_xai(...)             → XAIResult           (after inspecting LIME output)
+    xai.py           load_xai(...)             → LimeResult          (contract agreed, see "XAI (LIME)")
 ```
 
 Both a CLI adapter (reads `.nc` files) and an API adapter (reads live `AlertPolicy` from chap-core REST API) share the same contracts. API adapter is deferred until the CLI slice works end to end.
@@ -244,6 +244,45 @@ Evaluation, XAI and alarm can be built at the same time, each by its own person 
 - The contract and a hand-made factory for it are agreed first. The other files are built against them.
 - Each lane owns its files. A change to a shared file is agreed first.
 
+## XAI (LIME)
+
+Explains one forecast (one trained model, one location, one horizon) from chap-core's LIME `explain()`. Agreed 2026-12-21 after a 5-seed run on `minimalist_example_uv` (FINDINGS §22).
+
+**Contract** (`contracts/xai.py`, factory `tests/factories_xai.py`): `LimeResult` holds the numbers only. Per seed, a `LimeRun` with each feature's coefficient, the surrogate R², the effective N and the faithfulness metrics (`Optional`). Also the model, the location, the horizon, the LIME settings and `features_used_by_model` (`None` when the model does not declare its inputs).
+
+- A coefficient's sign is the direction (+ pushes the forecast up). Its size is on a log scale (the surrogate is fitted to `log1p` of the forecast), so no explanation states it.
+- `<input>_lag_<k>` is time segment k of that input's history; `lag_0` is the most recent. `segment_periods` gives each segment's first and last time period (filled by the adapter with chap-core's own segmenter), so the facts can say how recent "recent" is. Segments are long, and the most recent one also takes the months left over: with 10 segments over 156 months, `lag_0` is the last 21 months (2009-04 to 2010-12 in the large Laos data), not last month.
+- LIME takes minutes per forecast, so the adapter reads results Chap has already computed. chap-llm does not train models or run LIME during a request.
+
+**Main drivers (facts layer).** LIME draws random perturbations, so a single run can rank minor inputs by chance, and inputs the model does not use can still get weight. Code keeps only what every seed agrees on:
+
+1. Size: its mean |coefficient| over the seeds is at least 3 times the median of all inputs' mean |coefficient|.
+2. Direction: its sign is the same in every seed.
+3. An input that meets both is a main driver; main drivers are listed by mean |coefficient|, largest first. Every other input is "not reliable".
+
+Both conditions are needed: in the minimalist run, unused inputs had the same sign in every seed but only median size; in the Simple Multistep run, small inputs flipped sign. There is no rank condition: in the Simple Multistep run one noisy input briefly entered the top three in single seeds, and a rank condition would then have dropped recent cases and temperature, which are large and point the same way in all 5 seeds (decided 2026-12-21).
+
+The factor 3 is provisional, like the evaluation bands (`facts/xai/_thresholds.py`).
+
+**Facts keys** (what `build_xai_facts(result, audience)` returns; the prompt and check lane builds against this list):
+
+| Key | Content | Audiences |
+| --- | --- | --- |
+| `result_type` | `"xai"` | all |
+| `audience` | the audience | all |
+| `model` | `{name, version}` | all |
+| `forecast` | `{location, horizon}` | all |
+| `n_seeds` | number of runs | all |
+| `main_drivers` | list of `{input, direction}`: `input` in plain words written by code, `direction` `"up"` or `"down"`. May be empty | all |
+| `n_unreliable` | number of inputs that are not main drivers | all |
+| `unreliable_inputs` | their names, in plain words | epidemiologist |
+| `surrogate_fit` | `{status, r2}`: `status` `"good"` or `"weak"`; `r2` only for the epidemiologist | all |
+| `caveats` | caveat codes, below | all |
+
+The LLM never sees chap-core's raw feature names or a coefficient.
+
+Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: the main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show), `unused_inputs_weighted` (when the model declares its inputs and one it does not use got weight).
+
 ## Decisions
 
 | Decision                                                                              | Reason                                                                                                                              |
@@ -338,7 +377,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 1. Exact Highcharts JSON schema the Modeling App frontend expects for `chart_data`.
 2. REST API or CLI or both as the delivery mechanism for chap_llm.
 3. Which local LLM backends and models do we recommend for production (Ollama/Mistral, vLLM, other)?
-4. LIME: should chap_llm call `explain_lime()` itself, or consume pre-computed output?
+4. LIME: who computes the results (LIME takes minutes per forecast) and with which trained model? chap-llm reads chap-core's `explain()` output and does not train models; how Chap hands those results over is open.
 5. **Context-dependent thresholds (CLIM-1881).** Classification bands in `facts/evaluation/_thresholds.py` are currently global constants. Whether one set of bands fits all diseases (malaria vs dengue), countries, and temporal resolutions (weekly vs monthly) is an open question for the reference group. If context-dependent thresholds are needed, the classifiers in `facts/evaluation/facts.py` will need to accept a context parameter. The current design supports this change without touching the contract or prompt layers.
 
 ## Status
@@ -354,4 +393,5 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
 - [ ] `load_alarm()` + alarm facts + alarm prompt
-- [ ] Run `chap explain-lime`, design XAI contract, `load_xai()`
+- [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
+- [ ] `load_xai()`, XAI facts, prompts and check steps
