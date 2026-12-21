@@ -15,17 +15,33 @@ segment k of that input's history, with ``lag_0`` the most recent segment.
 
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+_LAG = re.compile(r"^(?P<input>.+)_lag_(?P<lag>\d+)$")
+
+
+def split_feature(feature: str) -> tuple[str, Optional[int]]:
+    """A LIME feature name as (input, lag): "disease_cases_lag_3" -> ("disease_cases", 3),
+    "rainfall" -> ("rainfall", None). Inputs in ``features_used_by_model`` use the input form."""
+    match = _LAG.match(feature)
+    if match is None:
+        return feature, None
+    return match["input"], int(match["lag"])
 
 
 class FeatureWeight(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     feature: str                     # chap-core's name: "rainfall", "disease_cases_lag_0", "population"
     coefficient: float               # surrogate weight; sign = direction, size on a log scale
 
 
 class LimeRun(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     seed: int
     weights: list[FeatureWeight] = Field(min_length=1)   # sorted by |coefficient|, largest first
     surrogate_r2: float              # weighted R² of the surrogate around this forecast
@@ -34,6 +50,15 @@ class LimeRun(BaseModel):
     auc_top_k: Optional[float] = None
     auc_bottom_k: Optional[float] = None
 
+    @field_validator("weights")
+    @classmethod
+    def _one_weight_per_feature_sorted(cls, weights: list[FeatureWeight]) -> list[FeatureWeight]:
+        names = [w.feature for w in weights]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise ValueError(f"Each feature may appear once per run, repeated: {repeated}.")
+        return sorted(weights, key=lambda w: abs(w.coefficient), reverse=True)
+
 
 class SegmentSpan(BaseModel):
     """The time periods one history segment covers, e.g. lag 0 = "2024-09" to "2025-12"."""
@@ -41,6 +66,12 @@ class SegmentSpan(BaseModel):
     lag: int = Field(ge=0)           # 0 = the most recent segment
     first_period: str                # chap time period, e.g. "2024-09"
     last_period: str
+
+    @model_validator(mode="after")
+    def _in_time_order(self) -> SegmentSpan:
+        if self.first_period > self.last_period:
+            raise ValueError(f"Segment {self.lag} runs backwards: {self.first_period} to {self.last_period}.")
+        return self
 
 
 class LimeSettings(BaseModel):
@@ -66,7 +97,8 @@ class LimeResult(BaseModel):
     settings: LimeSettings
     runs: list[LimeRun] = Field(min_length=1)
 
-    # the inputs the model declares it uses; None when the model does not declare them
+    # the inputs the model declares it uses, in input form ("disease_cases", not
+    # "disease_cases_lag_0"; see split_feature). None when the model does not declare them.
     features_used_by_model: Optional[list[str]] = None
 
     # the time periods each history segment (``<input>_lag_<k>``) covers. chap-core cuts
@@ -82,8 +114,20 @@ class LimeResult(BaseModel):
         features = {frozenset(w.feature for w in run.weights) for run in self.runs}
         if len(features) != 1:
             raise ValueError("Every run must have weights for the same features.")
+        inputs, lags = set(), set()
+        for weight in self.runs[0].weights:
+            name, lag = split_feature(weight.feature)
+            inputs.add(name)
+            if lag is not None:
+                lags.add(lag)
         if self.segment_periods is not None:
-            lags = sorted(span.lag for span in self.segment_periods)
-            if lags != list(range(len(lags))):
-                raise ValueError(f"segment_periods must cover lags 0..n-1 once each, got {lags}.")
+            span_lags = sorted(span.lag for span in self.segment_periods)
+            if span_lags != sorted(lags):
+                raise ValueError(
+                    f"segment_periods must have one span per lag in the weights {sorted(lags)}, got {span_lags}."
+                )
+        if self.features_used_by_model is not None:
+            unknown = sorted(set(self.features_used_by_model) - inputs)
+            if unknown:
+                raise ValueError(f"features_used_by_model names inputs with no weight: {unknown}.")
         return self

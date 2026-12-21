@@ -248,10 +248,10 @@ Evaluation, XAI and alarm can be built at the same time, each by its own person 
 
 Explains one forecast (one trained model, one location, one horizon) from chap-core's LIME `explain()`. Agreed 2026-12-21 after a 5-seed run on `minimalist_example_uv` (FINDINGS §22).
 
-**Contract** (`contracts/xai.py`, factory `tests/factories_xai.py`): `LimeResult` holds the numbers only. Per seed, a `LimeRun` with each feature's coefficient, the surrogate R², the effective N and the faithfulness metrics (`Optional`). Also the model, the location, the horizon, the LIME settings and `features_used_by_model` (`None` when the model does not declare its inputs).
+**Contract** (`contracts/xai.py`, factory `tests/factories_xai.py`): `LimeResult` holds the numbers only. Per seed, a `LimeRun` with each feature's coefficient, the surrogate R², the effective N and the faithfulness metrics (`Optional`). Also the model, the location, the horizon, the LIME settings and `features_used_by_model` (`None` when the model does not declare its inputs). The contract rejects a feature repeated in one run, a coefficient or R² that is NaN or infinite, and segment periods that do not match the lags in the weights; it sorts each run's weights by |coefficient|, largest first.
 
 - A coefficient's sign is the direction (+ pushes the forecast up). Its size is on a log scale (the surrogate is fitted to `log1p` of the forecast), so no explanation states it.
-- `<input>_lag_<k>` is time segment k of that input's history; `lag_0` is the most recent. `segment_periods` gives each segment's first and last time period (filled by the adapter with chap-core's own segmenter), so the facts can say how recent "recent" is. Segments are long, and the most recent one also takes the months left over: with 10 segments over 156 months, `lag_0` is the last 21 months (2009-04 to 2010-12 in the large Laos data), not last month.
+- `<input>_lag_<k>` is time segment k of that input's history; `lag_0` is the most recent. `split_feature` in the contract turns a feature name into `(input, lag)`; `features_used_by_model` uses the input form (`disease_cases`), so `disease_cases_lag_3` belongs to the declared input `disease_cases`. `segment_periods` gives each segment's first and last time period (filled by the adapter with chap-core's own segmenter), so the facts can say how recent "recent" is. Segments are long, and the most recent one also takes the months left over: with 10 segments over 156 months, `lag_0` is the last 21 months (2009-04 to 2010-12 in the large Laos data), not last month.
 - LIME takes minutes per forecast, so the adapter reads results Chap has already computed. chap-llm does not train models or run LIME during a request.
 
 **Main drivers (facts layer).** LIME draws random perturbations, so a single run can rank minor inputs by chance, and inputs the model does not use can still get weight. Code keeps only what every seed agrees on:
@@ -262,7 +262,7 @@ Explains one forecast (one trained model, one location, one horizon) from chap-c
 
 Both conditions are needed: in the minimalist run, unused inputs had the same sign in every seed but only median size; in the Simple Multistep run, small inputs flipped sign. There is no rank condition: in the Simple Multistep run one noisy input briefly entered the top three in single seeds, and a rank condition would then have dropped recent cases and temperature, which are large and point the same way in all 5 seeds (decided 2026-12-21).
 
-The factor 3 is provisional, like the evaluation bands (`facts/xai/_thresholds.py`).
+The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, like the evaluation bands (`facts/xai/_thresholds.py`). In the two runs, the median R² was 0.95 (minimalist) and 0.17 (Simple Multistep).
 
 **Facts keys** (what `build_xai_facts(result, audience)` returns; the prompt and check lane builds against this list):
 
@@ -276,12 +276,12 @@ The factor 3 is provisional, like the evaluation bands (`facts/xai/_thresholds.p
 | `main_drivers` | list of `{input, direction}`: `input` in plain words written by code, `direction` `"up"` or `"down"`. May be empty | all |
 | `n_unreliable` | number of inputs that are not main drivers | all |
 | `unreliable_inputs` | their names, in plain words | epidemiologist |
-| `surrogate_fit` | `{status, r2}`: `status` `"good"` or `"weak"`; `r2` only for the epidemiologist | all |
+| `surrogate_fit` | `{status, r2}`: `r2` is the median surrogate R² over the seeds, rounded to 2 decimals; `status` is `"weak"` when it is below 0.5, else `"good"`; `r2` only for the epidemiologist | all |
 | `caveats` | caveat codes, below | all |
 
 The LLM never sees chap-core's raw feature names or a coefficient.
 
-Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: the main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show), `unused_inputs_weighted` (when the model declares its inputs and one it does not use got weight).
+Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: the main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show), `unused_inputs_weighted` (when the model declares its inputs and one it does not use, matched by input name with `split_feature`, is a main driver; LIME gives every input some weight, so small weight on an unused input is normal and is not flagged).
 
 ## Decisions
 

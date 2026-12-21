@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from chap_llm.contracts.xai import SegmentSpan
+from chap_llm.contracts.xai import SegmentSpan, split_feature
 from tests.factories_xai import make_lime_result, make_run
 
 
@@ -35,10 +35,53 @@ def test_runs_with_different_features_are_rejected():
         make_lime_result(runs=[make_run(seed=1), other])
 
 
-def test_segment_periods_must_cover_each_lag_once():
-    spans = [SegmentSpan(lag=lag, first_period="2024-01", last_period="2024-06") for lag in (0, 0, 2)]
-    with pytest.raises(ValidationError, match="lags 0..n-1"):
+@pytest.mark.parametrize("lags", [(0, 0, 2), (0,), tuple(range(11))])
+def test_segment_periods_must_have_one_span_per_lag_in_the_weights(lags):
+    spans = [SegmentSpan(lag=lag, first_period="2024-01", last_period="2024-06") for lag in lags]
+    with pytest.raises(ValidationError, match="one span per lag"):
         make_lime_result(segment_periods=spans)
+
+
+def test_a_segment_that_runs_backwards_is_rejected():
+    with pytest.raises(ValidationError, match="runs backwards"):
+        SegmentSpan(lag=0, first_period="2012-12", last_period="2001-01")
+
+
+def test_a_feature_repeated_in_one_run_is_rejected():
+    with pytest.raises(ValidationError, match="repeated: \\['rainfall'\\]"):
+        make_run(weights=(("rainfall", -2.0), ("rainfall", 1.0), ("population", 0.1)))
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_coefficient_or_fit_that_is_not_a_finite_number_is_rejected(bad):
+    with pytest.raises(ValidationError):
+        make_run(weights=(("rainfall", bad), ("population", 0.1)))
+    with pytest.raises(ValidationError):
+        make_run(r2=bad)
+
+
+def test_weights_are_sorted_by_size_largest_first():
+    run = make_run(weights=(("population", 0.1), ("mean_temperature", 0.5), ("rainfall", -2.0)))
+    assert [w.feature for w in run.weights] == ["rainfall", "mean_temperature", "population"]
+
+
+@pytest.mark.parametrize("feature,expected", [
+    ("disease_cases_lag_3", ("disease_cases", 3)),
+    ("rainfall", ("rainfall", None)),
+    ("mean_relative_humidity", ("mean_relative_humidity", None)),
+])
+def test_a_feature_name_splits_into_input_and_lag(feature, expected):
+    assert split_feature(feature) == expected
+
+
+def test_declared_inputs_match_lag_features_by_input_name():
+    result = make_lime_result(features_used_by_model=["disease_cases", "rainfall", "mean_temperature"])
+    assert result.features_used_by_model == ["disease_cases", "rainfall", "mean_temperature"]
+
+
+def test_a_declared_input_with_no_weight_is_rejected():
+    with pytest.raises(ValidationError, match="no weight: \\['disease_cases_lag_0'\\]"):
+        make_lime_result(features_used_by_model=["disease_cases_lag_0", "rainfall"])
 
 
 @pytest.mark.parametrize("field,value", [("runs", []), ("horizon", 0)])

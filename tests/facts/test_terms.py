@@ -96,10 +96,11 @@ def _reader_words(text: str) -> str:
 
 
 def _texts():
+    prompted = {rt for rt, _ in SYSTEM_PROMPTS}
     for result_type, sample_facts in SAMPLE_FACTS.items():
-        for audience in AUDIENCES:
-            if (result_type, audience) not in SYSTEM_PROMPTS:
-                continue  # its prompts are built in another lane; checked once registered
+        if result_type not in prompted:
+            continue  # its prompts are built in another lane; checked once any is registered
+        for audience in AUDIENCES:  # then every audience, so a missing one fails here
             system_prompt, _ = build_prompt(sample_facts(audience), audience, result_type=result_type)
             yield f"{result_type} system prompt ({audience})", system_prompt
     for result_type, module in CAVEAT_MODULES.items():

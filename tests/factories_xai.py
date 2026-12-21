@@ -74,27 +74,29 @@ EXAMPLES = {
 
 
 def make_run(seed=0, weights=(("rainfall", -2.0), ("population", 0.1)), r2=0.95, n_eff=298.0, **kw) -> LimeRun:
-    """One run. ``weights`` are (feature, coefficient) pairs; they are sorted here, as explain() sorts them."""
-    ordered = sorted(weights, key=lambda fc: abs(fc[1]), reverse=True)
+    """One run. ``weights`` are (feature, coefficient) pairs, in any order (the contract sorts them)."""
     return LimeRun(
-        seed=seed, weights=[FeatureWeight(feature=f, coefficient=c) for f, c in ordered],
+        seed=seed, weights=[FeatureWeight(feature=f, coefficient=c) for f, c in weights],
         surrogate_r2=r2, effective_n=n_eff, **kw,
     )
 
 
 def make_lime_result(example="minimalist", *, runs=None, features_used_by_model=None, **kw) -> LimeResult:
     """A real example ("minimalist" or "multistep"). Pass ``runs`` (from make_run) for other cases,
-    and ``features_used_by_model`` when the model declares its inputs."""
+    and ``features_used_by_model`` when the model declares its inputs. The example's segment
+    periods are kept only with its own runs; pass ``segment_periods`` for runs of your own."""
     ex = EXAMPLES[example]
+    segments = None
     if runs is None:
         runs = [
             make_run(seed, weights, r2, n_eff, delta_eloss=d, auc_top_k=top, auc_bottom_k=bottom)
             for seed, r2, n_eff, d, top, bottom, weights in ex["runs"]
         ]
+        segments = [SegmentSpan(lag=lag, first_period=f, last_period=l) for lag, f, l in ex["segments"]]
     base = dict(
         model_name=ex["model_name"], model_version=None, training_data=ex["training_data"],
         location="Bokeo", horizon=1, settings=SETTINGS, runs=runs,
         features_used_by_model=features_used_by_model,
-        segment_periods=[SegmentSpan(lag=lag, first_period=f, last_period=l) for lag, f, l in ex["segments"]],
+        segment_periods=segments,
     )
     return LimeResult(**(base | kw))
