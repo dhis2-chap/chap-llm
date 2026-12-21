@@ -15,9 +15,12 @@ segment k of that input's history, with ``lag_0`` the most recent segment.
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# text that must not be empty: a missing value is None, never "" (CLAUDE.md)
+Text = Annotated[str, Field(min_length=1)]
 
 
 class FeatureWeight(BaseModel):
@@ -25,10 +28,10 @@ class FeatureWeight(BaseModel):
     part of it the feature is. The adapter fills them from chap-core (``build_feature_map``
     for lags); chap-llm does not guess them from the name."""
 
-    model_config = ConfigDict(allow_inf_nan=False)
+    model_config = ConfigDict(allow_inf_nan=False, revalidate_instances="always")
 
-    feature: str                     # chap-core's name: "rainfall", "disease_cases_lag_0", "rainfall_fut_2"
-    input: str                       # the data column: "rainfall", "disease_cases"
+    feature: Text                    # chap-core's name: "rainfall", "disease_cases_lag_0", "rainfall_fut_2"
+    input: Text                      # the data column: "rainfall", "disease_cases"
     lag: Optional[int] = Field(default=None, ge=0)          # history segment; None if not segmented
     future_step: Optional[int] = Field(default=None, ge=1)  # forecast period of a future input; None if not split
     coefficient: float               # surrogate weight; sign = direction, size on a log scale
@@ -49,7 +52,7 @@ class FeatureWeight(BaseModel):
 
 
 class LimeRun(BaseModel):
-    model_config = ConfigDict(allow_inf_nan=False)
+    model_config = ConfigDict(allow_inf_nan=False, revalidate_instances="always")
 
     seed: int
     weights: list[FeatureWeight] = Field(min_length=1)   # sorted by |coefficient|, largest first
@@ -77,9 +80,11 @@ def _shape(period: str) -> str:
 class SegmentSpan(BaseModel):
     """The time periods one history segment covers, e.g. lag 0 = "2024-09" to "2025-12"."""
 
+    model_config = ConfigDict(revalidate_instances="always")
+
     lag: int = Field(ge=0)           # 0 = the most recent segment
-    first_period: str                # chap time period, e.g. "2024-09"; all spans use one format
-    last_period: str
+    first_period: Text               # chap time period, e.g. "2024-09"; all spans use one format
+    last_period: Text
 
     @model_validator(mode="after")
     def _in_time_order(self) -> SegmentSpan:
@@ -92,22 +97,26 @@ class SegmentSpan(BaseModel):
 
 
 class LimeSettings(BaseModel):
+    model_config = ConfigDict(revalidate_instances="always")
+
     granularity: int = Field(ge=1)
     num_perturbations: int = Field(ge=1)
-    surrogate: str
-    segmenter: str
-    sampler: str
-    weighter: str
+    surrogate: Text
+    segmenter: Text
+    sampler: Text
+    weighter: Text
 
 
 class LimeResult(BaseModel):
+    model_config = ConfigDict(revalidate_instances="always")
+
     schema_version: Literal["0.1"] = "0.1"
 
     # what is explained
-    model_name: str
-    model_version: Optional[str] = None       # None if unknown
-    training_data: Optional[str] = None       # what the model was trained on; None if unknown
-    location: str
+    model_name: Text
+    model_version: Optional[Text] = None      # None if unknown
+    training_data: Optional[Text] = None      # what the model was trained on; None if unknown
+    location: Text
     horizon: int = Field(ge=1)
 
     # how, and the results
@@ -117,13 +126,14 @@ class LimeResult(BaseModel):
     # the inputs the model declares it uses, as data columns (FeatureWeight.input form). None
     # when the model does not declare them. A declared input may have no weight (LIME left it
     # out); the facts layer handles that.
-    features_used_by_model: Optional[list[str]] = Field(default=None, min_length=1)
+    features_used_by_model: Optional[list[Text]] = Field(default=None, min_length=1)
 
     # per input, the time periods each history segment (``<input>_lag_<k>``) covers. Some
     # chap-core segmenters cut each input's history differently, so each input has its own
-    # list (the adapter fills it from chap-core's per-input segment indices). None when
-    # unknown; then the facts cannot say how recent "recent" is.
-    segment_periods: Optional[dict[str, list[SegmentSpan]]] = None
+    # list (the adapter fills it from chap-core's per-input segment indices). Each list is
+    # stored in lag order, so list position = lag (chap-core lists the oldest first). None
+    # when unknown; then the facts cannot say how recent "recent" is.
+    segment_periods: Optional[dict[Text, list[SegmentSpan]]] = None
 
     @model_validator(mode="after")
     def _runs_are_comparable(self) -> LimeResult:
@@ -136,9 +146,17 @@ class LimeResult(BaseModel):
         if len(features) != 1:
             raise ValueError("Every run must have weights for the same features, with the same parts.")
         weights = self.runs[0].weights
-        too_far = sorted(w.feature for w in weights if w.future_step is not None and w.future_step > self.horizon)
+        future = [w for w in weights if w.future_step is not None]
+        if future and self.horizon == 1:
+            # chap-core splits a future input into _fut_ steps only when it changes over the horizon
+            raise ValueError(f"Future-step features need a horizon above 1: {sorted(w.feature for w in future)}.")
+        too_far = sorted(w.feature for w in future if w.future_step > self.horizon)
         if too_far:
             raise ValueError(f"Future features beyond horizon {self.horizon}: {too_far}.")
+        whole = {w.input for w in weights if w.lag is None and w.future_step is None}
+        both = sorted(whole & {w.input for w in future})
+        if both:
+            raise ValueError(f"An input is either one feature or split into future steps, not both: {both}.")
         too_many = [run.seed for run in self.runs if run.effective_n > self.settings.num_perturbations]
         if too_many:
             raise ValueError(
@@ -164,8 +182,9 @@ class LimeResult(BaseModel):
         shapes = {_shape(span.first_period) for spans in self.segment_periods.values() for span in spans}
         if len(shapes) > 1:
             raise ValueError(f"segment_periods mix period formats: {sorted(shapes)}.")
-        for name, spans in self.segment_periods.items():
-            spans = sorted(spans, key=lambda span: span.lag)
+        for name in self.segment_periods:
+            self.segment_periods[name] = sorted(self.segment_periods[name], key=lambda span: span.lag)
+            spans = self.segment_periods[name]
             lags = sorted(lags_by_input[name])
             if [span.lag for span in spans] != lags:
                 raise ValueError(

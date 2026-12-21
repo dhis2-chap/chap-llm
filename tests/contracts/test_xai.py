@@ -164,3 +164,43 @@ def test_settings_below_one_are_rejected(field):
 def test_an_effective_n_above_the_perturbations_is_rejected():
     with pytest.raises(ValidationError, match="Effective N above the 300"):
         make_lime_result(runs=[make_run(n_eff=301.0)])
+
+
+def test_segment_spans_are_stored_in_lag_order():
+    """chap-core's segmenter lists the oldest segment first; list position must equal lag."""
+    result = make_lime_result("multistep", segment_periods={"disease_cases": spans(reversed(MULTISTEP_SEGMENTS))})
+    assert [span.lag for span in result.segment_periods["disease_cases"]] == list(range(10))
+    assert result.segment_periods["disease_cases"][0].first_period == "2009-04"
+
+
+def test_a_future_step_feature_at_horizon_one_is_rejected():
+    runs = [make_run(seed, weights=(("rainfall_fut_1", -0.4), ("population", 0.1))) for seed in (0, 1)]
+    with pytest.raises(ValidationError, match="horizon above 1"):
+        make_lime_result(runs=runs, horizon=1)
+
+
+def test_an_input_both_whole_and_split_into_future_steps_is_rejected():
+    runs = [make_run(seed, weights=(("rainfall", -0.4), ("rainfall_fut_1", 0.1))) for seed in (0, 1)]
+    with pytest.raises(ValidationError, match="not both: \\['rainfall'\\]"):
+        make_lime_result(runs=runs, horizon=2)
+
+
+def test_a_run_changed_after_it_was_built_is_checked_again():
+    run = make_run()
+    unsorted = run.model_copy(update={"weights": list(reversed(run.weights))})
+    result = make_lime_result(runs=[unsorted])
+    assert [w.feature for w in result.runs[0].weights] == ["rainfall", "population"]
+    repeated = run.model_copy(update={"weights": [run.weights[0], run.weights[0]]})
+    with pytest.raises(ValidationError, match="repeated"):
+        make_lime_result(runs=[repeated])
+
+
+@pytest.mark.parametrize("field", ["model_name", "location", "model_version", "training_data"])
+def test_empty_text_is_rejected(field):
+    with pytest.raises(ValidationError):
+        make_lime_result(**{field: ""})
+
+
+def test_an_empty_feature_name_is_rejected():
+    with pytest.raises(ValidationError):
+        FeatureWeight(feature="", input="", coefficient=0.1)

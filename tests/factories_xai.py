@@ -5,8 +5,8 @@ Bokeo, horizon 1, seeds 0-4, the same LIME settings (SETTINGS).
 
 - "minimalist": minimalist_example_uv (linear regression on rainfall and mean_temperature
   only), trained on chap-core's example_data/laos_subset.csv (36 months). Good fit (R² about
-  0.95). Rainfall and temperature are 1st and 2nd in every seed; the 11 inputs the model does
-  not use get small positive weights whose order changes from seed to seed.
+  0.95). Rainfall and temperature are 1st and 2nd in every seed; the 11 features of inputs the
+  model does not use (10 case-history segments and population) get small positive weights whose order changes from seed to seed.
 - "multistep": chapkit_simple_multistep_model (random forest, 6 case lags, covariates rainfall
   and mean_temperature), trained on the large Laos data (16 provinces, 156 months). Weak fit
   (R² 0.13-0.44). Rainfall, recent cases (lag_0) and temperature point the same way in every
