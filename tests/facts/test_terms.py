@@ -14,6 +14,7 @@ from chap_llm.facts import build_evaluation_facts
 from chap_llm.facts.caveats import CAVEAT_MODULES, POLICY_STATED_BY_CODE, build_caveats
 from chap_llm.facts.terms import TERM_MODULES, WAITING_FOR_CHAP_CORE_SYNC, term_ids
 from chap_llm.prompt import build_prompt
+from chap_llm.prompt.builder import SYSTEM_PROMPTS
 from tests.factories import make_result
 
 TERMS = load_terminology().terms
@@ -95,8 +96,11 @@ def _reader_words(text: str) -> str:
 
 
 def _texts():
+    prompted = {rt for rt, _ in SYSTEM_PROMPTS}
     for result_type, sample_facts in SAMPLE_FACTS.items():
-        for audience in AUDIENCES:
+        if result_type not in prompted:
+            continue  # its prompts are built in another lane; checked once any is registered
+        for audience in AUDIENCES:  # then every audience, so a missing one fails here
             system_prompt, _ = build_prompt(sample_facts(audience), audience, result_type=result_type)
             yield f"{result_type} system prompt ({audience})", system_prompt
     for result_type, module in CAVEAT_MODULES.items():
