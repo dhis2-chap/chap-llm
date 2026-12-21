@@ -13,7 +13,7 @@ from chap_llm.facts.caveats import build_caveats
 CheckSteps = Callable[[Explanation, dict[str, Any], str], dict[str, list[str]]]
 
 # Result type -> its check steps (after the parse step). A result type with no entry is not built yet.
-_CHECK_STEPS: dict[ResultType, CheckSteps] = {
+CHECK_STEPS: dict[ResultType, CheckSteps] = {
     "evaluation": evaluation_check_steps,
 }
 
@@ -35,7 +35,7 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any], *, result_type
     policy out. A reply that states it differently from the code-written sentence can
     pass if its numbers are in the facts (for example "a 5-year baseline").
     """
-    run_steps = for_result_type(_CHECK_STEPS, result_type, "check steps")
+    run_steps = for_result_type(CHECK_STEPS, result_type, "check steps")
     if "result_type" in facts and facts["result_type"] != result_type:
         raise ValueError(f"Expected {result_type} facts, got {facts['result_type']!r}.")
     caveats = build_caveats(facts.get("caveats", []), audience, facts, result_type=result_type)
