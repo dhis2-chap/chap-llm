@@ -24,10 +24,12 @@ from pydantic import BaseModel
 from chap_llm.contracts.audience import validate_audience
 from chap_llm.contracts.result_type import ResultType, for_result_type
 from chap_llm.facts.evaluation import caveats as evaluation_caveats
+from chap_llm.facts.xai import caveats as xai_caveats
 
 # Result type -> its caveats module. A result type with no entry is not built yet.
 CAVEAT_MODULES: dict[ResultType, ModuleType] = {
     "evaluation": evaluation_caveats,
+    "xai": xai_caveats,
 }
 
 # The evaluation names, under the names other code already imports.
