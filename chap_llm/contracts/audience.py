@@ -20,6 +20,13 @@ SECTION_HEADINGS: dict[str, dict[str, tuple[str, ...]]] = {
         "district_health_officer": ("Signal reliability", "Limitations"),
         "decision_maker": (),
     },
+    # One forecast's LIME explanation. The decision maker gets the drivers, how far to
+    # trust them and the not-causal point in the summary; code adds the caveats.
+    "xai": {
+        "epidemiologist": ("What drove this forecast", "How sure we can be", "What this does not show"),
+        "district_health_officer": ("What drove this forecast", "How sure we can be"),
+        "decision_maker": (),
+    },
 }
 
 
