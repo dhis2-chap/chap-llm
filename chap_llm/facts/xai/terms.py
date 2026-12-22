@@ -29,6 +29,7 @@ TERM_FOR_FIELD: dict[str, str | None] = {
     "direction": None,
     "declared_by_model": "model",
     "n_unreliable": None,
+    "n_unreliable_inputs": None,
     "unreliable_inputs": None,
     "surrogate_fit": None,
     "status": None,

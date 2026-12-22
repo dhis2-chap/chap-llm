@@ -35,6 +35,7 @@ def test_minimalist_for_the_epidemiologist():
             {"name": "temperature", "direction": "down", "declared_by_model": None},
             {"name": "rainfall", "direction": "down", "declared_by_model": None},
         ],
+        "n_unreliable_inputs": 2,
         "n_unreliable": 11,
         "unreliable_inputs": [
             "cases in 2012-04 to 2012-12",
@@ -67,6 +68,7 @@ def test_multistep_for_the_epidemiologist():
             {"name": "rainfall", "direction": "down", "declared_by_model": None},
             {"name": "temperature", "direction": "down", "declared_by_model": None},
         ],
+        "n_unreliable_inputs": 2,
         "n_unreliable": 11,
         "unreliable_inputs": [
             "cases in 2008-01 to 2009-03",
@@ -95,17 +97,17 @@ def test_the_other_audiences_get_drivers_and_fit_status_only(audience, example, 
     facts = build_xai_facts(make_lime_result(example), audience)
     assert [(d["name"], d["direction"]) for d in facts["main_drivers"]] == drivers
     assert facts["surrogate_fit"] == {"status": fit}
-    assert facts["n_unreliable"] == 11
-    assert "unreliable_inputs" not in facts
+    assert facts["n_unreliable_inputs"] == 2  # minimalist: cases, population; multistep: humidity, population
+    assert "n_unreliable" not in facts and "unreliable_inputs" not in facts
 
 
 # ── what each audience sees ───────────────────────────────────────────────────
 
-ALL_KEYS = ["result_type", "audience", "model", "forecast", "n_seeds", "main_drivers", "n_unreliable", "surrogate_fit", "caveats"]
+ALL_KEYS = ["result_type", "audience", "model", "forecast", "n_seeds", "main_drivers", "n_unreliable_inputs", "surrogate_fit", "caveats"]
 
 
 @pytest.mark.parametrize("audience,keys", [
-    (EPI, ALL_KEYS[:7] + ["unreliable_inputs"] + ALL_KEYS[7:]),
+    (EPI, ALL_KEYS[:7] + ["n_unreliable", "unreliable_inputs"] + ALL_KEYS[7:]),
     (DHO, ALL_KEYS),
     (DM, ALL_KEYS),
 ])
@@ -149,9 +151,9 @@ def test_no_raw_feature_names_or_coefficients(example, audience):
     strings = [v for v in _values(without_model) if isinstance(v, str)]
     assert not [s for s in strings if "_" in s], strings
     numbers = [v for v in _values(facts) if isinstance(v, (int, float)) and not isinstance(v, bool)]
-    expected = [result.horizon, len(result.runs), facts["n_unreliable"]]
+    expected = [result.horizon, len(result.runs), facts["n_unreliable_inputs"]]
     if audience == EPI:
-        expected.append(facts["surrogate_fit"]["r2"])
+        expected += [facts["surrogate_fit"]["r2"], facts["n_unreliable"]]
     assert sorted(numbers) == sorted(expected)
     text = json.dumps(facts)
     coefficients = {w.coefficient for run in result.runs for w in run.weights if w.coefficient != 0}
@@ -207,8 +209,8 @@ def test_each_history_segment_is_judged_on_its_own_and_may_point_either_way():
 
 
 def test_the_size_factor_can_be_patched(monkeypatch):
-    """Temperature in the multistep run is about 4 times the median: a factor 5 drops it."""
-    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 5.0)
+    """Temperature in the multistep run is between 5 and 8 times its baseline: a factor 8 drops it."""
+    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 8.0)
     facts = build_xai_facts(make_lime_result("multistep"), EPI)
     assert drivers(facts) == [("cases in 2009-04 to 2010-12", "up"), ("rainfall", "down")]
     assert facts["n_unreliable"] == 12
@@ -415,11 +417,17 @@ def test_a_declared_input_the_explanation_did_not_weigh_gets_a_caveat():
     assert "declared_inputs_not_explained" not in codes(result)
 
 
+def test_n_unreliable_counts_the_listed_names():
+    facts = build_xai_facts(make_lime_result("minimalist"), EPI)
+    assert facts["n_unreliable"] == len(facts["unreliable_inputs"])
+
+
 @pytest.mark.parametrize("audience", AUDIENCES)
-def test_n_unreliable_counts_what_the_reader_sees(audience):
-    facts = build_xai_facts(make_lime_result("minimalist"), audience)
-    names = build_xai_facts(make_lime_result("minimalist"), EPI)["unreliable_inputs"]
-    assert facts["n_unreliable"] == len(names)
+def test_n_unreliable_inputs_counts_data_inputs_without_any_main_driver_part(audience):
+    """Minimalist: 10 case periods and population are not reliable, so 2 data inputs.
+    Multistep: recent cases are a main driver, so cases does not count; humidity and population do."""
+    assert build_xai_facts(make_lime_result("minimalist"), audience)["n_unreliable_inputs"] == 2
+    assert build_xai_facts(make_lime_result("multistep"), audience)["n_unreliable_inputs"] == 2
 
 
 @pytest.mark.parametrize("audience", AUDIENCES)
@@ -501,3 +509,41 @@ def test_mean_temperature_keeps_its_qualifier_next_to_another_temperature():
     weights = [("mean_temperature", -2.0), ("max_temperature", 2.0), *SMALL]
     facts = build_xai_facts(result_of(weights, weights), EPI)
     assert drivers(facts) == [("max temperature", "up"), ("mean temperature", "down")]
+
+
+# ── fourth review (PR 21) ─────────────────────────────────────────────────────
+
+EDGE_CASES_2 = {
+    # a model leaning on 7 of 13 features: the baseline is the smaller half, so they stand out
+    "seven_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1.0, 0.05, 0.04, 0.03, 0.02, 0.02, 0.02], list(range(7))),
+}
+NAMES_13 = [f"x{i}" for i in range(13)]
+
+
+@pytest.mark.parametrize("case", EDGE_CASES_2)
+def test_main_driver_rule_more_edge_cases(case):
+    sizes, expected = EDGE_CASES_2[case]
+    weights = [(NAMES_13[i], -size) for i, size in enumerate(sizes)]
+    summaries = xai.summarize_features(result_of(weights, weights))
+    assert sorted(NAMES_13.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
+
+
+def test_a_flipping_large_feature_does_not_set_the_floor():
+    flip = [("disease_cases_lag_3", 2.0)], [("disease_cases_lag_3", -2.0)]
+    rest = [("rainfall", -0.15), ("population", 0.02), ("mean_relative_humidity", 0.02), ("disease_cases_lag_1", 0.02),
+            ("mean_temperature", 0.02)]
+    facts = build_xai_facts(result_of(flip[0] + rest, flip[1] + rest), EPI)
+    assert drivers(facts) == [("rainfall", "down")]
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_with_too_few_features_nothing_is_called_not_reliable(audience):
+    weights = [("rainfall", -5.0), ("population", 0.1)]
+    facts = build_xai_facts(result_of(weights, weights), audience)
+    assert facts["main_drivers"] == [] and facts["n_unreliable_inputs"] == 0
+    if audience == EPI:
+        assert facts["n_unreliable"] == 0 and facts["unreliable_inputs"] == []
+
+
+def test_the_unused_inputs_sentence_allows_several_drivers():
+    assert CAVEAT_TEXTS["unused_inputs_weighted"][EPI].startswith("One or more main drivers")

@@ -6,13 +6,14 @@ Keep every cut-off here so it can be changed (or made configurable) in one place
 """
 
 # A feature is a main driver when its mean |coefficient| over the seeds is at least this
-# many times the median of the OTHER features' mean |coefficient| (and its sign agrees in
-# every seed, and the two safeguards below hold).
+# many times the median of the smaller half of the OTHER features' mean |coefficient| (and
+# its sign agrees in every seed, and the two safeguards below hold).
 # TODO: validate with reference group
 MAIN_DRIVER_FACTOR = 3.0
 
-# Safeguard 1: a main driver also has at least this share of the largest feature's mean
-# |coefficient|, so a tiny weight next to zeros (0.001 next to 5.0) is not a main driver.
+# Safeguard 1: a main driver also has at least this share of the largest steady feature's
+# mean |coefficient| (one sign in every seed), so a tiny weight next to zeros (0.001 next
+# to 5.0) is not a main driver. A feature whose sign flips does not set this floor.
 # TODO: validate with reference group
 MIN_SHARE_OF_LARGEST = 0.1
 

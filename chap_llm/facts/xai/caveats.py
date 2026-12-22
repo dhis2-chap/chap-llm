@@ -59,7 +59,7 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "decision_maker": "Some inputs the model uses were not covered by the explanation.",
     },
     "unused_inputs_weighted": {
-        "epidemiologist": "A main driver is an input the model does not declare that it uses; the explanation method can give weight to an input that moves together with one the model does use, so treat that driver with caution.",
+        "epidemiologist": "One or more main drivers are inputs the model does not declare that it uses; the explanation method can give weight to an input that moves together with one the model does use, so treat those drivers with caution.",
         "district_health_officer": "One of the main drivers is not listed among the model's inputs, so treat that part of the explanation with caution.",
         "decision_maker": "Part of the explanation points to an input not listed among the model's inputs, so treat it with caution.",
     },
