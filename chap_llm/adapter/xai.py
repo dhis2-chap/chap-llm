@@ -150,12 +150,8 @@ def segment_periods(
         return None
     if not isinstance(dataset, DataSet):
         dataset = DataSet.from_csv(dataset)
-    if location not in dataset.locations():
-        raise ValueError(f"Location {location!r} is not in the dataset.")
-    periods = [period.to_string() for period in dataset[location].time_period]
-    if last_n is not None:
-        periods = periods[-last_n:]
-    found = {"first_period": periods[0], "last_period": periods[-1], "n_periods": len(periods)}
+    periods = _explained_periods(dataset, location, last_n)
+    found = explained_history(dataset, location, last_n)
     if expected_history is None:
         logger.warning("Segment periods for %r computed from a dataset the seed files cannot confirm.", location)
     elif found != expected_history:
@@ -168,7 +164,21 @@ def segment_periods(
     return {name: list(spans) for name in inputs}
 
 
+def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = None) -> dict[str, Any]:
+    """The history ``explain()`` segments at ``location``: its first and last period and its
+    length, after ``last_n``. The run script stores it; ``segment_periods`` checks against it."""
+    periods = _explained_periods(dataset, location, last_n)
+    return {"first_period": periods[0], "last_period": periods[-1], "n_periods": len(periods)}
+
+
 # ── helpers ────────────────────────────────────────────────────────────────────
+
+def _explained_periods(dataset: DataSet, location: str, last_n: Optional[int]) -> list[str]:
+    if location not in dataset.locations():
+        raise ValueError(f"Location {location!r} is not in the dataset.")
+    periods = [period.to_string() for period in dataset[location].time_period]
+    return periods[-last_n:] if last_n is not None else periods
+
 
 def _read_records(folder: Path, seeds: Optional[list[int]]) -> list[dict[str, Any]]:
     if not folder.is_dir():
@@ -247,7 +257,9 @@ def _run(record: dict[str, Any]) -> LimeRun:
 
 
 def _finite(value: Any) -> Optional[float]:
-    return value if isinstance(value, (int, float)) and math.isfinite(value) else None
+    # bool is an int in Python: "r2": true must not pass as a fit of 1.0
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return value if is_number and math.isfinite(value) else None
 
 
 def _weight(feature: str, coefficient: float) -> FeatureWeight:

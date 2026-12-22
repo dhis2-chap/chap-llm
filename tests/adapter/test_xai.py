@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chap_llm.adapter.xai import load_xai, segment_periods
+from chap_llm.adapter.xai import explained_history, load_xai, segment_periods
 from chap_llm.contracts.xai import LimeSettings
 from tests.factories_xai import SETTINGS, make_lime_result
 
@@ -318,6 +318,23 @@ def test_a_nan_r2_fails_clearly(tmp_path):
     edit_seed(folder, 0, metrics=record["metrics"] | {"r2": float("nan")})
     with pytest.raises(ValueError, match=r"lacks finite metrics \['r2'\]"):
         load_xai(folder)
+
+
+def test_a_boolean_r2_fails_clearly(tmp_path):
+    """true is an int in Python; it must not load as a perfect fit of 1.0."""
+    folder = copy_seeds(tmp_path)
+    record = json.loads((folder / "seed_0.json").read_text())
+    edit_seed(folder, 0, metrics=record["metrics"] | {"r2": True})
+    with pytest.raises(ValueError, match=r"lacks finite metrics \['r2'\]"):
+        load_xai(folder)
+
+
+def test_explained_history_is_the_location_after_last_n():
+    from chap_core.spatio_temporal_data.temporal_dataclass import DataSet
+
+    dataset = DataSet.from_csv(MINIMALIST_CSV)
+    assert explained_history(dataset, "Bokeo") == MINIMALIST_HISTORY
+    assert explained_history(dataset, "Bokeo", 12) == {"first_period": "2012-01", "last_period": "2012-12", "n_periods": 12}
 
 
 def test_a_feature_name_chap_core_cannot_split_names_the_file(tmp_path):

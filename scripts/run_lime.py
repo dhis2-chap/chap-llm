@@ -10,8 +10,11 @@ chap-llm never runs it during a request. It mirrors chap-core's ``chap explain-l
 - It writes one ``seed_<n>.json`` per seed into ``--out``, with the metrics
   (``return_metrics=True``: ``r2`` and ``n_eff`` are required by the contract, and chap-core
   only returns them together with the faithfulness metrics).
-- It is **resumable**: a seed whose file exists is skipped, so a crashed run can be restarted.
-  A failed prediction is retried (INLA models can crash once under emulation).
+- It is **not resumable**: every seed must explain the same trained model (``training_id``),
+  and a restart trains a new one. A folder that already holds all the seeds, with the same
+  settings, model and config, is left as it is; a folder with only some of them is refused
+  (use a new ``--out`` folder). A failed prediction (an error or no result) is retried, since
+  INLA models can crash once under emulation.
 
 Usage (from the chap-llm repo root; public example data or synthetic data only):
 
@@ -30,6 +33,8 @@ params, seconds, metrics, coefficients) plus what the adapter would otherwise ha
 recompute or ask for:
 
 - ``model_name`` (never a service address: our facts send it to the LLM) and ``model_version``
+- ``model_config``: the ``--config`` YAML as chap-core parsed it, or ``null``
+- ``history`` (the explained history) and ``training_id`` (one per trained model)
 - ``segment_periods``: per input with history segments, ``[lag, first period, last period]``
   rows, from chap-core's segmenter (``chap_llm.adapter.xai.segment_periods``); ``null`` for a
   segmenter other than ``uniform``.
@@ -52,6 +57,7 @@ import os
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import chap_core
 from chap_core.api_types import RunConfig
@@ -66,7 +72,7 @@ from chap_core.explainability.plot import parse_coefficients
 from chap_core.models.builtin import BuiltinModelTemplate
 from chap_core.models.model_template import ModelTemplate
 
-from chap_llm.adapter.xai import segment_periods
+from chap_llm.adapter.xai import explained_history, segment_periods
 from chap_llm.contracts.xai import LimeSettings
 
 
@@ -98,20 +104,27 @@ class Retrying:
         return getattr(self.model, name)
 
     def predict(self, *args, **kwargs):
+        """A prediction that raises or returns None (chap-core then fails the seed) is retried;
+        after the last try the error is raised or the None returned, for explain() to report."""
         for attempt in range(1, self.tries + 1):
             try:
-                return self.model.predict(*args, **kwargs)
+                result = self.model.predict(*args, **kwargs)
             except Exception as error:  # noqa: BLE001 - log and retry any model failure
                 print(f"predict failed (attempt {attempt}/{self.tries}): {type(error).__name__}", flush=True)
                 if attempt == self.tries:
                     raise
+                continue
+            if result is not None or attempt == self.tries:
+                return result
+            print(f"predict returned None (attempt {attempt}/{self.tries})", flush=True)
 
 
 def model_source(model: str) -> str | None:
-    """Where the model came from, without local details: a public URL as given, a local
-    folder by its name only, and a local service address not at all."""
+    """Where the model came from, without local details: a public URL without user, token,
+    query or fragment, a local folder by its name only, and a local service address not at all."""
     if model.startswith("https://"):
-        return model
+        url = urlsplit(model)
+        return urlunsplit(("https", url.hostname or "", url.path, "", ""))
     if "://" in model:
         return None
     return Path(model).name
@@ -123,25 +136,33 @@ def lag_inputs(coefficients: list[tuple[str, float]]) -> list[str]:
     return sorted(name for name, parts in segmented.items() if any(index >= 0 for index in parts))
 
 
-def history(dataset, location: str, last_n: int | None) -> dict:
-    """The history explain() segments at this location: its first and last period and its
-    length (after last_n). load_xai checks a dataset against it before computing periods."""
-    periods = [period.to_string() for period in dataset[location].time_period]
-    if last_n is not None:
-        periods = periods[-last_n:]
-    return {"first_period": periods[0], "last_period": periods[-1], "n_periods": len(periods)}
+# the keys a finished folder must share with this run to be left as it is
+RUN_KEYS = ("model", "model_name", "model_config", "location", "horizon", "params", "csv", "history")
 
 
-# the keys a seed file must share with this run to be skipped on resume
-RESUME_KEYS = ("location", "horizon", "params", "csv", "history")
-
-
-def check_resumable(existing: dict, expected: dict, name: str) -> None:
-    """Refuse to skip a seed file written with other settings, so a rerun with new settings
-    into an old folder cannot silently keep old seeds."""
-    differ = [key for key in RESUME_KEYS if existing.get(key) != expected.get(key)]
-    if differ:
-        raise SystemExit(f"{name} was written with other {differ}; use a new --out folder.")
+def seeds_to_run(out: Path, seeds: list[int], expected: dict) -> list[int]:
+    """The seeds to explain: all of them for a folder without seed files, none for a folder that
+    already holds every seed with the same run keys. Anything else stops the run: the seeds of
+    another run, or of a restart (a new training, which load_xai refuses to combine), must not
+    end up in one folder."""
+    present = [seed for seed in seeds if (out / f"seed_{seed}.json").exists()]
+    if not present:
+        return list(seeds)
+    if len(present) < len(seeds):
+        raise SystemExit(
+            f"{out} already holds seeds {present}; a restart trains a new model, whose seeds "
+            "cannot be combined with them. Use a new --out folder."
+        )
+    for seed in seeds:
+        name = f"seed_{seed}.json"
+        try:
+            existing = json.loads((out / name).read_text())
+        except json.JSONDecodeError:
+            raise SystemExit(f"{name} is broken; use a new --out folder.") from None
+        differ = [key for key in RUN_KEYS if existing.get(key) != expected.get(key)]
+        if differ:
+            raise SystemExit(f"{name} was written with other {differ}; use a new --out folder.")
+    return []
 
 
 def finite_or_none(value) -> float | None:
@@ -183,37 +204,26 @@ def main() -> None:
     if isinstance(template, BuiltinModelTemplate):
         raise SystemExit(f"chap explain does not support built-in models such as {a.model!r}")
 
-    run_history = history(dataset, a.location, a.last_n)
-    expected = {"location": a.location, "horizon": a.horizon, "params": params,
-                "csv": Path(a.csv).name, "history": run_history}
+    run_history = explained_history(dataset, a.location, a.last_n)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    todo = []
-    for seed in a.seeds:
-        path = out / f"seed_{seed}.json"
-        if not path.exists():
-            todo.append(seed)
-            continue
-        try:
-            existing = json.loads(path.read_text())
-        except json.JSONDecodeError:
-            print(f"seed {seed}: file is broken, run again", flush=True)
-            todo.append(seed)
-            continue
-        check_resumable(existing, expected, path.name)
-        print(f"seed {seed}: already done, skipped", flush=True)
-    if not todo:
-        return
-    if len(todo) < len(a.seeds):
-        # the model is trained again now; for a random model this is a different model, so
-        # load_xai refuses to combine seeds of different trainings (training_id)
-        print("note: the model is retrained; the new seeds get a new training_id", flush=True)
 
     with template:
         info = template.model_template_config
         model_name = a.model_name or info.name
         if "://" in model_name:
             raise SystemExit(f"The model name would be the address {model_name!r}; pass --model-name.")
+        run = {
+            "model": model_source(a.model),
+            "model_name": model_name,
+            "model_config": None if configuration is None else configuration.model_dump(mode="json"),
+            "location": a.location, "horizon": a.horizon, "params": params,
+            "csv": Path(a.csv).name, "history": run_history,
+        }
+        todo = seeds_to_run(out, a.seeds, run)
+        if not todo:
+            print(f"all seeds already in {out}, nothing to do", flush=True)
+            return
         declares = {
             "target": info.target,
             "required_covariates": list(info.required_covariates),
@@ -234,18 +244,15 @@ def main() -> None:
                 save=False, plot=False, return_metrics=True, **params,
             )
             seconds = time.perf_counter() - start
-            periods = segment_periods(dataset, a.location, lag_inputs(coefficients), settings, last_n=a.last_n)
+            periods = segment_periods(
+                dataset, a.location, lag_inputs(coefficients), settings,
+                last_n=a.last_n, expected_history=run_history,
+            )
             record = {
-                "model": model_source(a.model),
-                "model_name": model_name,
+                **run,
                 "model_version": info.version,
-                "csv": Path(a.csv).name,
-                "history": run_history,
                 "training_id": training_id,
-                "location": a.location,
-                "horizon": a.horizon,
                 "seed": seed,
-                "params": params,
                 "seconds": round(seconds, 1),
                 "metrics": {k: finite_or_none(v) for k, v in metrics.items()},
                 "coefficients": [[name, float(c)] for name, c in coefficients],
