@@ -46,8 +46,10 @@ class CheckResult(BaseModel):
     explanation: Explanation | None = None  # set only when status is "ok"
     caveats: list[Caveat] = Field(default_factory=list)  # written by code, set only when status is "ok"
     problems: list[str] = Field(default_factory=list)  # why it failed; empty when ok
-    # The check steps that found a problem, in check order, each once: "parse", "numbers",
-    # "counts", "statuses", "names", "policy". For counting (the eval harness) without
+    # The check steps that found a problem, in check order, each once. Evaluation: "parse",
+    # "numbers", "counts", "statuses", "names", "policy". XAI: "parse", "numbers",
+    # "raw_names", "statuses", "names", "drivers", "directions", "causal",
+    # "not_causal_stated", "certainty". For counting (the eval harness) without
     # reading the messages.
     failed_steps: list[str] = Field(default_factory=list)
     # Kept for debugging. It holds location names, so it is left out of repr and model_dump.

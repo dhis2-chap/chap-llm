@@ -48,11 +48,22 @@ def _span(spans: Optional[list[SegmentSpan]], lag: int) -> Optional[SegmentSpan]
     return next((span for span in spans or [] if span.lag == lag), None)
 
 
+def recency(lag: int) -> str:
+    """A history segment's place in time when its periods are unknown: lag 0 is
+    "most recent period", lag 1 "2nd most recent period", and so on."""
+    if lag == 0:
+        return "most recent period"
+    n = lag + 1
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix} most recent period"
+
+
 def plain_name(weight: FeatureWeight, segment_periods: Optional[dict[str, list[SegmentSpan]]]) -> str:
     """A feature in plain words, from its parts (never from its name).
 
     - a history segment: "cases in 2009-04 to 2010-12" (one period: "cases in 2012-04");
-      the input alone when its periods are unknown;
+      when its periods are unknown, its place in time: "cases, most recent period",
+      "cases, 2nd most recent period", so two segments never share a name;
     - a future input split per forecast period: "rainfall in forecast period 2";
     - a whole input: "rainfall".
     """
@@ -60,7 +71,7 @@ def plain_name(weight: FeatureWeight, segment_periods: Optional[dict[str, list[S
     if weight.lag is not None:
         span = _span((segment_periods or {}).get(weight.input), weight.lag)
         if span is None:
-            return words
+            return f"{words}, {recency(weight.lag)}"
         if span.first_period == span.last_period:
             return f"{words} in {span.first_period}"
         return f"{words} in {span.first_period} to {span.last_period}"
@@ -140,6 +151,8 @@ def _caveats(result: LimeResult, summaries: list[FeatureSummary], fit_status: st
     """Machine-readable limitation codes. caveats.py turns them into sentences."""
     drivers = [s for s in summaries if s.is_main_driver]
     codes = ["single_forecast", "not_causal"]
+    if not t.THRESHOLDS_VALIDATED:
+        codes.append("thresholds_unvalidated")  # factor 3 and the weak-fit cut-off are provisional
     if len(drivers) < len(summaries):
         codes.append("unreliable_inputs")
     if not drivers:

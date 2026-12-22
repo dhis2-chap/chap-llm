@@ -28,6 +28,11 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "district_health_officer": "This shows what the model relies on to make its forecast, not what causes cases to rise or fall.",
         "decision_maker": "It shows what the model relies on, not what causes disease.",
     },
+    "thresholds_unvalidated": {
+        "epidemiologist": "The cut-offs that decide which inputs count as main drivers and whether the fit is weak are provisional and not yet validated by experts.",
+        "district_health_officer": "The rules used to pick the main drivers are provisional and have not been checked by experts yet.",
+        "decision_maker": "The rules used here have not been validated by experts yet.",
+    },
     "unreliable_inputs": {
         "epidemiologist": "The remaining inputs had small or inconsistent weights across the repeated runs, so the explanation cannot say how they affect this forecast.",
         "district_health_officer": "The explanation cannot say how the model's other inputs affect this forecast, because repeated runs did not agree on them.",

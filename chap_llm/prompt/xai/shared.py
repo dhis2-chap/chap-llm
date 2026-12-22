@@ -69,7 +69,8 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   agreed on.
 - caveats: single_forecast (this explains one forecast, for one place and one
   horizon, not the model in general); not_causal (what the model relied on, not what
-  causes outbreaks); unreliable_inputs (some inputs had no reliable effect);
+  causes outbreaks); thresholds_unvalidated (the rules that pick main drivers and
+  judge the fit are provisional); unreliable_inputs (some inputs had no reliable effect);
   no_main_driver (no input stood out); weak_surrogate_fit (the explanation is
   partial); unused_inputs_weighted (an input the model does not use came out as a
   main driver, so the explanation is less trustworthy)."""

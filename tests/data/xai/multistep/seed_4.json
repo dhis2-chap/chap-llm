@@ -1,5 +1,5 @@
 {
-  "model": "http://127.0.0.1:8765",
+  "model": "chapkit_simple_multistep_model",
   "csv": "lao_admin1_monthly_names.csv",
   "location": "Bokeo",
   "horizon": 1,

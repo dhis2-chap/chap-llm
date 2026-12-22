@@ -38,6 +38,7 @@ TERM_FOR_FIELD: dict[str, str | None] = {
 TERM_FOR_CAVEAT: dict[str, str | None] = {
     "single_forecast": "forecast",
     "not_causal": None,
+    "thresholds_unvalidated": None,
     "unreliable_inputs": None,
     "no_main_driver": None,
     "weak_surrogate_fit": None,

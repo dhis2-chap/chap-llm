@@ -16,8 +16,8 @@ Made on 2026-12-21 (CLIM-2297, FINDINGS §22) with chap-core `2.7.0.dev0`, at ab
 `ea50a425` (chap-core's HEAD that day; the run did not record it). Each holds what
 `explain()` returned for one seed, as written by the spike script that became
 `scripts/run_lime.py`: `model`, `location`, `horizon`, `seed`, `params`, `seconds`,
-`metrics`, `coefficients` (and `csv` in the multistep files). Copied unchanged from the
-spike's results folder.
+`metrics`, `coefficients` (and `csv` in the multistep files). Copied from the spike's
+results folder; the only change is the multistep `model` value (below).
 
 Both runs: trained first on the whole CSV, then `explain(model, dataset, "Bokeo", horizon=1,
 seed=s, return_metrics=True, save=False, plot=False)` with granularity 10, 300
@@ -32,10 +32,10 @@ perturbations, ridge surrogate, uniform segmenter, background sampler, pairwise 
   `additional_continuous_covariates: [rainfall, mean_temperature]`. Data: the prepared large
   Laos CSV `lao_admin1_monthly_names.csv` (16 provinces, 1998-01 to 2010-12, SHA-256
   `5b2558f3...c889`; how to make it: `../README.md`, `lao_naive_eval.nc`, steps 1 and 2).
-  About 11 minutes per seed. **`model` is the service address** (`http://127.0.0.1:8765`),
-  as the spike script stored it. `load_xai` refuses an address as the model name, so the
-  tests pass `model_name="chapkit_simple_multistep_model"`; `scripts/run_lime.py` no longer
-  stores an address.
+  About 11 minutes per seed. The spike script stored the local service address as `model`;
+  it was replaced with `chapkit_simple_multistep_model` in these copies (the only change).
+  `load_xai` refuses an address as the model name, and `scripts/run_lime.py` no longer
+  stores one.
 
 ## The CSVs
 

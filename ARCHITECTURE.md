@@ -113,7 +113,8 @@ sequenceDiagram
 chap_llm/adapter/
     evaluation.py    load_evaluation(nc_path) → EvaluationResult    ✅ done
     alarm.py         load_alarm(...)           → AlarmResult         (after evaluation slice)
-    xai.py           load_xai(...)             → LimeResult          (contract agreed, see "XAI (LIME)")
+    xai.py           load_xai(results_dir, …)  → LimeResult          ✅ done (see "XAI (LIME)")
+                     segment_periods(dataset, location, inputs, settings) → per-input spans
 ```
 
 Both a CLI adapter (reads `.nc` files) and an API adapter (reads live `AlertPolicy` from chap-core REST API) share the same contracts. API adapter is deferred until the CLI slice works end to end.
@@ -252,7 +253,7 @@ Explains one forecast (one trained model, one location, one horizon) from chap-c
 
 - A coefficient's sign is the direction (+ pushes the forecast up). Its size is on a log scale (the surrogate is fitted to `log1p` of the forecast), so no explanation states it.
 - `<input>_lag_<k>` is time segment k of that input's history; `lag_0` is the most recent. Each weight also carries its parts: `input` (the data column), `lag`, and `future_step`. A future input that changes over the horizon gets one feature per forecast period, `<input>_fut_<i>` (horizon > 1 only; the contract rejects `_fut_` at horizon 1, and an input that is both whole and split). The adapter fills the parts with chap-core's own name parser (`explainability/plot.py::parse_coefficients`, which splits both `_lag_` and `_fut_`); chap-llm does not parse names itself. `features_used_by_model` uses the `input` form, so `disease_cases_lag_3` belongs to the declared input `disease_cases`. `segment_periods` gives, per input, each segment's first and last time period (filled by the adapter from chap-core's per-input segment indices), so the facts can say how recent "recent" is. It is per input because chap-core's data-driven segmenters (matrix profile, SAX, NN) cut each input's history differently; with `uniform` every input gets the same spans. Segments are long, and the most recent one also takes the months left over: with 10 segments over 156 months, `lag_0` is the last 21 months (2009-04 to 2010-12 in the large Laos data), not last month.
-- LIME takes minutes per forecast, so the adapter reads results Chap has already computed. chap-llm does not train models or run LIME during a request.
+- LIME takes minutes per forecast, so the adapter reads results Chap has already computed. chap-llm does not train models or run LIME during a request. `load_xai` reads a folder of per-seed result files (as `scripts/run_lime.py` writes them, an offline tool) and checks that the seeds agree. Segment periods come from the files, or else from `dataset` with chap-core's `UniformSegmentation`; for chap-core's data-driven segmenters they stay `None` (computing them would copy chap-core internals). `features_used_by_model` is passed by the caller: chap's model config does not say whether a model reads past cases, so it cannot be read reliably.
 
 **Main drivers (facts layer).** LIME draws random perturbations, so a single run can rank minor features by chance, and inputs the model does not use can still get weight. Code keeps only what every seed agrees on. The rule runs per feature, not per input: each history segment of an input (`disease_cases_lag_0`, `disease_cases_lag_7`) is judged on its own, because when it happened matters (in the Simple Multistep run, recent cases drive the forecast; older segments do not). So the same input can appear more than once, each time with its own period, and even in both directions.
 
@@ -262,7 +263,7 @@ Explains one forecast (one trained model, one location, one horizon) from chap-c
 
 Both conditions are needed: in the minimalist run, unused inputs had the same sign in every seed but only median size; in the Simple Multistep run, small features flipped sign. There is no rank condition: in the Simple Multistep run one noisy feature briefly entered the top three in single seeds, and a rank condition would then have dropped recent cases and temperature, which are large and point the same way in all 5 seeds (decided 2026-12-21).
 
-The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, like the evaluation bands (`facts/xai/_thresholds.py`). In the two runs, the median R² was 0.95 (minimalist) and 0.17 (Simple Multistep).
+The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, like the evaluation bands (`facts/xai/_thresholds.py`). In the two runs, the median R² was 0.95 (minimalist) and 0.17 (Simple Multistep). The main drivers the rule gives: minimalist — temperature down, rainfall down; Simple Multistep — cases in 2009-04 to 2010-12 up, rainfall down, temperature down (recent cases come first by a small margin, 0.42 vs 0.40).
 
 **Facts keys** (what `build_xai_facts(result, audience)` returns; the prompt and check lane builds against this list):
 
@@ -273,7 +274,7 @@ The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, lik
 | `model` | `{name, version}` | all |
 | `forecast` | `{location, horizon}` | all |
 | `n_seeds` | number of runs | all |
-| `main_drivers` | list of `{name, direction}`, one per feature: `name` in plain words written by code, with the segment's period for a history segment ("cases in 2009-04 to 2010-12"; the input alone when the period is unknown), `direction` `"up"` or `"down"`. May be empty | all |
+| `main_drivers` | list of `{name, direction}`, one per feature: `name` in plain words written by code, with the segment's period for a history segment ("cases in 2009-04 to 2010-12"; when the period is unknown, its place in time: "cases, most recent period", "cases, 2nd most recent period", so two segments never share a name), `direction` `"up"` or `"down"`. May be empty | all |
 | `n_unreliable` | number of features that are not main drivers | all |
 | `unreliable_inputs` | their names, in plain words as in `name` | epidemiologist |
 | `surrogate_fit` | `{status, r2}`: `r2` is the median surrogate R² over the seeds, rounded to 2 decimals; `status` is `"weak"` when it is below 0.5, else `"good"`; `r2` only for the epidemiologist | all |
@@ -281,7 +282,7 @@ The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, lik
 
 The LLM never sees chap-core's raw feature names or a coefficient.
 
-Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: the main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show), `unused_inputs_weighted` (when the model declares its inputs and one it does not use, matched by `input`, is a main driver; LIME gives every input some weight, so small weight on an unused input is normal and is not flagged).
+Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks; the prompts also ask the reply to say it, and the check requires that sentence), `thresholds_unvalidated` (while `facts/xai/_thresholds.py` has `THRESHOLDS_VALIDATED = False`, as for the evaluation bands), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: the main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show), `unused_inputs_weighted` (when the model declares its inputs and one it does not use, matched by `input`, is a main driver; LIME gives every input some weight, so small weight on an unused input is normal and is not flagged).
 
 ## Decisions
 
@@ -394,4 +395,4 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
 - [ ] `load_alarm()` + alarm facts + alarm prompt
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
-- [ ] `load_xai()`, XAI facts, prompts and check steps
+- [X] `load_xai()`, XAI facts, prompts and check steps (built in three parallel lanes, CLIM-2358/2359/2360, then integrated)

@@ -18,7 +18,7 @@ MULTISTEP_CSV = DATA / "lao_admin1_monthly_names_bokeo.csv"
 def load_example(example: str, **kw):
     if example == "minimalist":
         return load_xai(DATA / "minimalist", dataset=MINIMALIST_CSV, **kw)
-    return load_xai(DATA / "multistep", dataset=MULTISTEP_CSV, model_name="chapkit_simple_multistep_model", **kw)
+    return load_xai(DATA / "multistep", dataset=MULTISTEP_CSV, **kw)
 
 
 def copy_seeds(tmp_path: Path, example: str = "minimalist") -> Path:
@@ -250,9 +250,13 @@ def test_invalid_json_fails(tmp_path):
         load_xai(folder)
 
 
-def test_service_address_as_model_name_fails():
+def test_service_address_as_model_name_fails(tmp_path):
+    """The spike script stored the chapkit service address as the model; it must not reach the LLM."""
+    folder = copy_seeds(tmp_path, "multistep")
+    for number in range(5):
+        edit_seed(folder, number, model="http://127.0.0.1:8765")
     with pytest.raises(ValueError, match="model_name"):
-        load_xai(DATA / "multistep")
+        load_xai(folder)
 
 
 def test_location_not_in_dataset_fails(tmp_path):

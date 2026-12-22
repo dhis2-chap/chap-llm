@@ -50,7 +50,7 @@ def test_minimalist_for_the_epidemiologist():
             "population",
         ],
         "surrogate_fit": {"status": "good", "r2": 0.95},
-        "caveats": ["single_forecast", "not_causal", "unreliable_inputs"],
+        "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs"],
     }
 
 
@@ -82,7 +82,7 @@ def test_multistep_for_the_epidemiologist():
             "population",
         ],
         "surrogate_fit": {"status": "weak", "r2": 0.17},
-        "caveats": ["single_forecast", "not_causal", "unreliable_inputs", "weak_surrogate_fit"],
+        "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs", "weak_surrogate_fit"],
     }
 
 
@@ -268,12 +268,19 @@ def test_a_future_step_names_its_forecast_period():
     assert "rainfall in forecast period 1" in facts["unreliable_inputs"]
 
 
-def test_without_segment_periods_a_segment_is_named_by_its_input_alone():
+def test_without_segment_periods_a_segment_is_named_by_its_place_in_time():
     facts = build_xai_facts(make_lime_result("multistep", segment_periods=None), EPI)
-    assert drivers(facts)[0] == ("cases", "up")
-    # the nine older segments share the name "cases": listed once
-    assert facts["unreliable_inputs"] == ["cases", "humidity", "population"]
+    assert drivers(facts)[0] == ("cases, most recent period", "up")
+    older = [f"cases, {n} most recent period" for n in ("2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th")]
+    assert facts["unreliable_inputs"] == [*older, "humidity", "population"]
     assert facts["n_unreliable"] == 11
+
+
+@pytest.mark.parametrize("lag,words", [(0, "most recent period"), (1, "2nd most recent period"),
+                                        (2, "3rd most recent period"), (10, "11th most recent period"),
+                                        (20, "21st most recent period")])
+def test_recency_words(lag, words):
+    assert xai.recency(lag) == words
 
 
 def test_a_segment_of_one_period_names_it_once():
@@ -293,14 +300,24 @@ def test_single_forecast_and_not_causal_always_come_first():
     assert codes(make_lime_result())[:2] == ["single_forecast", "not_causal"]
 
 
+def test_no_thresholds_caveat_once_the_cut_offs_are_validated(monkeypatch):
+    monkeypatch.setattr(xai.t, "THRESHOLDS_VALIDATED", True)
+    assert "thresholds_unvalidated" not in codes(result_of([("rainfall", -2.0), *SMALL]))
+
+
 def test_no_unreliable_inputs_caveat_when_every_feature_is_a_main_driver(monkeypatch):
     monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
-    assert codes(result_of([("rainfall", -2.0), ("population", -2.0)])) == ["single_forecast", "not_causal"]
+    assert codes(result_of([("rainfall", -2.0), ("population", -2.0)])) == ["single_forecast", "not_causal", "thresholds_unvalidated"]
+
+
+def test_no_thresholds_caveat_once_the_cut_offs_are_validated(monkeypatch):
+    monkeypatch.setattr(xai.t, "THRESHOLDS_VALIDATED", True)
+    assert "thresholds_unvalidated" not in codes(result_of([("rainfall", -2.0), *SMALL]))
 
 
 def test_no_main_driver():
     result = result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])
-    assert codes(result) == ["single_forecast", "not_causal", "unreliable_inputs", "no_main_driver"]
+    assert codes(result) == ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs", "no_main_driver"]
 
 
 def test_weak_surrogate_fit():

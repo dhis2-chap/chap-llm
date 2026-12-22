@@ -25,8 +25,8 @@ Text = Annotated[str, Field(min_length=1)]
 
 class FeatureWeight(BaseModel):
     """One feature's weight. ``input``, ``lag`` and ``future_step`` say which input and which
-    part of it the feature is. The adapter fills them from chap-core (``build_feature_map``
-    for lags); chap-llm does not guess them from the name."""
+    part of it the feature is. The adapter fills them with chap-core's own name parser
+    (``explainability.plot.parse_coefficients``); chap-llm does not parse names itself."""
 
     model_config = ConfigDict(allow_inf_nan=False, revalidate_instances="always")
 
@@ -73,7 +73,7 @@ class LimeRun(BaseModel):
 
 
 def _shape(period: str) -> str:
-    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024W03" -> "9999W99"."""
+    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024-W03" -> "9999-W99"."""
     return "".join("9" if ch.isdigit() else ch for ch in period)
 
 

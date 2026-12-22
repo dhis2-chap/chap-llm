@@ -5,6 +5,10 @@ minimalist_example_uv (median R² 0.95) and chapkit_simple_multistep_model (medi
 Keep every cut-off here so it can be changed (or made configurable) in one place.
 """
 
+# Set to True once the reference group has validated the cut-offs below.
+# While False, every explanation carries the "thresholds_unvalidated" caveat.
+THRESHOLDS_VALIDATED = False
+
 # A feature is a main driver when its mean |coefficient| over the seeds is at least this
 # many times the median of all features' mean |coefficient| (and its sign agrees in every seed).
 # TODO: validate with reference group
