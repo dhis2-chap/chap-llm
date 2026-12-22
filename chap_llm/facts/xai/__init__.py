@@ -13,6 +13,7 @@ from chap_llm.facts.xai.facts import (
     input_words,
     median_r2,
     plain_name,
+    recency,
     summarize_features,
 )
 
@@ -24,6 +25,7 @@ __all__ = [
     "input_words",
     "median_r2",
     "plain_name",
+    "recency",
     "summarize_features",
     "t",
 ]

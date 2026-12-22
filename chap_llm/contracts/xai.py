@@ -125,7 +125,9 @@ class LimeResult(BaseModel):
 
     # the inputs the model declares it uses, as data columns (FeatureWeight.input form). None
     # when the model does not declare them. A declared input may have no weight (LIME left it
-    # out); the facts layer handles that.
+    # out); the facts layer flags that (declared_inputs_not_explained). List the target
+    # ("disease_cases") too when the model reads its own history: chap-core's template lists
+    # covariates only, and without the target its history segments count as not declared.
     features_used_by_model: Optional[list[Text]] = Field(default=None, min_length=1)
 
     # per input, the time periods each history segment (``<input>_lag_<k>``) covers. Some

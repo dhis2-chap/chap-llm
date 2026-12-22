@@ -50,20 +50,46 @@ def _column_words(input_name: str) -> str:
 
 
 def _input_names(result: LimeResult) -> dict[str, str]:
-    """Each input of the result in plain words. Two inputs whose plain words would be the
-    same ("mean_temperature" and "temperature") keep their column words instead, so they
-    can be told apart."""
+    """Each input of the result in plain words, unique and without underscores.
+
+    - An input whose plain words drop a qualifier ("mean_temperature" -> "temperature")
+      keeps it when another input's column words contain those words ("max_temperature"),
+      so "temperature" never stands for one of several temperatures.
+    - Two inputs whose words are still the same ("mean_temperature" and "temperature")
+      keep their column words; if those collide too ("soil_moisture", "soil__moisture"),
+      the later ones are numbered ("soil moisture (2)").
+    """
     inputs = sorted({w.input for w in result.runs[0].weights})
-    words = {name: input_words(name) for name in inputs}
+    words = {}
+    for name in inputs:
+        plain, column = input_words(name), _column_words(name)
+        others = [_column_words(other) for other in inputs if other != name]
+        shared = plain != column and any(f" {plain} " in f" {other} " for other in others)
+        words[name] = column if shared else plain
     taken = list(words.values())
     words = {name: (w if taken.count(w) == 1 else _column_words(name)) for name, w in words.items()}
-    taken = list(words.values())
-    # column words can still collide ("soil_moisture", "soil__moisture"): keep the column name
-    return {name: (w if taken.count(w) == 1 else name) for name, w in words.items()}
+    unique: dict[str, str] = {}
+    for name in inputs:
+        word, n = words[name], 1
+        while word in unique.values():
+            n += 1
+            word = f"{words[name]} ({n})"
+        unique[name] = word
+    return unique
 
 
 def _span(spans: Optional[list[SegmentSpan]], lag: int) -> Optional[SegmentSpan]:
     return next((span for span in spans or [] if span.lag == lag), None)
+
+
+def recency(lag: int) -> str:
+    """A history segment's place in time when its periods are unknown: lag 0 is
+    "most recent period", lag 1 "2nd most recent period", and so on."""
+    if lag == 0:
+        return "most recent period"
+    n = lag + 1
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix} most recent period"
 
 
 def plain_name(
@@ -74,7 +100,8 @@ def plain_name(
     """A feature in plain words, from its parts (never from its name).
 
     - a history segment: "cases in 2009-04 to 2010-12" (one period: "cases in 2012-04");
-      the input alone when its periods are unknown;
+      when its periods are unknown, its place in time: "cases, most recent period",
+      "cases, 2nd most recent period", so two segments never share a name;
     - a future input split per forecast period: "rainfall in forecast period 2";
     - a whole input: "rainfall".
 
@@ -84,7 +111,7 @@ def plain_name(
     if weight.lag is not None:
         span = _span((segment_periods or {}).get(weight.input), weight.lag)
         if span is None:
-            return words
+            return f"{words}, {recency(weight.lag)}"
         if span.first_period == span.last_period:
             return f"{words} in {span.first_period}"
         return f"{words} in {span.first_period} to {span.last_period}"
@@ -122,9 +149,12 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
     ``MAIN_DRIVER_FACTOR`` times the median of the OTHER features' mean |coefficient|, and
     the same sign in every seed. The rule runs per feature, so each history segment is
     judged on its own. Comparing with the others (not with all features) keeps large
-    features from raising their own bar: with few features, or when half of them are
-    large, they can still stand out. When the others' median is 0 (they got no weight),
-    any feature with weight and one sign stands out.
+    features from raising their own bar when half of them are large.
+
+    Two safeguards: a main driver also has at least ``MIN_SHARE_OF_LARGEST`` of the
+    largest feature's mean |coefficient| (so 0.001 next to 5.0 is not one, even when the
+    others' median is 0), and with fewer than ``MIN_FEATURES`` features no feature is a
+    main driver (a median of two or three says too little; caveat ``too_few_features``).
     """
     coefficients: dict[str, list[float]] = {}
     parts: dict[str, FeatureWeight] = {}
@@ -133,16 +163,20 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
             coefficients.setdefault(w.feature, []).append(w.coefficient)
             parts.setdefault(w.feature, w)
     mean_abs = {feature: mean(abs(c) for c in cs) for feature, cs in coefficients.items()}
+    enough_features = len(mean_abs) >= t.MIN_FEATURES
+    floor = t.MIN_SHARE_OF_LARGEST * max(mean_abs.values())
     summaries = []
     for feature, cs in coefficients.items():
         direction = _direction(cs)
         others = [size for other, size in mean_abs.items() if other != feature]
-        cut_off = t.MAIN_DRIVER_FACTOR * median(others) if others else 0.0
+        cut_off = max(t.MAIN_DRIVER_FACTOR * median(others) if others else 0.0, floor)
         summaries.append(FeatureSummary(
             weight=parts[feature],
             mean_abs=mean_abs[feature],
             direction=direction,
-            is_main_driver=direction is not None and mean_abs[feature] >= cut_off * (1 - _REL_TOL),
+            is_main_driver=(
+                enough_features and direction is not None and mean_abs[feature] >= cut_off * (1 - _REL_TOL)
+            ),
         ))
     # ties keep a fixed order: by feature name
     return sorted(summaries, key=lambda s: (-s.mean_abs, s.weight.feature))
@@ -153,7 +187,7 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
 
 def median_r2(result: LimeResult) -> float:
     """The median surrogate R² over the seeds, rounded to ``R2_DECIMALS``."""
-    return round(median(run.surrogate_r2 for run in result.runs), t.R2_DECIMALS)
+    return round(median(run.surrogate_r2 for run in result.runs), t.R2_DECIMALS) + 0.0  # never -0.0
 
 
 def classify_surrogate_fit(r2: float) -> str:
@@ -170,16 +204,20 @@ def _caveats(result: LimeResult, summaries: list[FeatureSummary], fit_status: st
     codes = ["single_forecast", "not_causal"]
     if len(result.runs) == 1:
         codes.append("single_run")
-    if len(drivers) < len(summaries):
-        codes.append("unreliable_inputs")
-    if not drivers:
-        codes.append("no_main_driver")
+    if len(summaries) < t.MIN_FEATURES:
+        # no feature was judged, so none is "unreliable" and none failed to stand out
+        codes.append("too_few_features")
+    else:
+        if len(drivers) < len(summaries):
+            codes.append("unreliable_inputs")
+        if not drivers:
+            codes.append("no_main_driver")
     if fit_status == "weak":
         codes.append("weak_surrogate_fit")
     declared = result.features_used_by_model
     if declared is not None and any(s.weight.input not in declared for s in drivers):
         codes.append("unused_inputs_weighted")
-    weighted = {s.weight.input for s in summaries}
+    weighted = {s.weight.input for s in summaries if s.mean_abs > 0}
     if declared is not None and any(name not in weighted for name in declared):
         codes.append("declared_inputs_not_explained")
     return codes

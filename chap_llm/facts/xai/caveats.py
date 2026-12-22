@@ -33,6 +33,11 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "district_health_officer": "The explanation was worked out only once, so it is not known whether it would hold if worked out again.",
         "decision_maker": "The explanation was worked out only once, so treat it with caution.",
     },
+    "too_few_features": {
+        "epidemiologist": "The explanation has too few parts to say which of them stands out from the rest, so no main driver is named.",
+        "district_health_officer": "The explanation is too small to pick out which inputs mattered most for this forecast.",
+        "decision_maker": "The explanation is too small to say which inputs mattered most.",
+    },
     "unreliable_inputs": {
         "epidemiologist": "Inputs not named as main drivers had small weights or no consistent direction, so the explanation cannot say how they affect this forecast.",
         "district_health_officer": "The explanation cannot say how inputs not named as main drivers affect this forecast, because their effect was small or not consistent.",

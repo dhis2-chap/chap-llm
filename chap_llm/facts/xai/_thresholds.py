@@ -6,9 +6,21 @@ Keep every cut-off here so it can be changed (or made configurable) in one place
 """
 
 # A feature is a main driver when its mean |coefficient| over the seeds is at least this
-# many times the median of all features' mean |coefficient| (and its sign agrees in every seed).
+# many times the median of the OTHER features' mean |coefficient| (and its sign agrees in
+# every seed, and the two safeguards below hold).
 # TODO: validate with reference group
 MAIN_DRIVER_FACTOR = 3.0
+
+# Safeguard 1: a main driver also has at least this share of the largest feature's mean
+# |coefficient|, so a tiny weight next to zeros (0.001 next to 5.0) is not a main driver.
+# TODO: validate with reference group
+MIN_SHARE_OF_LARGEST = 0.1
+
+# Safeguard 2: with fewer features than this, a median says too little about what stands
+# out, so no main driver is named (caveat too_few_features). Real runs have 10 or more:
+# the history alone is split into ``granularity`` segments.
+# TODO: validate with reference group
+MIN_FEATURES = 5
 
 # The surrogate fit is "weak" when the median surrogate R² over the seeds (rounded to
 # R2_DECIMALS) is below this, else "good".

@@ -165,13 +165,15 @@ def drivers(facts):
     return [(d["name"], d["direction"]) for d in facts["main_drivers"]]
 
 
-SMALL = [("population", 0.1), ("mean_relative_humidity", 0.1), ("disease_cases_lag_1", 0.1)]
+# four small features: with one more, a result has the minimum of five features to judge
+SMALL = [("population", 0.1), ("mean_relative_humidity", 0.1), ("disease_cases_lag_1", 0.1), ("disease_cases_lag_3", 0.1)]
+FIVE = ["rainfall", "population", "mean_relative_humidity", "mean_temperature", "soil_moisture"]
 
 
 def test_a_large_feature_with_the_same_sign_in_every_seed_is_a_main_driver():
     facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -0.8), *SMALL]), EPI)
     assert drivers(facts) == [("rainfall", "down")]
-    assert facts["n_unreliable"] == 3
+    assert facts["n_unreliable"] == 4
 
 
 def test_a_sign_flip_breaks_agreement():
@@ -188,7 +190,7 @@ def test_a_zero_coefficient_breaks_agreement():
 def test_a_feature_with_a_consistent_sign_but_median_size_is_not_a_main_driver():
     facts = build_xai_facts(result_of([("rainfall", 0.2), *SMALL], [("rainfall", 0.2), *SMALL]), EPI)
     assert drivers(facts) == []
-    assert facts["n_unreliable"] == 4
+    assert facts["n_unreliable"] == 5
 
 
 def test_drivers_are_listed_by_mean_size_largest_first():
@@ -214,8 +216,9 @@ def test_the_size_factor_can_be_patched(monkeypatch):
 
 def test_a_feature_exactly_on_the_size_cut_off_is_a_main_driver(monkeypatch):
     monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
-    facts = build_xai_facts(result_of([("rainfall", -2.0), ("population", -2.0)]), EPI)
-    assert drivers(facts) == [("population", "down"), ("rainfall", "down")]
+    weights = [(name, -2.0) for name in FIVE]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert len(drivers(facts)) == 5
     assert facts["n_unreliable"] == 0
 
 
@@ -268,17 +271,18 @@ def test_a_future_step_names_its_forecast_period():
     assert "rainfall in forecast period 1" in facts["unreliable_inputs"]
 
 
-def test_without_segment_periods_a_segment_is_named_by_its_input_alone():
+def test_without_segment_periods_a_segment_is_named_by_its_place_in_time():
     facts = build_xai_facts(make_lime_result("multistep", segment_periods=None), EPI)
-    assert drivers(facts)[0] == ("cases", "up")
-    # the nine older segments share the name "cases": listed once, and counted once
-    assert facts["unreliable_inputs"] == ["cases", "humidity", "population"]
-    assert facts["n_unreliable"] == 3
+    assert drivers(facts)[0] == ("cases, most recent period", "up")
+    older = [f"cases, {n} most recent period" for n in ("2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th")]
+    assert facts["unreliable_inputs"] == [*older, "humidity", "population"]
+    assert facts["n_unreliable"] == 11
 
 
 def test_a_segment_of_one_period_names_it_once():
     periods = {"disease_cases": spans([(0, "2012-04", "2012-04")])}
-    facts = build_xai_facts(result_of([("disease_cases_lag_0", 1.0), *SMALL[:2]], segment_periods=periods), EPI)
+    weights = [("disease_cases_lag_0", 1.0), *SMALL[:2], ("rainfall", 0.1), ("mean_temperature", 0.1)]
+    facts = build_xai_facts(result_of(weights, segment_periods=periods), EPI)
     assert drivers(facts) == [("cases in 2012-04", "up")]
 
 
@@ -295,7 +299,7 @@ def test_single_forecast_and_not_causal_always_come_first():
 
 def test_no_unreliable_inputs_caveat_when_every_feature_is_a_main_driver(monkeypatch):
     monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
-    weights = [("rainfall", -2.0), ("population", -2.0)]
+    weights = [(name, -2.0) for name in FIVE]
     assert codes(result_of(weights, weights)) == ["single_forecast", "not_causal"]
 
 
@@ -329,6 +333,7 @@ def test_the_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
     emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])))
     emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL])))  # one run
     emitted |= set(codes(make_lime_result("minimalist", features_used_by_model=["rainfall", "soil_moisture"])))
+    emitted |= set(codes(result_of([("rainfall", -1.0), ("population", 0.1)], [("rainfall", -1.0), ("population", 0.1)])))
     assert emitted == set(CAVEAT_TEXTS)
 
 
@@ -349,7 +354,7 @@ def test_one_run_gets_the_single_run_caveat():
 
 def test_a_feature_among_features_without_weight_is_a_main_driver():
     """The others' median is 0: rainfall is the only input with weight, so it stands out."""
-    zeros = [("population", 0.0), ("mean_relative_humidity", 0.0), ("disease_cases_lag_1", 0.0)]
+    zeros = [(name, 0.0) for name, _ in SMALL]
     weights = [("rainfall", -5.0), *zeros]
     facts = build_xai_facts(result_of(weights, weights), EPI)
     assert drivers(facts) == [("rainfall", "down")]
@@ -392,13 +397,14 @@ def test_the_weak_fit_sentence_does_not_claim_main_drivers(audience):
 
 def test_large_features_do_not_raise_their_own_bar():
     """Half the features are large: each is compared with the others, not with itself."""
-    weights = [("rainfall", -3.3), ("mean_temperature", -2.6), ("population", 0.15), ("mean_relative_humidity", 0.1)]
+    weights = [("rainfall", -3.3), ("mean_temperature", -2.6), ("population", 0.15), ("mean_relative_humidity", 0.1),
+               ("disease_cases_lag_1", 0.12), ("disease_cases_lag_3", 0.11)]
     facts = build_xai_facts(result_of(weights, weights), EPI)
     assert drivers(facts) == [("rainfall", "down"), ("temperature", "down")]
 
 
-def test_one_large_feature_next_to_one_tiny_one_is_a_main_driver():
-    weights = [("rainfall", -5.0), ("population", 0.0001)]
+def test_one_large_feature_next_to_tiny_ones_is_a_main_driver():
+    weights = [("rainfall", -5.0), *[(name, 0.0001) for name, _ in SMALL]]
     assert drivers(build_xai_facts(result_of(weights, weights), EPI)) == [("rainfall", "down")]
 
 
@@ -423,10 +429,10 @@ def test_the_unreliable_inputs_sentence_assumes_no_driver_and_no_second_run(audi
     assert "other inputs" not in text and "remaining" not in text and "between runs" not in text
 
 
-def test_column_words_that_still_collide_keep_the_column_name():
+def test_column_words_that_still_collide_are_numbered_without_underscores():
     weights = [("soil_moisture", 2.0), ("soil__moisture", -2.0), *SMALL]
     facts = build_xai_facts(result_of(weights, weights), EPI)
-    assert drivers(facts) == [("soil__moisture", "down"), ("soil_moisture", "up")]
+    assert drivers(facts) == [("soil moisture", "down"), ("soil moisture (2)", "up")]
 
 
 def test_history_segments_come_before_forecast_periods():
@@ -443,3 +449,55 @@ def test_history_segments_come_before_forecast_periods():
 def test_a_feature_summary_can_be_hashed():
     summaries = xai.summarize_features(make_lime_result("minimalist"))
     assert len(set(summaries)) == len(summaries)
+
+
+# ── third review (PR 21): edge cases of the main-driver rule ─────────────────
+# Each case: the mean |coefficient| per feature (one sign, in every seed) and the main
+# drivers expected. The rule: 3 x the median of the others, at least 10% of the largest,
+# and at least 5 features.
+
+EDGE_CASES = {
+    "four_features_are_too_few": ([5.0, 0.1, 0.1, 0.1], []),
+    "five_features_are_enough": ([5.0, 0.1, 0.1, 0.1, 0.1], [0]),
+    "tiny_next_to_zeros_is_below_the_floor": ([5.0, 0.001, 0.0, 0.0, 0.0], [0]),
+    "a_large_one_among_zeros_stands_out": ([5.0, 0.0, 0.0, 0.0, 0.0], [0]),
+    "two_large_of_six": ([3.3, 2.6, 0.15, 0.1, 0.12, 0.11], [0, 1]),
+    "three_large_of_six": ([3.0, 2.8, 2.6, 0.1, 0.1, 0.1], [0, 1, 2]),
+    "all_equal_none_stands_out": ([1.0, 1.0, 1.0, 1.0, 1.0], []),
+    "just_below_three_times": ([0.29, 0.1, 0.1, 0.1, 0.1], []),
+    "exactly_three_times": ([0.3, 0.1, 0.1, 0.1, 0.1], [0]),
+    "all_zero": ([0.0, 0.0, 0.0, 0.0, 0.0], []),
+}
+EDGE_NAMES = ["rainfall", "population", "mean_relative_humidity", "mean_temperature", "soil_moisture", "wind_speed"]
+
+
+@pytest.mark.parametrize("case", EDGE_CASES)
+def test_main_driver_rule_edge_cases(case):
+    sizes, expected = EDGE_CASES[case]
+    weights = [(EDGE_NAMES[i], -size) for i, size in enumerate(sizes)]
+    summaries = xai.summarize_features(result_of(weights, weights))
+    found = sorted(EDGE_NAMES.index(s.weight.input) for s in summaries if s.is_main_driver)
+    assert found == expected
+
+
+def test_too_few_features_replaces_the_judging_caveats():
+    weights = [("rainfall", -5.0), ("population", 0.1)]
+    assert codes(result_of(weights, weights)) == ["single_forecast", "not_causal", "too_few_features"]
+
+
+def test_a_declared_input_with_only_zero_weight_is_not_explained():
+    weights = [("rainfall", -1.0), ("soil_moisture", 0.0), *SMALL]
+    result = result_of(weights, weights, features_used_by_model=["rainfall", "soil_moisture"])
+    assert "declared_inputs_not_explained" in codes(result)
+
+
+def test_a_small_negative_r2_is_never_minus_zero():
+    runs = [make_run(seed, r2=-0.001) for seed in range(2)]
+    r2 = build_xai_facts(make_lime_result(runs=runs), EPI)["surrogate_fit"]["r2"]
+    assert r2 == 0.0 and str(r2) == "0.0"
+
+
+def test_mean_temperature_keeps_its_qualifier_next_to_another_temperature():
+    weights = [("mean_temperature", -2.0), ("max_temperature", 2.0), *SMALL]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == [("max temperature", "up"), ("mean temperature", "down")]
