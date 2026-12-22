@@ -55,8 +55,11 @@ def _input_names(result: LimeResult) -> dict[str, str]:
     can be told apart."""
     inputs = sorted({w.input for w in result.runs[0].weights})
     words = {name: input_words(name) for name in inputs}
-    taken = [w for w in words.values()]
-    return {name: (w if taken.count(w) == 1 else _column_words(name)) for name, w in words.items()}
+    taken = list(words.values())
+    words = {name: (w if taken.count(w) == 1 else _column_words(name)) for name, w in words.items()}
+    taken = list(words.values())
+    # column words can still collide ("soil_moisture", "soil__moisture"): keep the column name
+    return {name: (w if taken.count(w) == 1 else name) for name, w in words.items()}
 
 
 def _span(spans: Optional[list[SegmentSpan]], lag: int) -> Optional[SegmentSpan]:
@@ -93,7 +96,7 @@ def plain_name(
 # ── main drivers ──────────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)  # compared and hashed by identity: FeatureWeight is not hashable
 class FeatureSummary:
     """One feature over all seeds: its parts, its mean |coefficient| and its direction
     ("up", "down", or None when the seeds do not all agree or a coefficient is 0)."""
@@ -116,10 +119,12 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
     """Every feature, judged by the main-driver rule, largest mean |coefficient| first.
 
     A main driver has a mean |coefficient| over the seeds of at least
-    ``MAIN_DRIVER_FACTOR`` times the median of all features' mean |coefficient|, and the
-    same sign in every seed. The rule runs per feature, so each history segment is judged
-    on its own. When that median is 0 (most features got no weight), nothing stands out
-    from it, so there is no main driver.
+    ``MAIN_DRIVER_FACTOR`` times the median of the OTHER features' mean |coefficient|, and
+    the same sign in every seed. The rule runs per feature, so each history segment is
+    judged on its own. Comparing with the others (not with all features) keeps large
+    features from raising their own bar: with few features, or when half of them are
+    large, they can still stand out. When the others' median is 0 (they got no weight),
+    any feature with weight and one sign stands out.
     """
     coefficients: dict[str, list[float]] = {}
     parts: dict[str, FeatureWeight] = {}
@@ -128,17 +133,16 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
             coefficients.setdefault(w.feature, []).append(w.coefficient)
             parts.setdefault(w.feature, w)
     mean_abs = {feature: mean(abs(c) for c in cs) for feature, cs in coefficients.items()}
-    cut_off = t.MAIN_DRIVER_FACTOR * median(mean_abs.values())
     summaries = []
     for feature, cs in coefficients.items():
         direction = _direction(cs)
+        others = [size for other, size in mean_abs.items() if other != feature]
+        cut_off = t.MAIN_DRIVER_FACTOR * median(others) if others else 0.0
         summaries.append(FeatureSummary(
             weight=parts[feature],
             mean_abs=mean_abs[feature],
             direction=direction,
-            is_main_driver=(
-                direction is not None and cut_off > 0 and mean_abs[feature] >= cut_off * (1 - _REL_TOL)
-            ),
+            is_main_driver=direction is not None and mean_abs[feature] >= cut_off * (1 - _REL_TOL),
         ))
     # ties keep a fixed order: by feature name
     return sorted(summaries, key=lambda s: (-s.mean_abs, s.weight.feature))
@@ -175,6 +179,9 @@ def _caveats(result: LimeResult, summaries: list[FeatureSummary], fit_status: st
     declared = result.features_used_by_model
     if declared is not None and any(s.weight.input not in declared for s in drivers):
         codes.append("unused_inputs_weighted")
+    weighted = {s.weight.input for s in summaries}
+    if declared is not None and any(name not in weighted for name in declared):
+        codes.append("declared_inputs_not_explained")
     return codes
 
 
@@ -216,16 +223,20 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
         "forecast": {"location": result.location, "horizon": result.horizon},
         "n_seeds": len(result.runs),
         "main_drivers": [driver(s) for s in drivers],
-        "n_unreliable": len(unreliable),
     }
+    # Not by size: their order is noise, so a ranking would mislead. By input, then its
+    # history segments (most recent first), then its forecast periods, then the whole input.
+    # One entry per name: with unknown periods, several segments share one name.
+    in_order = sorted(unreliable, key=lambda s: (
+        names[s.weight.input],
+        0 if s.weight.lag is not None else 1 if s.weight.future_step is not None else 2,
+        s.weight.lag if s.weight.lag is not None else s.weight.future_step or 0,
+    ))
+    unreliable_names = list(dict.fromkeys(name(s) for s in in_order))
+    # counted as the reader sees them: each input, or each period of an input's history
+    facts["n_unreliable"] = len(unreliable_names)
     if aud == "epidemiologist":
-        # Not by size: their order is noise, so a ranking would mislead. By input, then
-        # most recent segment (or first forecast period) first. One entry per name: with
-        # unknown periods, several segments share one name.
-        in_order = sorted(unreliable, key=lambda s: (
-            names[s.weight.input], s.weight.lag or 0, s.weight.future_step or 0,
-        ))
-        facts["unreliable_inputs"] = list(dict.fromkeys(name(s) for s in in_order))
+        facts["unreliable_inputs"] = unreliable_names
     facts["surrogate_fit"] = {"status": fit_status}
     if aud == "epidemiologist":
         facts["surrogate_fit"]["r2"] = r2
