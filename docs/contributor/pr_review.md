@@ -62,6 +62,11 @@ the `Review needed` line, runs `/code-review` at matching depth (`quick-merge` l
 line per finding and a verdict: safe to merge, needs a look, or do not merge. Ask for
 high effort explicitly when you want an occasional deep pass.
 
+On GitHub, the `Claude PR review` workflow (`.github/workflows/claude-pr-review.yml`)
+reviews every non-draft PR when it is opened, with inline comments and a short summary.
+New pushes do not trigger it, to keep token use down: comment `@claude review` on the PR
+to get a fresh review.
+
 ## chap-llm specific checks
 
 These come from `CLAUDE.md` and `ARCHITECTURE.md` and are worth a look in every PR:
