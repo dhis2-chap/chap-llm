@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from chap_llm.check.evaluation.numbers import check_numbers
 from chap_llm.check.names import check_names
@@ -33,13 +33,39 @@ def xai_check_steps(explanation: Explanation, facts: dict[str, Any], audience: s
                          and no description of the fit contradicts it
     """
     return {
-        "numbers": check_numbers(explanation, facts),
+        "numbers": check_numbers(explanation, _with_unsigned_r2(facts)),
         "raw_names": check_raw_names(explanation, facts),
         "statuses": check_statuses(explanation, facts),
-        "names": check_names(explanation, facts),
+        "names": check_names(explanation, _with_location(facts)),
         "drivers": check_drivers(explanation, facts),
         "directions": check_directions(explanation, facts),
         "causal": check_causal(explanation, facts),
         "not_causal_stated": check_not_causal_stated(explanation, facts),
         "certainty": check_certainty(explanation, facts, audience),
     }
+
+
+# The evaluation steps are reused as they are; these give them what they read from
+# evaluation facts, without changing the facts the other steps see.
+
+def _with_unsigned_r2(facts: dict[str, Any]) -> dict[str, Any]:
+    """The numbers step reads digits without their sign, so a negative R² (-0.05) is read
+    as 0.05: allow that too, as the certainty and raw_names steps do."""
+    r2 = _r2(facts)
+    return facts if r2 is None or r2 >= 0 else {**facts, "_unsigned_r2": abs(r2)}
+
+
+def _with_location(facts: dict[str, Any]) -> dict[str, Any]:
+    """The names step knows the places in evaluation facts' ``locations``; the XAI facts
+    have one, in ``forecast.location`` ("Northern Bokeo" is then not an invented place)."""
+    forecast = facts.get("forecast")
+    location = forecast.get("location") if isinstance(forecast, dict) else None
+    if not isinstance(location, str):
+        return facts
+    return {**facts, "locations": [*(facts.get("locations") or []), {"location": location}]}
+
+
+def _r2(facts: dict[str, Any]) -> Optional[float]:
+    fit = facts.get("surrogate_fit")
+    r2 = fit.get("r2") if isinstance(fit, dict) else None
+    return r2 if isinstance(r2, (int, float)) and not isinstance(r2, bool) else None

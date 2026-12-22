@@ -33,7 +33,7 @@ Rules:
   "summary": "One or two plain sentences: which inputs the model leaned on for this forecast, and which way.",
   "sections": [
     {{"heading": "What drove this forecast", "body": "Every main driver by its name, in the order given, and whether it pushed the forecast up or down."}},
-    {{"heading": "How sure we can be", "body": "How many runs were compared and that every run agreed on the main drivers; the surrogate fit (good or weak) and its R²; how many other inputs had no reliable effect, and which."}},
+    {{"heading": "How sure we can be", "body": "How many runs were compared, and, if there are main drivers and more than one run, that every run agreed on them (otherwise do not say the runs agreed); the surrogate fit (good or weak) and its R²; how many other inputs had no reliable effect, and which."}},
     {{"heading": "What this does not show", "body": "That this is what the model relied on for this one forecast, not what causes outbreaks; that it gives directions, not sizes; and, with a weak fit, that the explanation is partial."}}
   ]
 }}
