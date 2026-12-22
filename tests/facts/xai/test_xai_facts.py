@@ -32,8 +32,8 @@ def test_minimalist_for_the_epidemiologist():
         "forecast": {"location": "Bokeo", "horizon": 1},
         "n_seeds": 5,
         "main_drivers": [
-            {"name": "temperature", "direction": "down"},
-            {"name": "rainfall", "direction": "down"},
+            {"name": "temperature", "direction": "down", "declared_by_model": None},
+            {"name": "rainfall", "direction": "down", "declared_by_model": None},
         ],
         "n_unreliable": 11,
         "unreliable_inputs": [
@@ -63,9 +63,9 @@ def test_multistep_for_the_epidemiologist():
         "forecast": {"location": "Bokeo", "horizon": 1},
         "n_seeds": 5,
         "main_drivers": [
-            {"name": "cases in 2009-04 to 2010-12", "direction": "up"},
-            {"name": "rainfall", "direction": "down"},
-            {"name": "temperature", "direction": "down"},
+            {"name": "cases in 2009-04 to 2010-12", "direction": "up", "declared_by_model": None},
+            {"name": "rainfall", "direction": "down", "declared_by_model": None},
+            {"name": "temperature", "direction": "down", "declared_by_model": None},
         ],
         "n_unreliable": 11,
         "unreliable_inputs": [
@@ -295,7 +295,8 @@ def test_single_forecast_and_not_causal_always_come_first():
 
 def test_no_unreliable_inputs_caveat_when_every_feature_is_a_main_driver(monkeypatch):
     monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
-    assert codes(result_of([("rainfall", -2.0), ("population", -2.0)])) == ["single_forecast", "not_causal"]
+    weights = [("rainfall", -2.0), ("population", -2.0)]
+    assert codes(result_of(weights, weights)) == ["single_forecast", "not_causal"]
 
 
 def test_no_main_driver():
@@ -326,6 +327,7 @@ def test_no_unused_inputs_caveat_when_the_model_does_not_declare_its_inputs():
 def test_the_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
     emitted = set(codes(make_lime_result("multistep", features_used_by_model=["rainfall"])))
     emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])))
+    emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL])))  # one run
     assert emitted == set(CAVEAT_TEXTS)
 
 
@@ -334,3 +336,51 @@ def test_build_caveats_writes_the_xai_sentences(audience):
     facts = build_xai_facts(make_lime_result("multistep"), audience)
     caveats = build_caveats(facts["caveats"], audience, facts, result_type="xai")
     assert caveats == [Caveat(code=code, text=CAVEAT_TEXTS[code][audience]) for code in facts["caveats"]]
+
+
+# ── review fixes (PR 21) ──────────────────────────────────────────────────────
+
+
+def test_one_run_gets_the_single_run_caveat():
+    assert "single_run" in codes(result_of([("rainfall", -1.0), *SMALL]))
+    assert "single_run" not in codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -1.0), *SMALL]))
+
+
+def test_no_main_driver_when_most_features_have_no_weight():
+    """The median is 0, so any steady sign would clear a cut-off of 0: nothing stands out."""
+    zeros = [("population", 0.0), ("mean_relative_humidity", 0.0), ("disease_cases_lag_1", 0.0)]
+    weights = [("rainfall", 0.001), ("mean_temperature", 0.001), *zeros]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == []
+    assert "no_main_driver" in facts["caveats"]
+
+
+def test_a_tiny_feature_on_the_cut_off_still_counts(monkeypatch):
+    """The float slack is relative, so very small coefficients are judged like large ones."""
+    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 3.0)
+    weights = [("rainfall", 3e-13), *[(name, 1e-13) for name, _ in SMALL]]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == [("rainfall", "up")]
+    small = [("rainfall", 2e-13), *[(name, 1e-13) for name, _ in SMALL]]
+    assert drivers(build_xai_facts(result_of(small, small), EPI)) == []
+
+
+def test_each_driver_says_whether_the_model_declares_its_input():
+    facts = build_xai_facts(make_lime_result("minimalist", features_used_by_model=["rainfall"]), EPI)
+    assert [(d["name"], d["declared_by_model"]) for d in facts["main_drivers"]] == [
+        ("temperature", False), ("rainfall", True),
+    ]
+    facts = build_xai_facts(make_lime_result("minimalist"), EPI)
+    assert {d["declared_by_model"] for d in facts["main_drivers"]} == {None}
+
+
+def test_two_inputs_with_the_same_plain_words_keep_their_column_words():
+    weights = [("mean_temperature", 2.0), ("temperature", -2.0), *SMALL]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == [("mean temperature", "up"), ("temperature", "down")]
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_weak_fit_sentence_does_not_claim_main_drivers(audience):
+    """It can come together with no_main_driver."""
+    assert "main driver" not in CAVEAT_TEXTS["weak_surrogate_fit"][audience]

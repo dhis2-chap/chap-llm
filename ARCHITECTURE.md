@@ -256,7 +256,7 @@ Explains one forecast (one trained model, one location, one horizon) from chap-c
 
 **Main drivers (facts layer).** LIME draws random perturbations, so a single run can rank minor features by chance, and inputs the model does not use can still get weight. Code keeps only what every seed agrees on. The rule runs per feature, not per input: each history segment of an input (`disease_cases_lag_0`, `disease_cases_lag_7`) is judged on its own, because when it happened matters (in the Simple Multistep run, recent cases drive the forecast; older segments do not). So the same input can appear more than once, each time with its own period, and even in both directions.
 
-1. Size: its mean |coefficient| over the seeds is at least 3 times the median of all features' mean |coefficient|.
+1. Size: its mean |coefficient| over the seeds is at least 3 times the median of all features' mean |coefficient|. When that median is 0 (most features got no weight), there is no main driver.
 2. Direction: its sign is the same in every seed. A coefficient of exactly 0 has no direction, so it breaks the agreement.
 3. A feature that meets both is a main driver; main drivers are listed by mean |coefficient|, largest first. Every other feature is "not reliable".
 
@@ -273,7 +273,7 @@ The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, lik
 | `model` | `{name, version}` | all |
 | `forecast` | `{location, horizon}` | all |
 | `n_seeds` | number of runs | all |
-| `main_drivers` | list of `{name, direction}`, one per feature: `name` in plain words written by code, with the segment's period for a history segment ("cases in 2009-04 to 2010-12"; the input alone when the period is unknown), `direction` `"up"` or `"down"`. May be empty | all |
+| `main_drivers` | list of `{name, direction, declared_by_model}`, one per feature: `name` in plain words written by code, with the segment's period for a history segment ("cases in 2009-04 to 2010-12"; the input alone when the period is unknown; two inputs with the same plain words keep their column words), `direction` `"up"` or `"down"`, `declared_by_model` whether the model lists the input (`None` when it lists none). May be empty | all |
 | `n_unreliable` | number of features that are not main drivers | all |
 | `unreliable_inputs` | their names, in plain words as in `name` | epidemiologist |
 | `surrogate_fit` | `{status, r2}`: `r2` is the median surrogate R² over the seeds, rounded to 2 decimals; `status` is `"weak"` when it is below 0.5, else `"good"`; `r2` only for the epidemiologist | all |
@@ -281,7 +281,7 @@ The factor 3 and the R² cut-off 0.5 for a weak fit (below) are provisional, lik
 
 The LLM never sees chap-core's raw feature names or a coefficient.
 
-Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: the main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show), `unused_inputs_weighted` (when the model declares its inputs and one it does not use, matched by `input`, is a main driver; LIME gives every input some weight, so small weight on an unused input is normal and is not flagged).
+Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks), `single_run` (one seed only: agreement across seeds was not tested), `unreliable_inputs` (when `n_unreliable` > 0), `no_main_driver` (when `main_drivers` is empty), `weak_surrogate_fit` (when the fit is weak: main drivers are still named, because every seed agrees on them, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show; the sentence does not mention main drivers, since there may be none), `unused_inputs_weighted` (when the model declares its inputs and one it does not use, matched by `input`, is a main driver; LIME gives every input some weight, so small weight on an unused input is normal and is not flagged).
 
 ## Decisions
 
