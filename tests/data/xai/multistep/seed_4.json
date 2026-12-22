@@ -1,0 +1,81 @@
+{
+  "model": "http://127.0.0.1:8765",
+  "csv": "lao_admin1_monthly_names.csv",
+  "location": "Bokeo",
+  "horizon": 1,
+  "seed": 4,
+  "params": {
+    "granularity": 10,
+    "num_perturbations": 300,
+    "surrogate_name": "ridge",
+    "segmenter_name": "uniform",
+    "sampler_name": "background",
+    "weighter_name": "pairwise"
+  },
+  "seconds": 676.6,
+  "metrics": {
+    "r2": 0.1544196838342614,
+    "n_eff": 298.4241449295132,
+    "delta_eloss": 633.956552145858,
+    "auc_top_k": 667.7546246398792,
+    "auc_bottom_k": 33.798072494021206
+  },
+  "coefficients": [
+    [
+      "rainfall",
+      -0.3686019571297844
+    ],
+    [
+      "disease_cases_lag_0",
+      0.2664116780456821
+    ],
+    [
+      "mean_temperature",
+      -0.22569266205571042
+    ],
+    [
+      "disease_cases_lag_3",
+      0.0714067468791932
+    ],
+    [
+      "disease_cases_lag_1",
+      0.04073386066661312
+    ],
+    [
+      "disease_cases_lag_7",
+      -0.03216726846803227
+    ],
+    [
+      "disease_cases_lag_4",
+      0.025337235083751613
+    ],
+    [
+      "disease_cases_lag_5",
+      -0.022536740049567884
+    ],
+    [
+      "disease_cases_lag_8",
+      -0.020184925724257095
+    ],
+    [
+      "disease_cases_lag_2",
+      -0.010274424338038164
+    ],
+    [
+      "disease_cases_lag_6",
+      -0.009377147142582776
+    ],
+    [
+      "disease_cases_lag_9",
+      0.00799889876053261
+    ],
+    [
+      "population",
+      -0.004844232346328858
+    ],
+    [
+      "mean_relative_humidity",
+      0.004763781509359141
+    ]
+  ]
+}
