@@ -39,8 +39,8 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "decision_maker": "The explanation is too small to say which inputs mattered most.",
     },
     "unreliable_inputs": {
-        "epidemiologist": "Inputs not named as main drivers had small weights or no consistent direction, so the explanation cannot say how they affect this forecast.",
-        "district_health_officer": "The explanation cannot say how inputs not named as main drivers affect this forecast, because their effect was small or not consistent.",
+        "epidemiologist": "Inputs not named as main drivers did not stand out clearly from the rest, or had no steady direction, so the explanation cannot say how they affect this forecast.",
+        "district_health_officer": "The explanation cannot say how inputs not named as main drivers affect this forecast, because their effect did not stand out clearly or was not consistent.",
         "decision_maker": "The explanation cannot say how inputs not named as main drivers affect this forecast.",
     },
     "no_main_driver": {

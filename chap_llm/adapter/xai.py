@@ -59,6 +59,7 @@ def load_xai(
     model_version: Optional[str] = None,
     training_data: Optional[str] = None,
     features_used_by_model: Optional[list[str]] = None,
+    target: Optional[str] = None,
 ) -> LimeResult:
     """Read the ``seed_<n>.json`` files in ``results_dir`` (one forecast) into a LimeResult.
 
@@ -77,6 +78,8 @@ def load_xai(
         training_data: what the model was trained on. Default: the files' ``csv`` file name.
         features_used_by_model: the inputs the model declares it uses, if the caller knows
             them. The seed files cannot say this reliably (see ``scripts/run_lime.py``).
+        target: the column the model forecasts. Default: the files' ``model_declares.target``
+            (written by ``scripts/run_lime.py``), else None.
 
     Raises:
         FileNotFoundError: the folder, or a requested seed file, is missing.
@@ -116,6 +119,7 @@ def load_xai(
         settings=settings,
         runs=runs,
         features_used_by_model=features_used_by_model,
+        target=target or _declared_target(records),
         segment_periods=periods if lag_inputs else None,
     )
 
@@ -172,6 +176,14 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
+
+def _declared_target(records: list[dict[str, Any]]) -> Optional[str]:
+    """The target the model template declares, as the run script stores it."""
+    targets = {(r.get("model_declares") or {}).get("target") for r in records} - {None}
+    if len(targets) > 1:
+        raise ValueError(f"The seed files disagree on the model's target: {sorted(targets)}.")
+    return next(iter(targets), None)
+
 
 def _explained_periods(dataset: DataSet, location: str, last_n: Optional[int]) -> list[str]:
     if location not in dataset.locations():

@@ -343,3 +343,25 @@ def test_a_feature_name_chap_core_cannot_split_names_the_file(tmp_path):
     edit_seed(folder, 2, coefficients=record["coefficients"] + [["cases_lag_mean", 0.01]])
     with pytest.raises(ValueError, match="seed_2.json: feature 'cases_lag_mean'"):
         load_xai(folder, seeds=[2])
+
+
+# ── the model's target (PR 21) ────────────────────────────────────────────────
+
+def test_the_target_comes_from_the_run_script_record(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases", "required_covariates": []})
+    assert load_xai(folder).target == "disease_cases"
+
+
+def test_the_target_can_be_passed_and_is_none_when_unknown():
+    assert load_xai(DATA / "minimalist").target is None
+    assert load_xai(DATA / "minimalist", target="disease_cases").target == "disease_cases"
+
+
+def test_seed_files_that_disagree_on_the_target_fail(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases" if number else "other"})
+    with pytest.raises(ValueError, match="disagree on the model's target"):
+        load_xai(folder)

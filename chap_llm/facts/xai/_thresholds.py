@@ -17,6 +17,16 @@ MAIN_DRIVER_FACTOR = 3.0
 # TODO: validate with reference group
 MIN_SHARE_OF_LARGEST = 0.1
 
+# Safeguard 1b: every member also has at least this share of the largest feature overall,
+# flipping or not, so 0.001 is not a main driver next to a flipping 5.0.
+# TODO: validate with reference group
+MIN_SHARE_OF_LARGEST_ANY = 0.01
+
+# Safeguard 3: the rest (the features the group is compared with) has at least this many
+# features, so a group is never judged against one or two features.
+# TODO: validate with reference group
+MIN_REST = 3
+
 # Safeguard 2: with fewer features than this, a median says too little about what stands
 # out, so no main driver is named (caveat too_few_features). Real runs have 10 or more:
 # the history alone is split into ``granularity`` segments.

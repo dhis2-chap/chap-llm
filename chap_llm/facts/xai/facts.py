@@ -153,12 +153,13 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
 
     Because the group is compared with the rest, there is no tipping point when many
     features are large: 9 or 10 large features out of 13 are all named. There is always a
-    rest, so not every feature can be a main driver.
+    rest of at least ``MIN_REST``, so not every feature can be a main driver.
 
-    Two safeguards: every member of the group has at least ``MIN_SHARE_OF_LARGEST`` of the
-    largest steady feature's mean |coefficient| (so 0.001 next to 5.0 is not one; a feature
-    whose sign flips does not set this floor), and with fewer than ``MIN_FEATURES``
-    features nothing is judged (caveat ``too_few_features``).
+    Safeguards: every member of the group has at least ``MIN_SHARE_OF_LARGEST`` of the
+    largest steady feature's mean |coefficient| and ``MIN_SHARE_OF_LARGEST_ANY`` of the
+    largest feature overall (so 0.001 is not one next to 5.0, steady or flipping); the rest
+    has at least ``MIN_REST`` features; and with fewer than ``MIN_FEATURES`` features
+    nothing is judged (caveat ``too_few_features``).
     """
     coefficients: dict[str, list[float]] = {}
     parts: dict[str, FeatureWeight] = {}
@@ -183,11 +184,12 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
 
 def _main_driver_group(order: list[str], mean_abs: dict[str, float], directions: dict[str, Optional[str]]) -> set[str]:
     """The largest top group (of ``order``, largest first) that stands out from the rest."""
-    floor = t.MIN_SHARE_OF_LARGEST * max(
-        (mean_abs[f] for f in order if directions[f] is not None), default=0.0
+    floor = max(
+        t.MIN_SHARE_OF_LARGEST * max((mean_abs[f] for f in order if directions[f] is not None), default=0.0),
+        t.MIN_SHARE_OF_LARGEST_ANY * max(mean_abs.values(), default=0.0),
     )
     best = 0
-    for size in range(1, len(order)):
+    for size in range(1, len(order) - t.MIN_REST + 1):
         smallest = mean_abs[order[size - 1]]
         if smallest == 0 or smallest < floor * (1 - _REL_TOL):
             break  # every larger group would include this feature too
@@ -215,6 +217,15 @@ def classify_surrogate_fit(r2: float) -> str:
 # ── caveats ───────────────────────────────────────────────────────────────────
 
 
+def declared_inputs(result: LimeResult) -> Optional[set[str]]:
+    """The inputs the model declares, with its target: chap-core's template lists covariates
+    only, and a model that reads its own case history must not be flagged for it. None when
+    the model declares no inputs."""
+    if result.features_used_by_model is None:
+        return None
+    return set(result.features_used_by_model) | ({result.target} if result.target else set())
+
+
 def _caveats(
     result: LimeResult, summaries: list[FeatureSummary], fit_status: str, n_unreliable_inputs: Optional[int],
     audience: str,
@@ -240,7 +251,7 @@ def _caveats(
             codes.append("no_main_driver")
     if fit_status == "weak":
         codes.append("weak_surrogate_fit")
-    declared = result.features_used_by_model
+    declared = declared_inputs(result)
     if declared is not None and any(s.weight.input not in declared for s in drivers):
         codes.append("unused_inputs_weighted")
     weighted = {s.weight.input for s in summaries if s.mean_abs > 0}
@@ -269,7 +280,7 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
     fit_status = classify_surrogate_fit(r2)
 
     names = _input_names(result)
-    declared = result.features_used_by_model
+    declared = declared_inputs(result)
 
     def name(s: FeatureSummary) -> str:
         return plain_name(s.weight, result.segment_periods, names[s.weight.input])
@@ -292,7 +303,8 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
         "model": {"name": result.model_name, "version": result.model_version},
         "forecast": {"location": result.location, "horizon": result.horizon},
         "n_seeds": len(result.runs),
-        "main_drivers": [driver(s) for s in drivers],
+        # None when nothing was judged (too few features); [] means judged, none found
+        "main_drivers": [driver(s) for s in drivers] if judged else None,
     }
     # data inputs with no reliable effect at all: none of their parts is a main driver.
     # None when nothing was judged (too few features), never 0 for "not judged".
@@ -308,9 +320,9 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
             s.weight.lag if s.weight.lag is not None else s.weight.future_step or 0,
         ))
         unreliable_names = [plain[s.weight.feature] for s in in_order]
-        # each input, or each period of an input's history, that is not a main driver
+        # each feature that is not a main driver: an input, or a history or forecast period of one
         facts["n_unreliable"] = len(unreliable_names) if judged else None
-        facts["unreliable_inputs"] = unreliable_names if judged else None
+        facts["unreliable_features"] = unreliable_names if judged else None
     facts["surrogate_fit"] = {"status": fit_status}
     if aud == "epidemiologist":
         facts["surrogate_fit"]["r2"] = r2
