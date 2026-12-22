@@ -15,11 +15,11 @@ from chap_llm.facts.caveats import CAVEAT_MODULES
 from chap_llm.prompt import build_prompt
 from chap_llm.prompt.builder import SYSTEM_PROMPTS
 from tests.check.xai.sample_facts import EXAMPLES, xai_facts
+from chap_llm.facts.xai.caveats import CAVEAT_TEXTS
 from tests.facts.test_terms import REPLACED, TERMS
 
-# The caveat codes in ARCHITECTURE.md ("XAI (LIME)").
-CAVEAT_CODES = ["single_forecast", "not_causal", "unreliable_inputs", "no_main_driver",
-                "weak_surrogate_fit", "unused_inputs_weighted"]
+# Every caveat code the facts layer has a sentence for, so a new code cannot be missed.
+CAVEAT_CODES = sorted(CAVEAT_TEXTS)
 
 
 def system(audience: str) -> str:
@@ -65,6 +65,11 @@ def test_the_prompt_states_the_core_rules(audience):
 @pytest.mark.parametrize("audience", AUDIENCES)
 def test_every_caveat_code_is_defined_in_the_prompt(audience):
     assert [code for code in CAVEAT_CODES if code not in system(audience)] == []
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_prompt_explains_declared_by_model(audience):
+    assert "declared_by_model" in system(audience)
 
 
 @pytest.mark.parametrize("audience", AUDIENCES)

@@ -20,7 +20,8 @@ from chap_llm.contracts.audience import Audience, validate_audience
 from chap_llm.contracts.xai import FeatureWeight, LimeResult, SegmentSpan
 from chap_llm.facts.xai import _thresholds as t
 
-_EPS = 1e-12  # float slack so a feature exactly on the size cut-off stays a main driver
+# relative float slack, so a feature exactly on the size cut-off stays a main driver
+_REL_TOL = 1e-9
 
 # Plain words for the inputs chap-core's example data has. Any other input falls back to
 # its column name with the underscores as spaces (see input_words).
@@ -41,7 +42,21 @@ def input_words(input_name: str) -> str:
     "soil_moisture" -> "soil moisture"."""
     if input_name in INPUT_WORDS:
         return INPUT_WORDS[input_name]
+    return _column_words(input_name)
+
+
+def _column_words(input_name: str) -> str:
     return " ".join(input_name.replace("_", " ").split())
+
+
+def _input_names(result: LimeResult) -> dict[str, str]:
+    """Each input of the result in plain words. Two inputs whose plain words would be the
+    same ("mean_temperature" and "temperature") keep their column words instead, so they
+    can be told apart."""
+    inputs = sorted({w.input for w in result.runs[0].weights})
+    words = {name: input_words(name) for name in inputs}
+    taken = [w for w in words.values()]
+    return {name: (w if taken.count(w) == 1 else _column_words(name)) for name, w in words.items()}
 
 
 def _span(spans: Optional[list[SegmentSpan]], lag: int) -> Optional[SegmentSpan]:
@@ -58,7 +73,11 @@ def recency(lag: int) -> str:
     return f"{n}{suffix} most recent period"
 
 
-def plain_name(weight: FeatureWeight, segment_periods: Optional[dict[str, list[SegmentSpan]]]) -> str:
+def plain_name(
+    weight: FeatureWeight,
+    segment_periods: Optional[dict[str, list[SegmentSpan]]],
+    words: Optional[str] = None,
+) -> str:
     """A feature in plain words, from its parts (never from its name).
 
     - a history segment: "cases in 2009-04 to 2010-12" (one period: "cases in 2012-04");
@@ -66,8 +85,10 @@ def plain_name(weight: FeatureWeight, segment_periods: Optional[dict[str, list[S
       "cases, 2nd most recent period", so two segments never share a name;
     - a future input split per forecast period: "rainfall in forecast period 2";
     - a whole input: "rainfall".
+
+    ``words`` is the input in plain words (default: ``input_words``).
     """
-    words = input_words(weight.input)
+    words = words or input_words(weight.input)
     if weight.lag is not None:
         span = _span((segment_periods or {}).get(weight.input), weight.lag)
         if span is None:
@@ -108,7 +129,8 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
     A main driver has a mean |coefficient| over the seeds of at least
     ``MAIN_DRIVER_FACTOR`` times the median of all features' mean |coefficient|, and the
     same sign in every seed. The rule runs per feature, so each history segment is judged
-    on its own.
+    on its own. When that median is 0 (most features got no weight), nothing stands out
+    from it, so there is no main driver.
     """
     coefficients: dict[str, list[float]] = {}
     parts: dict[str, FeatureWeight] = {}
@@ -125,7 +147,9 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
             weight=parts[feature],
             mean_abs=mean_abs[feature],
             direction=direction,
-            is_main_driver=direction is not None and mean_abs[feature] >= cut_off - _EPS,
+            is_main_driver=(
+                direction is not None and cut_off > 0 and mean_abs[feature] >= cut_off * (1 - _REL_TOL)
+            ),
         ))
     # ties keep a fixed order: by feature name
     return sorted(summaries, key=lambda s: (-s.mean_abs, s.weight.feature))
@@ -153,6 +177,8 @@ def _caveats(result: LimeResult, summaries: list[FeatureSummary], fit_status: st
     codes = ["single_forecast", "not_causal"]
     if not t.THRESHOLDS_VALIDATED:
         codes.append("thresholds_unvalidated")  # factor 3 and the weak-fit cut-off are provisional
+    if len(result.runs) == 1:
+        codes.append("single_run")
     if len(drivers) < len(summaries):
         codes.append("unreliable_inputs")
     if not drivers:
@@ -182,8 +208,19 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
     r2 = median_r2(result)
     fit_status = classify_surrogate_fit(r2)
 
+    names = _input_names(result)
+    declared = result.features_used_by_model
+
     def name(s: FeatureSummary) -> str:
-        return plain_name(s.weight, result.segment_periods)
+        return plain_name(s.weight, result.segment_periods, names[s.weight.input])
+
+    def driver(s: FeatureSummary) -> dict[str, Any]:
+        # declared_by_model: does the model list this input? None when it lists none.
+        return {
+            "name": name(s),
+            "direction": s.direction,
+            "declared_by_model": None if declared is None else s.weight.input in declared,
+        }
 
     facts: dict[str, Any] = {
         "result_type": "xai",
@@ -191,7 +228,7 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
         "model": {"name": result.model_name, "version": result.model_version},
         "forecast": {"location": result.location, "horizon": result.horizon},
         "n_seeds": len(result.runs),
-        "main_drivers": [{"name": name(s), "direction": s.direction} for s in drivers],
+        "main_drivers": [driver(s) for s in drivers],
         "n_unreliable": len(unreliable),
     }
     if aud == "epidemiologist":
@@ -199,7 +236,7 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
         # most recent segment (or first forecast period) first. One entry per name: with
         # unknown periods, several segments share one name.
         in_order = sorted(unreliable, key=lambda s: (
-            input_words(s.weight.input), s.weight.lag or 0, s.weight.future_step or 0,
+            names[s.weight.input], s.weight.lag or 0, s.weight.future_step or 0,
         ))
         facts["unreliable_inputs"] = list(dict.fromkeys(name(s) for s in in_order))
     facts["surrogate_fit"] = {"status": fit_status}

@@ -33,9 +33,14 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "district_health_officer": "The rules used to pick the main drivers are provisional and have not been checked by experts yet.",
         "decision_maker": "The rules used here have not been validated by experts yet.",
     },
+    "single_run": {
+        "epidemiologist": "The explanation method was run only once, so it cannot show whether the weights hold up when the method is repeated; a single run can pick a direction by chance.",
+        "district_health_officer": "The explanation was worked out only once, so it is not known whether it would hold if worked out again.",
+        "decision_maker": "The explanation was worked out only once, so treat it with caution.",
+    },
     "unreliable_inputs": {
-        "epidemiologist": "The remaining inputs had small or inconsistent weights across the repeated runs, so the explanation cannot say how they affect this forecast.",
-        "district_health_officer": "The explanation cannot say how the model's other inputs affect this forecast, because repeated runs did not agree on them.",
+        "epidemiologist": "The remaining inputs had small weights, or weights that changed direction between runs, so the explanation cannot say how they affect this forecast.",
+        "district_health_officer": "The explanation cannot say how the model's other inputs affect this forecast, because their effect was small or not consistent.",
         "decision_maker": "The explanation cannot say how the other inputs affect this forecast.",
     },
     "no_main_driver": {
@@ -44,14 +49,14 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "decision_maker": "No input clearly stood out as driving this forecast.",
     },
     "weak_surrogate_fit": {
-        "epidemiologist": "The linear summary fits the model poorly around this forecast, so the explanation is only partial: the main drivers are named because every run agrees on them, but the model also reacts to combinations of inputs that a straight-line summary cannot show.",
-        "district_health_officer": "The explanation only partly captures how the model reached this forecast; the main drivers named are consistent, but the model also reacts to combinations of inputs that are not shown.",
+        "epidemiologist": "The linear summary fits the model poorly around this forecast, so the explanation is only partial: the model also reacts to combinations of inputs that a straight-line summary cannot show.",
+        "district_health_officer": "The explanation only partly captures how the model reached this forecast; the model also reacts to combinations of inputs that are not shown.",
         "decision_maker": "The explanation only partly captures how the model reached this forecast.",
     },
     "unused_inputs_weighted": {
         "epidemiologist": "A main driver is an input the model does not declare that it uses; the explanation method can give weight to an input that moves together with one the model does use, so treat that driver with caution.",
-        "district_health_officer": "One of the main drivers is an input the model does not use, so treat that part of the explanation with caution.",
-        "decision_maker": "Part of the explanation points to an input the model does not use, so treat it with caution.",
+        "district_health_officer": "One of the main drivers is not listed among the model's inputs, so treat that part of the explanation with caution.",
+        "decision_maker": "Part of the explanation points to an input not listed among the model's inputs, so treat it with caution.",
     },
 }
 

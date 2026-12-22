@@ -27,6 +27,7 @@ TERM_FOR_FIELD: dict[str, str | None] = {
     # what the forecast relies on: no team term yet
     "main_drivers": None,
     "direction": None,
+    "declared_by_model": "model",
     "n_unreliable": None,
     "unreliable_inputs": None,
     "surrogate_fit": None,
@@ -39,6 +40,7 @@ TERM_FOR_CAVEAT: dict[str, str | None] = {
     "single_forecast": "forecast",
     "not_causal": None,
     "thresholds_unvalidated": None,
+    "single_run": None,
     "unreliable_inputs": None,
     "no_main_driver": None,
     "weak_surrogate_fit": None,

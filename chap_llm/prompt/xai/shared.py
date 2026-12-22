@@ -60,6 +60,9 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   plain words; for past data it gives the period that part of the history covers.
   direction "up" = it pushed this forecast up; "down" = it pushed it down. The same
   input can appear more than once, each time for a different period.
+  declared_by_model true = the model lists this input among its inputs; false = it
+  does not, so say that this driver should be treated with caution; null = the model
+  does not list its inputs.
 - n_unreliable: how many other inputs had an effect that was small or changed
   direction between runs. Their effect is not reliable, so give them no direction.
 - surrogate_fit: how closely a simple straight-line summary matched what the model
@@ -68,12 +71,13 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   straight-line summary cannot show. The main drivers are still the ones every run
   agreed on.
 - caveats: single_forecast (this explains one forecast, for one place and one
-  horizon, not the model in general); not_causal (what the model relied on, not what
+  horizon, not the model in general); single_run (the explanation was run only once,
+  so it is not known whether it holds when repeated); not_causal (what the model relied on, not what
   causes outbreaks); thresholds_unvalidated (the rules that pick main drivers and
   judge the fit are provisional); unreliable_inputs (some inputs had no reliable effect);
   no_main_driver (no input stood out); weak_surrogate_fit (the explanation is
-  partial); unused_inputs_weighted (an input the model does not use came out as a
-  main driver, so the explanation is less trustworthy)."""
+  partial); unused_inputs_weighted (an input not listed among the model's inputs
+  came out as a main driver, so the explanation is less trustworthy)."""
 
 # Only the epidemiologist's facts have these fields.
 EPIDEMIOLOGIST_GLOSSARY = """\
