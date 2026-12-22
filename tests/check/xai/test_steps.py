@@ -292,3 +292,115 @@ def test_check_reply_reports_the_failed_xai_steps():
 def test_the_reply_shape_is_checked_per_audience():
     text = json.dumps({"summary": "Fine.", "sections": [{"heading": "Accuracy", "body": "x"}]})
     assert "parse" in run_checks(text, "district_health_officer", xai_facts("minimalist", "district_health_officer"))
+
+
+# ── review fixes (PR 22) ──────────────────────────────────────────────────────
+
+from chap_llm.check.xai.text import Input, main_drivers  # noqa: E402
+from chap_llm.prompt.builder import SYSTEM_PROMPTS  # noqa: E402
+
+
+def test_a_negative_r2_written_with_its_sign_passes_the_numbers_step():
+    facts = xai_facts("multistep") | {"surrogate_fit": {"status": "weak", "r2": -0.05}}
+    steps = xai_check_steps(summary("The median R² was -0.05."), facts, "epidemiologist")
+    assert steps["numbers"] == []
+    assert xai_check_steps(summary("The median R² was -0.07."), facts, "epidemiologist")["numbers"] != []
+
+
+@pytest.mark.parametrize("audience", ["epidemiologist", "district_health_officer", "decision_maker"])
+def test_the_prompt_states_no_weak_fit_cut_off(audience):
+    assert "0.5" not in SYSTEM_PROMPTS[("xai", audience)]
+
+
+@pytest.mark.parametrize("text", [
+    "This is a non-causal explanation of the forecast.",
+    "It shows what the model relied on, which is different from what causes outbreaks.",
+    "Unlike a study of causes, this only shows what the model relied on.",
+])
+def test_contrast_wording_is_not_a_causal_claim_and_states_non_causality(text):
+    assert check_causal(summary(text), MULTI) == []
+    assert check_not_causal_stated(summary(text), MULTI) == []
+
+
+QUARTERS = xai_facts("minimalist") | {"main_drivers": [
+    {"name": "cases in 2011-07 to 2011-09", "direction": "up"},
+    {"name": "cases in 2011-10 to 2011-12", "direction": "down"},
+], "unreliable_inputs": ["cases in 2011-04 to 2011-06", "population"]}
+
+
+def test_a_driver_is_named_only_with_its_own_months():
+    problems = check_drivers(summary("Cases in 2011-07 to 2011-09 pushed the forecast up."), QUARTERS)
+    assert problems == ["The reply does not name the main driver 'cases in 2011-10 to 2011-12' (with its period, if it has one)."]
+
+
+def test_a_reversed_driver_in_the_same_year_is_caught():
+    text = "Cases in 2011-10 to 2011-12 pushed the forecast up."
+    assert check_directions(summary(text), QUARTERS) == [
+        "summary: a main driver is given the opposite direction to the facts."
+    ]
+
+
+def test_month_names_still_name_the_period():
+    assert Input.from_name("cases in 2009-04 to 2010-12").named_in("case counts from April 2009 to December 2010")
+
+
+def test_a_qualifier_is_kept_when_two_inputs_differ_only_by_it():
+    facts = xai_facts("minimalist") | {"main_drivers": [
+        {"name": "maximum temperature", "direction": "up"},
+        {"name": "minimum temperature", "direction": "down"},
+    ]}
+    maximum, minimum = main_drivers(facts)
+    assert maximum.named_in("Maximum temperature pushed it up.")
+    assert not minimum.named_in("Maximum temperature pushed it up.")
+    # without a clash the qualifier may still be dropped
+    assert Input.from_name("mean temperature").named_in("Temperature pushed it down.")
+
+
+def test_a_name_without_an_ordinal_is_not_named_by_an_ordinal_one():
+    recent = Input.from_name("cases, most recent period")
+    second = Input.from_name("cases, 2nd most recent period")
+    assert second.named_in("Cases, 2nd most recent period, pushed it up.")
+    assert not recent.named_in("Cases, 2nd most recent period, pushed it up.")
+    assert recent.named_in("Cases in the most recent period pushed it up.")
+
+
+def test_a_not_reliable_input_next_to_a_main_driver_is_caught():
+    text = "Rainfall and population pushed the forecast down."
+    assert check_directions(summary(text), MINI) == [
+        "summary: an input whose effect the facts call not reliable is given a direction."
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "Cases in 2010-05 to 2010-12 pushed it up.",   # a 5 in a month
+    "The other 5 inputs had no reliable effect.",  # the same number for something else
+])
+def test_the_run_count_must_be_next_to_a_word_for_runs(text):
+    facts = xai_facts("minimalist", "district_health_officer")
+    assert check_certainty(summary(text), facts, "district_health_officer") == [
+        "The reply does not say how many runs were compared (5)."
+    ]
+
+
+@pytest.mark.parametrize("text", ["All 5 runs agreed.", "Five repeated runs agreed.", "LIME was run 5 times."])
+def test_the_run_count_next_to_a_word_for_runs_passes(text):
+    facts = xai_facts("minimalist", "district_health_officer")
+    assert check_certainty(summary(text), facts, "district_health_officer") == []
+
+
+def test_one_run_is_not_said_by_this_one_forecast():
+    facts = xai_facts("minimalist", "district_health_officer") | {"n_seeds": 1}
+    assert check_certainty(summary("This explains this one forecast."), facts, "district_health_officer") != []
+    assert check_certainty(summary("The method was run once."), facts, "district_health_officer") == []
+
+
+@pytest.mark.parametrize("audience", ["epidemiologist", "district_health_officer"])
+def test_the_prompt_asks_for_agreement_only_when_there_are_drivers(audience):
+    prompt = " ".join(SYSTEM_PROMPTS[("xai", audience)].split())
+    assert "if there are main drivers and more than one run, that every run agreed on them" in prompt
+
+
+def test_a_direction_word_before_the_forecast_location_is_not_an_invented_place():
+    facts = xai_facts("minimalist")
+    steps = xai_check_steps(summary("In Northern Bokeo, rainfall pushed the forecast down."), facts, "epidemiologist")
+    assert steps["names"] == []

@@ -83,6 +83,7 @@ How to read the facts (these are definitions of the codes, not facts themselves)
 EPIDEMIOLOGIST_GLOSSARY = """\
 - unreliable_inputs: the names of the inputs counted in n_unreliable.
 - surrogate_fit.r2: the median R² of the straight-line summary (the LIME surrogate)
-  over the runs. Below 0.5 counts as weak."""
+  over the runs. Code has already judged it (surrogate_fit.status); do not state a
+  cut-off."""
 
 OUTPUT_SCHEMA_HEADER = "Return exactly this JSON structure:"

@@ -27,7 +27,7 @@ words: "temperature was higher" is about the input, not the forecast.
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,
   or that uses mixed direction words ("higher rainfall lowered the forecast");
-- a driver named without its key words or its years ("recent cases"), whose direction
+- a driver named without its key words or its periods ("recent cases"), whose direction
   is then not checked;
 - a general rule ("more rain means fewer cases"): the prompt forbids it;
 - an invented input that is not on the short list ("soil moisture").
@@ -156,7 +156,9 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
                 directions = {d.direction for d in named}
                 if len(directions) == 1 and claimed not in directions:
                     reversed_found = True
-            elif any(u.named_in(clause) for u in unreliable):
+            # checked on its own: "rainfall and population pushed it down" gives population
+            # a direction even though rainfall's is right
+            if any(u.named_in(clause) for u in unreliable):
                 unreliable_found = True
         if reversed_found:
             problems.append(f"{where}: a main driver is given the opposite direction to the facts.")

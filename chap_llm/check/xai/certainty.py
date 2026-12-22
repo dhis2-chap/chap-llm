@@ -4,7 +4,7 @@ What each audience's prompt asks for, and so what is required:
 
 | Required                                            | epidemiologist | district health officer | decision maker |
 | --------------------------------------------------- | -------------- | ----------------------- | -------------- |
-| the number of runs (``n_seeds``), as a digit or word | yes            | yes                     | no             |
+| the number of runs (``n_seeds``), as a digit or word next to "runs" | yes | yes             | no             |
 | the R² (``surrogate_fit.r2``), when the facts have it | yes            | no (not in its facts)   | no             |
 | a word for a partial explanation, when the fit is weak | yes          | yes                     | no (a caveat)  |
 
@@ -15,8 +15,11 @@ For every audience the reply must not contradict the fit: no "good fit" or "clos
 when it is weak, no "weak fit" or "poor fit" when it is good (a negated sentence, "not
 a good fit", is fine).
 
-What it does not catch: a fit described in other words ("the summary matched well"),
-or the number of runs used for something else.
+The number of runs counts only next to a word for runs ("5 runs", "five repeated runs",
+"run 5 times"; with one run also "once" or "a single run"), so the same number elsewhere
+(a month in a period, the count of other inputs) does not count.
+
+What it does not catch: a fit described in other words ("the summary matched well").
 """
 
 from __future__ import annotations
@@ -37,6 +40,18 @@ _PARTIAL = re.compile(r"\b(?:weak|weakly|partial|partially|partly|incomplete|lim
 _GOOD_FIT = re.compile(r"\b(?:good|strong|close|excellent|high|tight)\s+(?:fit|match)\b", re.IGNORECASE)
 _WEAK_FIT = re.compile(r"\b(?:weak|poor|low|bad|loose)\s+(?:fit|match)\b", re.IGNORECASE)
 
+_RUN_WORDS = r"(?:runs?|seeds?|repetitions?|repeats?|times)\b"
+
+
+def _runs_said(n: int) -> re.Pattern[str]:
+    """The number of runs, as a digit or word, followed (within two words) by a word for runs."""
+    number = rf"(?:{n}|{_SPELLED[n]})" if n in _SPELLED else str(n)
+    pattern = rf"(?<![\d.-])\b{number}\b(?:\s+[^\W\d_]+){{0,2}}?\s+{_RUN_WORDS}"
+    if n == 1:
+        pattern += r"|\bonce\b|\bsingle run\b"
+    return re.compile(pattern, re.IGNORECASE)
+
+
 ASKS_FOR_RUNS = {"epidemiologist", "district_health_officer"}
 ASKS_FOR_R2 = {"epidemiologist"}
 ASKS_FOR_WEAK_FIT = {"epidemiologist", "district_health_officer"}
@@ -52,11 +67,7 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any], audience: s
 
     n_seeds = facts.get("n_seeds")
     if audience in ASKS_FOR_RUNS and isinstance(n_seeds, int) and not isinstance(n_seeds, bool):
-        spelled = _SPELLED.get(n_seeds)
-        said = Decimal(n_seeds) in numbers or (
-            spelled is not None and any(re.search(rf"\b{spelled}\b", t, re.IGNORECASE) for t in texts)
-        )
-        if not said:
+        if not any(_runs_said(n_seeds).search(t) for t in texts):
             problems.append(f"The reply does not say how many runs were compared ({n_seeds}).")
 
     r2 = fit.get("r2")

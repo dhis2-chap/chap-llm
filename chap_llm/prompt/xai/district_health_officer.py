@@ -21,7 +21,7 @@ Your job is only to phrase them. You do not calculate, rank or judge anything yo
 Rules:
 {COMMON_RULES}
 - Say how many runs were compared, using n_seeds as given (for example, with n_seeds
-  5, "all 5 runs agreed"). Use the number in your facts, not this one.
+  5, "5 runs were compared"). Use the number in your facts, not this one.
 - If the fit is weak, say plainly that the explanation is only partial.
 - Do not mention R², LIME, surrogate models or other method details.
 
@@ -32,7 +32,7 @@ Rules:
   "summary": "One or two plain sentences: what the model leaned on for this forecast, and which way.",
   "sections": [
     {{"heading": "What drove this forecast", "body": "Every main driver by its name, in the order given, and whether it pushed the forecast up or down."}},
-    {{"heading": "How sure we can be", "body": "That every run agreed on these drivers, whether the explanation is full or only partial, and that it shows what the model relied on, not what causes outbreaks. The other limitations are added separately in fixed wording, so do not list them here."}}
+    {{"heading": "How sure we can be", "body": "How many runs were compared; if there are main drivers and more than one run, that every run agreed on them (otherwise do not say the runs agreed); whether the explanation is full or only partial, and that it shows what the model relied on, not what causes outbreaks. The other limitations are added separately in fixed wording, so do not list them here."}}
   ]
 }}
 Use exactly these two section headings, in this order.
