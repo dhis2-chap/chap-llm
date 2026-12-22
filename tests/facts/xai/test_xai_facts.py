@@ -1,0 +1,336 @@
+"""The XAI facts: main drivers, the surrogate fit, plain names and caveats, per audience."""
+
+import json
+import re
+
+import pytest
+
+from chap_llm.contracts.audience import AUDIENCES
+from chap_llm.facts import xai
+from chap_llm.facts.caveats import Caveat, build_caveats
+from chap_llm.facts.xai import build_xai_facts, classify_surrogate_fit, input_words
+from chap_llm.facts.xai.caveats import CAVEAT_TEXTS
+from tests.factories_xai import make_lime_result, make_run, spans
+
+EPI, DHO, DM = "epidemiologist", "district_health_officer", "decision_maker"
+
+
+def result_of(*seed_weights, r2=0.95, **kw):
+    """A result with one run per weights list, seeds 0, 1, ..."""
+    runs = [make_run(seed, weights, r2=r2) for seed, weights in enumerate(seed_weights)]
+    return make_lime_result(runs=runs, **kw)
+
+
+# ── the two real examples ─────────────────────────────────────────────────────
+
+
+def test_minimalist_for_the_epidemiologist():
+    assert build_xai_facts(make_lime_result("minimalist"), EPI) == {
+        "result_type": "xai",
+        "audience": EPI,
+        "model": {"name": "minimalist_example_uv", "version": None},
+        "forecast": {"location": "Bokeo", "horizon": 1},
+        "n_seeds": 5,
+        "main_drivers": [
+            {"name": "temperature", "direction": "down"},
+            {"name": "rainfall", "direction": "down"},
+        ],
+        "n_unreliable": 11,
+        "unreliable_inputs": [
+            "cases in 2012-04 to 2012-12",
+            "cases in 2012-01 to 2012-03",
+            "cases in 2011-10 to 2011-12",
+            "cases in 2011-07 to 2011-09",
+            "cases in 2011-04 to 2011-06",
+            "cases in 2011-01 to 2011-03",
+            "cases in 2010-10 to 2010-12",
+            "cases in 2010-07 to 2010-09",
+            "cases in 2010-04 to 2010-06",
+            "cases in 2010-01 to 2010-03",
+            "population",
+        ],
+        "surrogate_fit": {"status": "good", "r2": 0.95},
+        "caveats": ["single_forecast", "not_causal", "unreliable_inputs"],
+    }
+
+
+def test_multistep_for_the_epidemiologist():
+    """Recent cases come first: their mean |coefficient| (0.42) is just above rainfall's (0.40)."""
+    assert build_xai_facts(make_lime_result("multistep"), EPI) == {
+        "result_type": "xai",
+        "audience": EPI,
+        "model": {"name": "chapkit_simple_multistep_model", "version": None},
+        "forecast": {"location": "Bokeo", "horizon": 1},
+        "n_seeds": 5,
+        "main_drivers": [
+            {"name": "cases in 2009-04 to 2010-12", "direction": "up"},
+            {"name": "rainfall", "direction": "down"},
+            {"name": "temperature", "direction": "down"},
+        ],
+        "n_unreliable": 11,
+        "unreliable_inputs": [
+            "cases in 2008-01 to 2009-03",
+            "cases in 2006-10 to 2007-12",
+            "cases in 2005-07 to 2006-09",
+            "cases in 2004-04 to 2005-06",
+            "cases in 2003-01 to 2004-03",
+            "cases in 2001-10 to 2002-12",
+            "cases in 2000-07 to 2001-09",
+            "cases in 1999-04 to 2000-06",
+            "cases in 1998-01 to 1999-03",
+            "humidity",
+            "population",
+        ],
+        "surrogate_fit": {"status": "weak", "r2": 0.17},
+        "caveats": ["single_forecast", "not_causal", "unreliable_inputs", "weak_surrogate_fit"],
+    }
+
+
+@pytest.mark.parametrize("audience", [DHO, DM])
+@pytest.mark.parametrize("example,drivers,fit", [
+    ("minimalist", [("temperature", "down"), ("rainfall", "down")], "good"),
+    ("multistep", [("cases in 2009-04 to 2010-12", "up"), ("rainfall", "down"), ("temperature", "down")], "weak"),
+])
+def test_the_other_audiences_get_drivers_and_fit_status_only(audience, example, drivers, fit):
+    facts = build_xai_facts(make_lime_result(example), audience)
+    assert [(d["name"], d["direction"]) for d in facts["main_drivers"]] == drivers
+    assert facts["surrogate_fit"] == {"status": fit}
+    assert facts["n_unreliable"] == 11
+    assert "unreliable_inputs" not in facts
+
+
+# ── what each audience sees ───────────────────────────────────────────────────
+
+ALL_KEYS = ["result_type", "audience", "model", "forecast", "n_seeds", "main_drivers", "n_unreliable", "surrogate_fit", "caveats"]
+
+
+@pytest.mark.parametrize("audience,keys", [
+    (EPI, ALL_KEYS[:7] + ["unreliable_inputs"] + ALL_KEYS[7:]),
+    (DHO, ALL_KEYS),
+    (DM, ALL_KEYS),
+])
+def test_keys_per_audience(audience, keys):
+    facts = build_xai_facts(make_lime_result("multistep"), audience)
+    assert list(facts) == keys
+    assert ("r2" in facts["surrogate_fit"]) == (audience == EPI)
+
+
+def test_an_unknown_audience_raises():
+    with pytest.raises(ValueError):
+        build_xai_facts(make_lime_result(), "journalist")
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_facts_are_json(audience):
+    facts = build_xai_facts(make_lime_result("multistep"), audience)
+    assert json.loads(json.dumps(facts)) == facts
+
+
+# ── the LLM never sees raw feature names or coefficients ─────────────────────
+
+
+def _values(value):
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from _values(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _values(v)
+    else:
+        yield value
+
+
+@pytest.mark.parametrize("example", ["minimalist", "multistep"])
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_no_raw_feature_names_or_coefficients(example, audience):
+    result = make_lime_result(example)
+    facts = build_xai_facts(result, audience)
+    without_model = {k: v for k, v in facts.items() if k not in ("model", "caveats", "result_type", "audience")}
+    strings = [v for v in _values(without_model) if isinstance(v, str)]
+    assert not [s for s in strings if "_" in s], strings
+    numbers = [v for v in _values(facts) if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    expected = [result.horizon, len(result.runs), facts["n_unreliable"]]
+    if audience == EPI:
+        expected.append(facts["surrogate_fit"]["r2"])
+    assert sorted(numbers) == sorted(expected)
+    text = json.dumps(facts)
+    coefficients = {w.coefficient for run in result.runs for w in run.weights if w.coefficient != 0}
+    assert not [c for c in coefficients if re.search(rf"(?<![\d.]){re.escape(str(abs(c)))}(?!\d)", text)]
+
+
+# ── the main-driver rule ──────────────────────────────────────────────────────
+
+
+def drivers(facts):
+    return [(d["name"], d["direction"]) for d in facts["main_drivers"]]
+
+
+SMALL = [("population", 0.1), ("mean_relative_humidity", 0.1), ("disease_cases_lag_1", 0.1)]
+
+
+def test_a_large_feature_with_the_same_sign_in_every_seed_is_a_main_driver():
+    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -0.8), *SMALL]), EPI)
+    assert drivers(facts) == [("rainfall", "down")]
+    assert facts["n_unreliable"] == 3
+
+
+def test_a_sign_flip_breaks_agreement():
+    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL]), EPI)
+    assert drivers(facts) == []
+    assert "no_main_driver" in facts["caveats"]
+
+
+def test_a_zero_coefficient_breaks_agreement():
+    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 0.0), *SMALL]), EPI)
+    assert drivers(facts) == []
+
+
+def test_a_feature_with_a_consistent_sign_but_median_size_is_not_a_main_driver():
+    facts = build_xai_facts(result_of([("rainfall", 0.2), *SMALL], [("rainfall", 0.2), *SMALL]), EPI)
+    assert drivers(facts) == []
+    assert facts["n_unreliable"] == 4
+
+
+def test_drivers_are_listed_by_mean_size_largest_first():
+    seed_weights = [("rainfall", -1.0), ("mean_temperature", 2.0), *SMALL]
+    facts = build_xai_facts(result_of(seed_weights, seed_weights), EPI)
+    assert drivers(facts) == [("temperature", "up"), ("rainfall", "down")]
+
+
+def test_each_history_segment_is_judged_on_its_own_and_may_point_either_way():
+    seed_weights = [("disease_cases_lag_0", 1.0), ("disease_cases_lag_2", -0.9), *SMALL[:2], ("rainfall", 0.05)]
+    periods = {"disease_cases": spans([(0, "2010-07", "2010-12"), (2, "2009-07", "2009-12")])}
+    facts = build_xai_facts(result_of(seed_weights, seed_weights, segment_periods=periods), EPI)
+    assert drivers(facts) == [("cases in 2010-07 to 2010-12", "up"), ("cases in 2009-07 to 2009-12", "down")]
+
+
+def test_the_size_factor_can_be_patched(monkeypatch):
+    """Temperature in the multistep run is about 4 times the median: a factor 5 drops it."""
+    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 5.0)
+    facts = build_xai_facts(make_lime_result("multistep"), EPI)
+    assert drivers(facts) == [("cases in 2009-04 to 2010-12", "up"), ("rainfall", "down")]
+    assert facts["n_unreliable"] == 12
+
+
+def test_a_feature_exactly_on_the_size_cut_off_is_a_main_driver(monkeypatch):
+    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
+    facts = build_xai_facts(result_of([("rainfall", -2.0), ("population", -2.0)]), EPI)
+    assert drivers(facts) == [("population", "down"), ("rainfall", "down")]
+    assert facts["n_unreliable"] == 0
+
+
+# ── the surrogate fit ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("r2,status", [(0.49, "weak"), (0.5, "good"), (-0.3, "weak"), (1.0, "good")])
+def test_classify_surrogate_fit(r2, status):
+    assert classify_surrogate_fit(r2) == status
+
+
+def test_the_fit_uses_the_median_r2_rounded():
+    runs = [make_run(seed, r2=r2) for seed, r2 in enumerate([0.1, 0.499, 0.9])]
+    facts = build_xai_facts(make_lime_result(runs=runs), EPI)
+    assert facts["surrogate_fit"] == {"status": "good", "r2": 0.5}
+
+
+def test_the_weak_fit_cut_off_can_be_patched(monkeypatch):
+    monkeypatch.setattr(xai.t, "WEAK_FIT_R2", 0.1)
+    facts = build_xai_facts(make_lime_result("multistep"), EPI)
+    assert facts["surrogate_fit"] == {"status": "good", "r2": 0.17}
+    assert "weak_surrogate_fit" not in facts["caveats"]
+
+
+# ── plain names ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("column,words", [
+    ("disease_cases", "cases"),
+    ("rainfall", "rainfall"),
+    ("mean_temperature", "temperature"),
+    ("mean_relative_humidity", "humidity"),
+    ("population", "population"),
+    ("soil_moisture", "soil moisture"),
+    ("ndvi", "ndvi"),
+])
+def test_input_words(column, words):
+    assert input_words(column) == words
+
+
+def test_an_unknown_input_falls_back_to_its_column_name_in_words():
+    facts = build_xai_facts(result_of([("soil_moisture", 1.0), *SMALL]), EPI)
+    assert drivers(facts) == [("soil moisture", "up")]
+
+
+def test_a_future_step_names_its_forecast_period():
+    seed_weights = [("rainfall_fut_2", 1.0), ("rainfall_fut_1", 0.1), *SMALL]
+    facts = build_xai_facts(result_of(seed_weights, horizon=3), EPI)
+    assert drivers(facts) == [("rainfall in forecast period 2", "up")]
+    assert "rainfall in forecast period 1" in facts["unreliable_inputs"]
+
+
+def test_without_segment_periods_a_segment_is_named_by_its_input_alone():
+    facts = build_xai_facts(make_lime_result("multistep", segment_periods=None), EPI)
+    assert drivers(facts)[0] == ("cases", "up")
+    # the nine older segments share the name "cases": listed once
+    assert facts["unreliable_inputs"] == ["cases", "humidity", "population"]
+    assert facts["n_unreliable"] == 11
+
+
+def test_a_segment_of_one_period_names_it_once():
+    periods = {"disease_cases": spans([(0, "2012-04", "2012-04")])}
+    facts = build_xai_facts(result_of([("disease_cases_lag_0", 1.0), *SMALL[:2]], segment_periods=periods), EPI)
+    assert drivers(facts) == [("cases in 2012-04", "up")]
+
+
+# ── caveats ───────────────────────────────────────────────────────────────────
+
+
+def codes(result):
+    return build_xai_facts(result, EPI)["caveats"]
+
+
+def test_single_forecast_and_not_causal_always_come_first():
+    assert codes(make_lime_result())[:2] == ["single_forecast", "not_causal"]
+
+
+def test_no_unreliable_inputs_caveat_when_every_feature_is_a_main_driver(monkeypatch):
+    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
+    assert codes(result_of([("rainfall", -2.0), ("population", -2.0)])) == ["single_forecast", "not_causal"]
+
+
+def test_no_main_driver():
+    result = result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])
+    assert codes(result) == ["single_forecast", "not_causal", "unreliable_inputs", "no_main_driver"]
+
+
+def test_weak_surrogate_fit():
+    assert "weak_surrogate_fit" in codes(result_of([("rainfall", -1.0), *SMALL], r2=0.3))
+    assert "weak_surrogate_fit" not in codes(result_of([("rainfall", -1.0), *SMALL], r2=0.8))
+
+
+def test_unused_inputs_weighted_when_a_main_driver_is_not_declared():
+    result = make_lime_result("minimalist", features_used_by_model=["rainfall"])
+    assert codes(result)[-1] == "unused_inputs_weighted"
+
+
+def test_small_weight_on_an_undeclared_input_is_normal():
+    """The minimalist model uses rainfall and temperature only; the case segments get small weight."""
+    result = make_lime_result("minimalist", features_used_by_model=["rainfall", "mean_temperature"])
+    assert "unused_inputs_weighted" not in codes(result)
+
+
+def test_no_unused_inputs_caveat_when_the_model_does_not_declare_its_inputs():
+    assert "unused_inputs_weighted" not in codes(make_lime_result("minimalist"))
+
+
+def test_the_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
+    emitted = set(codes(make_lime_result("multistep", features_used_by_model=["rainfall"])))
+    emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])))
+    assert emitted == set(CAVEAT_TEXTS)
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_build_caveats_writes_the_xai_sentences(audience):
+    facts = build_xai_facts(make_lime_result("multistep"), audience)
+    caveats = build_caveats(facts["caveats"], audience, facts, result_type="xai")
+    assert caveats == [Caveat(code=code, text=CAVEAT_TEXTS[code][audience]) for code in facts["caveats"]]

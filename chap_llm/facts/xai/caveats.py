@@ -1,0 +1,60 @@
+"""The caveat sentences of an XAI (LIME) result: written by code, not by the LLM.
+
+The facts layer lists the caveat codes that apply (``facts["caveats"]``).
+``chap_llm.facts.caveats.build_caveats`` turns each code into one fixed sentence for
+the audience, from the table here.
+
+Tone per audience:
+- epidemiologist: technical words are fine (repeated runs, linear summary).
+- district_health_officer: plain words about what the forecast relies on.
+- decision_maker: short, no method names.
+
+A sentence has no digits and no code words, and every code the facts layer can emit has
+a sentence for every audience (the tests enforce both).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+CAVEAT_TEXTS: dict[str, dict[str, str]] = {
+    "single_forecast": {
+        "epidemiologist": "This explains one forecast, for one place and one forecast horizon; other forecasts from the same model may rely on other inputs.",
+        "district_health_officer": "This explains one forecast for one place only; the model may rely on other inputs for other places or times.",
+        "decision_maker": "This explains a single forecast, not the model in general.",
+    },
+    "not_causal": {
+        "epidemiologist": "The explanation shows which inputs the forecast relies on, not what causes outbreaks; an input the model leans on need not drive disease.",
+        "district_health_officer": "This shows what the model relies on to make its forecast, not what causes cases to rise or fall.",
+        "decision_maker": "It shows what the model relies on, not what causes disease.",
+    },
+    "unreliable_inputs": {
+        "epidemiologist": "The remaining inputs had small or inconsistent weights across the repeated runs, so the explanation cannot say how they affect this forecast.",
+        "district_health_officer": "The explanation cannot say how the model's other inputs affect this forecast, because repeated runs did not agree on them.",
+        "decision_maker": "The explanation cannot say how the other inputs affect this forecast.",
+    },
+    "no_main_driver": {
+        "epidemiologist": "No input had a weight both clearly larger than the rest and in the same direction in every run, so no main driver can be named.",
+        "district_health_officer": "No input clearly stood out in what the model relied on, so no main driver can be named for this forecast.",
+        "decision_maker": "No input clearly stood out as driving this forecast.",
+    },
+    "weak_surrogate_fit": {
+        "epidemiologist": "The linear summary fits the model poorly around this forecast, so the explanation is only partial: the main drivers are named because every run agrees on them, but the model also reacts to combinations of inputs that a straight-line summary cannot show.",
+        "district_health_officer": "The explanation only partly captures how the model reached this forecast; the main drivers named are consistent, but the model also reacts to combinations of inputs that are not shown.",
+        "decision_maker": "The explanation only partly captures how the model reached this forecast.",
+    },
+    "unused_inputs_weighted": {
+        "epidemiologist": "A main driver is an input the model does not declare that it uses; the explanation method can give weight to an input that moves together with one the model does use, so treat that driver with caution.",
+        "district_health_officer": "One of the main drivers is an input the model does not use, so treat that part of the explanation with caution.",
+        "decision_maker": "Part of the explanation points to an input the model does not use, so treat it with caution.",
+    },
+}
+
+
+def caveat_sentences(codes: list[str], audience: str, facts: dict[str, Any]) -> list[tuple[str, str]]:
+    """``(code, sentence)`` pairs for these known codes, in the same order, for this audience.
+
+    The XAI sentences need nothing else from the facts. The codes and the audience are
+    already validated by ``build_caveats``.
+    """
+    return [(code, CAVEAT_TEXTS[code][audience]) for code in codes]

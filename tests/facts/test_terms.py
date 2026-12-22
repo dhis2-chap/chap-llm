@@ -13,9 +13,11 @@ from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.facts.caveats import CAVEAT_MODULES, POLICY_STATED_BY_CODE, build_caveats
 from chap_llm.facts.terms import TERM_MODULES, WAITING_FOR_CHAP_CORE_SYNC, term_ids
+from chap_llm.facts.xai import build_xai_facts
 from chap_llm.prompt import build_prompt
 from chap_llm.prompt.builder import SYSTEM_PROMPTS
 from tests.factories import make_result
+from tests.factories_xai import make_lime_result
 
 TERMS = load_terminology().terms
 TERM_IDS = {term["id"] for term in TERMS}
@@ -24,6 +26,7 @@ TERM_IDS = {term["id"] for term in TERMS}
 # adds one line here.
 SAMPLE_FACTS = {
     "evaluation": lambda audience: build_evaluation_facts(make_result(), audience),
+    "xai": lambda audience: build_xai_facts(make_lime_result("multistep"), audience),
 }
 
 
