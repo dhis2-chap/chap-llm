@@ -63,8 +63,9 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   declared_by_model true = the model lists this input among its inputs; false = it
   does not, so say that this driver should be treated with caution; null = the model
   does not list its inputs.
-- n_unreliable: how many other inputs had an effect that was small or changed
-  direction between runs. Their effect is not reliable, so give them no direction.
+- n_unreliable: how many other inputs, or periods of an input's history, had an
+  effect that was small or had no consistent direction. Each period of one input
+  counts separately. Their effect is not reliable, so give them no direction.
 - surrogate_fit: how closely a simple straight-line summary matched what the model
   did around this forecast. status "good" = closely; "weak" = only partly, so the
   explanation is partial: the model also reacts to combinations of inputs that a
@@ -77,7 +78,9 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   judge the fit are provisional); unreliable_inputs (some inputs had no reliable effect);
   no_main_driver (no input stood out); weak_surrogate_fit (the explanation is
   partial); unused_inputs_weighted (an input not listed among the model's inputs
-  came out as a main driver, so the explanation is less trustworthy)."""
+  came out as a main driver, so the explanation is less trustworthy);
+  declared_inputs_not_explained (an input the model uses was not covered by the
+  explanation)."""
 
 # Only the epidemiologist's facts have these fields.
 EPIDEMIOLOGIST_GLOSSARY = """\

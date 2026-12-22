@@ -45,4 +45,5 @@ TERM_FOR_CAVEAT: dict[str, str | None] = {
     "no_main_driver": None,
     "weak_surrogate_fit": None,
     "unused_inputs_weighted": "model",
+    "declared_inputs_not_explained": "model",
 }

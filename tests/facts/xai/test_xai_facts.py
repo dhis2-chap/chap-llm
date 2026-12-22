@@ -345,6 +345,7 @@ def test_the_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
     emitted = set(codes(make_lime_result("multistep", features_used_by_model=["rainfall"])))
     emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])))
     emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL])))  # one run
+    emitted |= set(codes(make_lime_result("minimalist", features_used_by_model=["rainfall", "soil_moisture"])))
     assert emitted == set(CAVEAT_TEXTS)
 
 
@@ -363,13 +364,13 @@ def test_one_run_gets_the_single_run_caveat():
     assert "single_run" not in codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -1.0), *SMALL]))
 
 
-def test_no_main_driver_when_most_features_have_no_weight():
-    """The median is 0, so any steady sign would clear a cut-off of 0: nothing stands out."""
+def test_a_feature_among_features_without_weight_is_a_main_driver():
+    """The others' median is 0: rainfall is the only input with weight, so it stands out."""
     zeros = [("population", 0.0), ("mean_relative_humidity", 0.0), ("disease_cases_lag_1", 0.0)]
-    weights = [("rainfall", 0.001), ("mean_temperature", 0.001), *zeros]
+    weights = [("rainfall", -5.0), *zeros]
     facts = build_xai_facts(result_of(weights, weights), EPI)
-    assert drivers(facts) == []
-    assert "no_main_driver" in facts["caveats"]
+    assert drivers(facts) == [("rainfall", "down")]
+    assert "no_main_driver" not in facts["caveats"]
 
 
 def test_a_tiny_feature_on_the_cut_off_still_counts(monkeypatch):
@@ -401,3 +402,61 @@ def test_two_inputs_with_the_same_plain_words_keep_their_column_words():
 def test_the_weak_fit_sentence_does_not_claim_main_drivers(audience):
     """It can come together with no_main_driver."""
     assert "main driver" not in CAVEAT_TEXTS["weak_surrogate_fit"][audience]
+
+
+# ── second review (PR 21) ─────────────────────────────────────────────────────
+
+
+def test_large_features_do_not_raise_their_own_bar():
+    """Half the features are large: each is compared with the others, not with itself."""
+    weights = [("rainfall", -3.3), ("mean_temperature", -2.6), ("population", 0.15), ("mean_relative_humidity", 0.1)]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == [("rainfall", "down"), ("temperature", "down")]
+
+
+def test_one_large_feature_next_to_one_tiny_one_is_a_main_driver():
+    weights = [("rainfall", -5.0), ("population", 0.0001)]
+    assert drivers(build_xai_facts(result_of(weights, weights), EPI)) == [("rainfall", "down")]
+
+
+def test_a_declared_input_the_explanation_did_not_weigh_gets_a_caveat():
+    result = make_lime_result("minimalist", features_used_by_model=["rainfall", "mean_temperature", "soil_moisture"])
+    assert "declared_inputs_not_explained" in codes(result)
+    result = make_lime_result("minimalist", features_used_by_model=["rainfall", "mean_temperature"])
+    assert "declared_inputs_not_explained" not in codes(result)
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_n_unreliable_counts_what_the_reader_sees(audience):
+    facts = build_xai_facts(make_lime_result("minimalist"), audience)
+    names = build_xai_facts(make_lime_result("minimalist"), EPI)["unreliable_inputs"]
+    assert facts["n_unreliable"] == len(names)
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_unreliable_inputs_sentence_assumes_no_driver_and_no_second_run(audience):
+    """It also comes with no_main_driver and with single_run."""
+    text = CAVEAT_TEXTS["unreliable_inputs"][audience]
+    assert "other inputs" not in text and "remaining" not in text and "between runs" not in text
+
+
+def test_column_words_that_still_collide_keep_the_column_name():
+    weights = [("soil_moisture", 2.0), ("soil__moisture", -2.0), *SMALL]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == [("soil__moisture", "down"), ("soil_moisture", "up")]
+
+
+def test_history_segments_come_before_forecast_periods():
+    weights = [("rainfall_lag_0", 0.1), ("rainfall_lag_1", 0.1), ("rainfall_fut_1", 0.1), ("rainfall_fut_2", 0.1),
+               ("population", 0.1)]
+    periods = {"rainfall": spans([(0, "2010-07", "2010-12"), (1, "2010-01", "2010-06")])}
+    facts = build_xai_facts(result_of(weights, weights, horizon=2, segment_periods=periods), EPI)
+    assert facts["unreliable_inputs"] == [
+        "population", "rainfall in 2010-07 to 2010-12", "rainfall in 2010-01 to 2010-06",
+        "rainfall in forecast period 1", "rainfall in forecast period 2",
+    ]
+
+
+def test_a_feature_summary_can_be_hashed():
+    summaries = xai.summarize_features(make_lime_result("minimalist"))
+    assert len(set(summaries)) == len(summaries)

@@ -39,9 +39,9 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "decision_maker": "The explanation was worked out only once, so treat it with caution.",
     },
     "unreliable_inputs": {
-        "epidemiologist": "The remaining inputs had small weights, or weights that changed direction between runs, so the explanation cannot say how they affect this forecast.",
-        "district_health_officer": "The explanation cannot say how the model's other inputs affect this forecast, because their effect was small or not consistent.",
-        "decision_maker": "The explanation cannot say how the other inputs affect this forecast.",
+        "epidemiologist": "Inputs not named as main drivers had small weights or no consistent direction, so the explanation cannot say how they affect this forecast.",
+        "district_health_officer": "The explanation cannot say how inputs not named as main drivers affect this forecast, because their effect was small or not consistent.",
+        "decision_maker": "The explanation cannot say how inputs not named as main drivers affect this forecast.",
     },
     "no_main_driver": {
         "epidemiologist": "No input had a weight both clearly larger than the rest and in the same direction in every run, so no main driver can be named.",
@@ -52,6 +52,11 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "epidemiologist": "The linear summary fits the model poorly around this forecast, so the explanation is only partial: the model also reacts to combinations of inputs that a straight-line summary cannot show.",
         "district_health_officer": "The explanation only partly captures how the model reached this forecast; the model also reacts to combinations of inputs that are not shown.",
         "decision_maker": "The explanation only partly captures how the model reached this forecast.",
+    },
+    "declared_inputs_not_explained": {
+        "epidemiologist": "The model lists inputs that the explanation gave no weight at all, so it says nothing about how those inputs affect this forecast.",
+        "district_health_officer": "Some inputs the model uses were not covered by the explanation, so it says nothing about them.",
+        "decision_maker": "Some inputs the model uses were not covered by the explanation.",
     },
     "unused_inputs_weighted": {
         "epidemiologist": "A main driver is an input the model does not declare that it uses; the explanation method can give weight to an input that moves together with one the model does use, so treat that driver with caution.",
