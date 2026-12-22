@@ -14,12 +14,18 @@ from chap_llm.contracts.audience import validate_audience
 from chap_llm.contracts.result_type import validate_result_type
 from chap_llm.facts.caveats import validate_caveat_codes
 from chap_llm.prompt.evaluation import decision_maker, district_health_officer, epidemiologist
+from chap_llm.prompt.xai import decision_maker as xai_decision_maker
+from chap_llm.prompt.xai import district_health_officer as xai_district_health_officer
+from chap_llm.prompt.xai import epidemiologist as xai_epidemiologist
 
 # (result type, audience) -> system prompt. A result type with no entries is not built yet.
 SYSTEM_PROMPTS = {
     ("evaluation", "epidemiologist"): epidemiologist.SYSTEM_PROMPT,
     ("evaluation", "district_health_officer"): district_health_officer.SYSTEM_PROMPT,
     ("evaluation", "decision_maker"): decision_maker.SYSTEM_PROMPT,
+    ("xai", "epidemiologist"): xai_epidemiologist.SYSTEM_PROMPT,
+    ("xai", "district_health_officer"): xai_district_health_officer.SYSTEM_PROMPT,
+    ("xai", "decision_maker"): xai_decision_maker.SYSTEM_PROMPT,
 }
 
 

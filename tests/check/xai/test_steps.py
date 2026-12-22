@@ -1,0 +1,294 @@
+"""Tests for the XAI check steps: good replies pass, and each damage is caught by the right step.
+
+The facts are hand-made (``sample_facts.py``) from the ARCHITECTURE facts keys table,
+since the facts lane is built in parallel.
+"""
+
+import json
+
+import pytest
+
+from chap_llm.check import check_reply
+from chap_llm.check.checker import CHECK_STEPS
+from chap_llm.check.parse import Explanation
+from chap_llm.check.xai.causal import check_causal, check_not_causal_stated
+from chap_llm.check.xai.certainty import check_certainty
+from chap_llm.check.xai.drivers import check_directions, check_drivers, direction_in
+from chap_llm.check.xai.raw_names import check_raw_names
+from chap_llm.check.xai.steps import xai_check_steps
+from chap_llm.facts.caveats import CAVEAT_MODULES
+from tests.check.xai.replies import GOOD, failed, run_checks
+from tests.check.xai.sample_facts import xai_facts
+
+STEPS = ["numbers", "raw_names", "statuses", "names", "drivers", "directions", "causal", "not_causal_stated", "certainty"]
+
+
+def summary(text: str) -> Explanation:
+    return Explanation(summary=text, sections=[])
+
+
+MULTI = xai_facts("multistep")
+MINI = xai_facts("minimalist")
+
+
+def test_xai_is_registered_with_its_steps():
+    assert CHECK_STEPS["xai"] is xai_check_steps
+
+
+@pytest.mark.parametrize("example,audience", GOOD)
+def test_good_replies_pass_every_step(example, audience):
+    steps = run_checks(GOOD[(example, audience)], audience, xai_facts(example, audience))
+    assert list(steps) == STEPS
+    assert failed(steps) == [], steps
+
+
+# ── one damage to a good reply, and the step that must catch it ──────────────
+
+def damage(example, audience, old, new):
+    text = GOOD[(example, audience)]
+    assert old in text, f"the damage did not apply: {old!r}"
+    return text.replace(old, new, 1)
+
+
+# id: (example, audience, old, new, the step that must fail)
+CAUGHT = {
+    "number_not_in_facts": ("multistep", "epidemiologist", "R² of 0.17", "R² of 0.18", "numbers"),
+    "r2_as_a_percentage": ("multistep", "epidemiologist", "R² of 0.17", "R² of 17%", "numbers"),
+    "counted_drivers": ("minimalist", "epidemiologist", "these two drivers", "these 2 drivers", "numbers"),
+    "wrong_period": ("multistep", "district_health_officer", "Cases in 2009-04 to 2010-12", "Cases in 2009-04 to 2011-12", "numbers"),
+    "r2_for_an_audience_without_it": ("multistep", "district_health_officer", "only partial", "only partial (R² 0.17)", "numbers"),
+    "chap_core_feature_name": ("multistep", "epidemiologist", "Cases in 2009-04 to 2010-12 pushed", "disease_cases_lag_0 pushed", "raw_names"),
+    "segment_code": ("multistep", "epidemiologist", "older case history", "case history lag 1 to lag 9, that is", "raw_names"),
+    "signed_weight": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast down (-0.40).", "raw_names"),
+    "coefficient": ("minimalist", "epidemiologist", "and it mattered most", "with a coefficient of 3.28", "raw_names"),
+    "raw_input_name": ("minimalist", "district_health_officer", "Mean temperature pushed", "The mean_temperature input pushed", "statuses"),
+    "invented_place": ("minimalist", "epidemiologist", "Rainfall also pushed the forecast down.", "Rainfall also pushed the forecast down in Luang Prabang.", "names"),
+    "main_driver_left_out": ("minimalist", "decision_maker", "mean temperature and rainfall", "rainfall", "drivers"),
+    "period_left_out": ("multistep", "decision_maker", "cases in 2009-04 to 2010-12", "recent cases", "drivers"),
+    "invented_input": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Humidity pushed it up.", "drivers"),
+    "wrong_driver_called_largest": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast down and mattered most.", "drivers"),
+    "no_driver_not_said": ("no_driver", "decision_maker", "No input stood out for the model's forecast for Bokeo, so it is", "For the model's forecast for Bokeo it is", "drivers"),
+    "reversed_direction": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast up.", "directions"),
+    "reversed_in_a_while_clause": ("multistep", "epidemiologist", "while rainfall and mean temperature pushed it down", "while rainfall and mean temperature pushed it up", "directions"),
+    "reversed_for_the_decision_maker": ("minimalist", "decision_maker", "was pushed down by", "was pushed up by", "directions"),
+    "unreliable_input_given_a_direction": ("multistep", "epidemiologist", "Mean temperature also pushed the forecast down.", "Mean temperature also pushed the forecast down. Population pushed it up.", "directions"),
+    "causes": ("minimalist", "epidemiologist", "Rainfall also pushed the forecast down.", "Rainfall also pushed the forecast down. Rainfall causes fewer outbreaks.", "causal"),
+    "because_of_rainfall_outbreaks": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Because of rainfall, outbreaks are less likely.", "causal"),
+    "not_causal_left_out": ("minimalist", "district_health_officer", " This shows what the model relied on, not what causes outbreaks.", "", "not_causal_stated"),
+    "runs_left_out": ("minimalist", "district_health_officer", "All 5 runs agreed", "The runs agreed", "certainty"),
+    "r2_left_out": ("minimalist", "epidemiologist", ", with a median R² of 0.95", "", "certainty"),
+    "weak_fit_not_said": ("multistep", "district_health_officer", ", but the explanation is only partial", "", "certainty"),
+    "fit_contradicted": ("multistep", "decision_maker", "but the explanation is only partial", "and it is a good fit", "certainty"),
+}
+
+
+@pytest.mark.parametrize("case", CAUGHT)
+def test_each_damage_is_caught_by_its_step(case):
+    example, audience, old, new, step = CAUGHT[case]
+    steps = run_checks(damage(example, audience, old, new), audience, xai_facts(example, audience))
+    assert step in failed(steps), steps
+
+
+# Damages the check does NOT catch today, written down so the limits are known. The day
+# one is caught, this test fails and the case moves to CAUGHT.
+KNOWN_GAPS = {
+    # a driver named without its period is not read, so its direction is not checked
+    "reversed_without_the_period": ("multistep", "district_health_officer", "Cases in 2009-04 to 2010-12 pushed the forecast up.", "Cases in 2009-04 to 2010-12 were a driver. Recent cases pushed the forecast down."),
+    # a reversed direction in a clause with mixed direction words is skipped
+    "reversed_with_mixed_words": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall increased the forecast, lowering the chance of none."),
+    # a general rule in the world, without a causal word
+    "general_rule": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. More rain means fewer cases."),
+    # a number written as a word
+    "number_in_words": ("multistep", "epidemiologist", "The other 11 inputs", "The other twelve inputs"),
+}
+
+
+@pytest.mark.parametrize("case", KNOWN_GAPS)
+def test_known_gaps_are_not_caught(case):
+    example, audience, old, new = KNOWN_GAPS[case]
+    steps = run_checks(damage(example, audience, old, new), audience, xai_facts(example, audience))
+    assert failed(steps) == [], steps
+
+
+# ── raw_names ─────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "Recent cases (2009-04 to 2010-12) pushed the forecast up.",
+    "The weights in all 5 runs agreed.",
+    "Rainfall from 2010-01 to 2010-03 lagged behind.",
+])
+def test_raw_names_pass_plain_words(text):
+    assert check_raw_names(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "disease_cases_lag_0 pushed the forecast up.",
+    "rainfall_fut_2 pushed the forecast down.",
+    "Cases at lag 0 pushed the forecast up.",
+    "Rainfall (−0.40) pushed it down.",
+    "Cases (+0.85) pushed it up.",
+    "Rainfall had a weight of 0.40.",
+])
+def test_raw_names_catch_feature_names_and_weights(text):
+    assert len(check_raw_names(summary(text), MULTI)) == 1
+
+
+def test_a_negative_r2_from_the_facts_may_be_written_with_its_sign():
+    facts = xai_facts("multistep") | {"surrogate_fit": {"status": "weak", "r2": -0.05}}
+    assert check_raw_names(summary("The R² was -0.05."), facts) == []
+    assert check_raw_names(summary("The R² was -0.07."), facts) != []
+
+
+# ── drivers ───────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    # a qualifier may be dropped, a plural may change, a period may be written with month names
+    "Temperature and rainfall pushed the forecast down; case counts from April 2009 to December 2010 pushed it up.",
+    "The most recent case history, from 2009-04 to 2010-12, pushed the forecast up. Rainfall and temperature pushed it down.",
+])
+def test_drivers_pass_when_every_main_driver_is_named(text):
+    assert check_drivers(summary(text), MULTI) == []
+
+
+def test_drivers_name_the_missing_driver_from_the_facts():
+    problems = check_drivers(summary("Rainfall and temperature pushed the forecast down."), MULTI)
+    assert problems == ["The reply does not name the main driver 'cases in 2009-04 to 2010-12' (with its period, if it has one)."]
+
+
+def test_an_input_in_the_facts_is_not_invented():
+    # humidity is in the epidemiologist's facts as a not-reliable input
+    text = "Temperature and rainfall pushed it down, and humidity had no reliable effect."
+    assert check_drivers(summary(text), MINI | {"unreliable_inputs": ["humidity"]}) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Mean temperature and rainfall pushed it down. Humidity does not appear in this explanation.",  # no direction
+    "Mean temperature and rainfall pushed it down. Humidity neither pushed it up nor down.",        # negated
+])
+def test_an_input_outside_the_facts_without_a_direction_is_left_to_the_other_steps(text):
+    assert check_drivers(summary(text), xai_facts("minimalist", "district_health_officer")) == []
+
+
+def test_the_first_driver_may_be_called_the_largest():
+    text = "Cases in 2009-04 to 2010-12 mattered most. Rainfall and mean temperature pushed it down."
+    assert check_drivers(summary(text), MULTI) == []
+
+
+def test_most_recent_is_not_a_ranking():
+    text = "Rainfall, the most recent cases in 2009-04 to 2010-12, and mean temperature were the drivers."
+    assert check_drivers(summary(text), MULTI) == []
+
+
+# ── directions ────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("clause,direction", [
+    ("Rainfall pushed the forecast down.", "down"),
+    ("Recent cases raised the forecast.", "up"),
+    ("Rainfall lowered the forecast.", "down"),
+    ("Higher rainfall lowered the forecast.", "down"),    # "higher" is about the input
+    ("Rainfall increased, which lowered the forecast.", None),  # mixed: not read
+    ("Rainfall pushed it down, so a signal is less likely to be raised.", "down"),
+    ("The 5 runs went up to 0.44.", None),
+])
+def test_direction_in(clause, direction):
+    assert direction_in(clause) == direction
+
+
+@pytest.mark.parametrize("text", [
+    "Rainfall did not push the forecast up.",                                  # negated
+    "Population flipped between pushing the forecast up and down.",            # instability, mixed
+    "Population sometimes pushed it up.",                                      # instability word
+    "Rainfall and cases in 2009-04 to 2010-12 moved the forecast down and up.",  # drivers with two directions
+    "Recent cases pushed the forecast down.",                                  # no period: not read
+])
+def test_directions_skip_what_they_cannot_read_with_certainty(text):
+    assert check_directions(summary(text), MULTI) == []
+
+
+def test_directions_report_each_field_once():
+    text = "Rainfall pushed the forecast up. Mean temperature pushed it up."
+    assert check_directions(summary(text), MULTI) == ["summary: a main driver is given the opposite direction to the facts."]
+
+
+# ── causal ────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("text", [
+    "This shows what the model relied on, not what causes outbreaks.",
+    "These are not causal effects.",
+    "It shows the model's reliance rather than the causes of dengue.",
+    "The model's forecast of dengue was lower due to rainfall.",  # about the model: left to the prompt
+])
+def test_causal_passes_reliance_and_negated_cause(text):
+    assert check_causal(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Rainfall causes outbreaks.",
+    "Low temperature caused fewer cases.",
+    "Because of rainfall, outbreaks are less likely.",
+    "Recent cases lead to more transmission.",
+])
+def test_causal_catches_a_causal_claim(text):
+    assert len(check_causal(summary(text), MULTI)) == 1
+
+
+def test_not_causal_stated_needs_a_negated_cause():
+    assert check_not_causal_stated(summary("This is what the model relied on, not what causes outbreaks."), MULTI) == []
+    assert check_not_causal_stated(summary("This is what the model relied on."), MULTI) == [
+        "The reply does not say that this shows what the model relied on, not what causes outbreaks."
+    ]
+
+
+# ── certainty ─────────────────────────────────────────────────────────────────
+
+def test_runs_may_be_written_as_a_word():
+    facts = xai_facts("minimalist", "district_health_officer")
+    assert check_certainty(summary("All five runs agreed."), facts, "district_health_officer") == []
+
+
+def test_the_decision_maker_need_not_give_runs_or_a_weak_fit():
+    facts = xai_facts("multistep", "decision_maker")
+    assert check_certainty(summary("Rainfall pushed it down."), facts, "decision_maker") == []
+
+
+def test_the_epidemiologist_must_give_runs_r2_and_a_weak_fit():
+    problems = check_certainty(summary("Rainfall pushed it down."), MULTI, "epidemiologist")
+    assert problems == [
+        "The reply does not say how many runs were compared (5).",
+        "The reply does not give the R² of the fit (0.17).",
+        "The fit is weak, and the reply does not say the explanation is only partial.",
+    ]
+
+
+@pytest.mark.parametrize("example,text,ok", [
+    ("multistep", "It is not a good fit, so the explanation is partial.", True),
+    ("multistep", "It is a close fit.", False),
+    ("minimalist", "It is a weak fit.", False),
+    ("minimalist", "It is not a weak fit.", True),
+])
+def test_the_fit_is_not_contradicted(example, text, ok):
+    facts = xai_facts(example, "decision_maker")
+    assert (check_certainty(summary(text), facts, "decision_maker") == []) == ok
+
+
+# ── end to end, once the facts lane registers its caveat sentences ────────────
+
+@pytest.mark.skipif("xai" not in CAVEAT_MODULES, reason="facts/xai/caveats.py is not registered yet (facts lane)")
+@pytest.mark.parametrize("example,audience", GOOD)
+def test_check_reply_passes_the_good_replies_and_attaches_caveats(example, audience):
+    facts = xai_facts(example, audience)
+    result = check_reply(GOOD[(example, audience)], audience, facts, result_type="xai")
+    assert result.status == "ok", result.problems
+    assert {c.code for c in result.caveats} >= set(facts["caveats"])
+
+
+@pytest.mark.skipif("xai" not in CAVEAT_MODULES, reason="facts/xai/caveats.py is not registered yet (facts lane)")
+def test_check_reply_reports_the_failed_xai_steps():
+    text = damage("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast up.")
+    result = check_reply(text, "epidemiologist", MULTI, result_type="xai")
+    assert result.status == "failed" and result.failed_steps == ["directions"]
+
+
+def test_the_reply_shape_is_checked_per_audience():
+    text = json.dumps({"summary": "Fine.", "sections": [{"heading": "Accuracy", "body": "x"}]})
+    assert "parse" in run_checks(text, "district_health_officer", xai_facts("minimalist", "district_health_officer"))

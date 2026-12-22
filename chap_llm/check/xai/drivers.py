@@ -1,0 +1,165 @@
+"""Output check, XAI steps "drivers" and "directions": the inputs in the reply match the facts.
+
+Code decided which inputs count (``main_drivers``, each with a direction) and which do
+not (``n_unreliable``; named in ``unreliable_inputs`` for the epidemiologist only). The
+reply must name the main drivers, give them their own direction, and add nothing.
+
+``check_drivers`` reports:
+- a main driver the reply does not name (see ``text.Input`` for how a name is found);
+- with no main driver, a reply that does not say that no input stood out;
+- an input the facts do not have, given a direction ("humidity pushed the forecast up"
+  when humidity is nowhere in the facts). Inputs are recognised from a short list of
+  common inputs (``_INPUT_WORDS``); "cases" is not on it, because "the forecast of
+  dengue cases" is about the forecast, not an input;
+- a main driver other than the first called the largest ("temperature mattered most"
+  when the facts list rainfall first). The facts list the drivers largest first.
+
+``check_directions`` reports, for one clause (a sentence, split at "while", "but", ";"):
+- a main driver given the opposite direction to the facts;
+- a not-reliable input given a direction (code found its direction not reliable).
+
+To avoid false failures, a clause is only read when it can be read with certainty: it
+must name inputs that all have the same direction in the facts, have direction words of
+one kind only ("up" or "down"), and have no negation ("did not push it up") and no word
+about change between runs ("flipped", "varied"). "Higher" and "lower" are not direction
+words: "temperature was higher" is about the input, not the forecast.
+
+What it does not catch:
+- a reversed direction in a clause that also names a driver with the other direction,
+  or that uses mixed direction words ("higher rainfall lowered the forecast");
+- a driver named without its key words or its years ("recent cases"), whose direction
+  is then not checked;
+- a general rule ("more rain means fewer cases"): the prompt forbids it;
+- an invented input that is not on the short list ("soil moisture").
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from chap_llm.check.parse import Explanation, text_fields
+from chap_llm.check.xai.text import (
+    NEGATION,
+    clauses,
+    main_drivers,
+    sentences,
+    unreliable_inputs,
+    words,
+    words_in_facts,
+)
+
+_UP = re.compile(r"\b(?:up|upward|upwards|rais(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|boost(?:s|ed|ing)?)\b", re.IGNORECASE)
+_DOWN = re.compile(
+    r"\b(?:down|downward|downwards|lower(?:s|ed|ing)|reduc(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|dampen(?:s|ed|ing)?)\b",
+    re.IGNORECASE,
+)
+_NOT_A_DIRECTION = re.compile(r"\bup to\b", re.IGNORECASE)
+# "a signal is raised" is about the signal, not the forecast's direction.
+_SIGNAL = re.compile(r"\bsignals?\b", re.IGNORECASE)
+_RAISE = re.compile(r"\brais(?:e|es|ed|ing)\b", re.IGNORECASE)
+# Words about the effect changing between runs: such a clause describes instability.
+_UNSTABLE = re.compile(
+    r"\b(?:flip\w*|switch\w*|chang\w*|vari\w*|inconsistent\w*|either|sometimes|mixed|unstable|unreliabl\w*|both)\b",
+    re.IGNORECASE,
+)
+_LARGEST = re.compile(
+    r"\b(?:strongest|largest|biggest|greatest|most important|most influential|mattered most|the most)\b",
+    re.IGNORECASE,
+)
+_MOST_RECENT = re.compile(r"\bmost recent\b", re.IGNORECASE)
+_NONE_STOOD_OUT = re.compile(r"\b(?:no|none|not)\b", re.IGNORECASE)
+_ABOUT_INPUTS = re.compile(r"\b(?:inputs?|drivers?|factors?|stood out)\b", re.IGNORECASE)
+
+# Common model inputs, in groups of words that mean the same input. An input the reply
+# names is invented when no word of its group is in the facts.
+_INPUT_WORDS: tuple[frozenset[str], ...] = tuple(
+    frozenset(group) for group in (
+        {"rain", "rainfall", "precipitation"},
+        {"temperature"},
+        {"humidity"},
+        {"population"},
+        {"ndvi", "vegetation"},
+        {"wind"},
+        {"evapotranspiration"},
+        {"enso", "niño", "nino"},
+        {"sunshine"},
+        {"elevation", "altitude"},
+    )
+)
+
+
+def direction_in(clause: str) -> str | None:
+    """"up" or "down" when the clause has direction words of one kind only, else None."""
+    text = _NOT_A_DIRECTION.sub(" ", clause)
+    up = bool(_UP.search(text))
+    if up and _SIGNAL.search(text) and not _UP.search(_RAISE.sub(" ", text)):
+        up = False  # only "raise" next to a signal
+    down = bool(_DOWN.search(text))
+    if up == down:
+        return None
+    return "up" if up else "down"
+
+
+def _readable(clause: str) -> bool:
+    return not NEGATION.search(clause) and not _UNSTABLE.search(clause)
+
+
+def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
+    drivers = main_drivers(facts)
+    fields = list(text_fields(explanation))
+    every_sentence = [s for where, text in fields if not where.endswith(".heading") for s in sentences(text)]
+    problems: list[str] = []
+
+    for driver in drivers:
+        if not any(driver.named_in(sentence) for sentence in every_sentence):
+            problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
+    if not drivers and "main_drivers" in facts:
+        if not any(_NONE_STOOD_OUT.search(s) and _ABOUT_INPUTS.search(s) for s in every_sentence):
+            problems.append("The facts have no main driver, and the reply does not say that no input stood out.")
+
+    known = words_in_facts(facts)
+    for where, text in fields:
+        if where.endswith(".heading"):
+            continue
+        invented = ranked_wrong = False
+        for clause in clauses(text):
+            if direction_in(clause) and _readable(clause):
+                named = words(clause)
+                if any(group & named and not group & known for group in _INPUT_WORDS):
+                    invented = True
+            if drivers and _LARGEST.search(_MOST_RECENT.sub(" ", clause)):
+                named_drivers = [d for d in drivers if d.named_in(clause)]
+                if len(named_drivers) == 1 and named_drivers[0] is not drivers[0]:
+                    ranked_wrong = True
+        if invented:
+            problems.append(f"{where}: an input that is not in the facts is given a direction.")
+        if ranked_wrong:
+            problems.append(f"{where}: a main driver other than the first in the facts is called the largest.")
+    return problems
+
+
+def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
+    drivers = main_drivers(facts)
+    unreliable = unreliable_inputs(facts)
+    problems: list[str] = []
+    for where, text in text_fields(explanation):
+        if where.endswith(".heading"):
+            continue
+        reversed_found = unreliable_found = False
+        for clause in clauses(text):
+            claimed = direction_in(clause)
+            if claimed is None or not _readable(clause):
+                continue
+            named = [d for d in drivers if d.named_in(clause)]
+            if named:
+                directions = {d.direction for d in named}
+                if len(directions) == 1 and claimed not in directions:
+                    reversed_found = True
+            elif any(u.named_in(clause) for u in unreliable):
+                unreliable_found = True
+        if reversed_found:
+            problems.append(f"{where}: a main driver is given the opposite direction to the facts.")
+        if unreliable_found:
+            problems.append(f"{where}: an input whose effect the facts call not reliable is given a direction.")
+    return problems
