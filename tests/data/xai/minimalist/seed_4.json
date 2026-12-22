@@ -1,0 +1,76 @@
+{
+  "model": "minimalist_example_uv",
+  "location": "Bokeo",
+  "horizon": 1,
+  "seed": 4,
+  "params": {
+    "granularity": 10,
+    "num_perturbations": 300,
+    "surrogate_name": "ridge",
+    "segmenter_name": "uniform",
+    "sampler_name": "background",
+    "weighter_name": "pairwise"
+  },
+  "seconds": 309.3,
+  "metrics": {
+    "r2": 0.945717168340462,
+    "n_eff": 298.065338733538,
+    "delta_eloss": 1597.1651292533181,
+    "auc_top_k": 1754.4056452861478,
+    "auc_bottom_k": 157.24051603282973
+  },
+  "coefficients": [
+    [
+      "mean_temperature",
+      -3.320395023626055
+    ],
+    [
+      "rainfall",
+      -2.539370760897244
+    ],
+    [
+      "disease_cases_lag_6",
+      0.20984269651445248
+    ],
+    [
+      "disease_cases_lag_0",
+      0.19132634423635678
+    ],
+    [
+      "disease_cases_lag_4",
+      0.18289531471407414
+    ],
+    [
+      "population",
+      0.1811696620749344
+    ],
+    [
+      "disease_cases_lag_3",
+      0.1638121693483221
+    ],
+    [
+      "disease_cases_lag_2",
+      0.1628891102199535
+    ],
+    [
+      "disease_cases_lag_7",
+      0.14867738596609256
+    ],
+    [
+      "disease_cases_lag_5",
+      0.14294388969060992
+    ],
+    [
+      "disease_cases_lag_1",
+      0.1423941504357211
+    ],
+    [
+      "disease_cases_lag_9",
+      0.13724474372584797
+    ],
+    [
+      "disease_cases_lag_8",
+      0.13282746246125154
+    ]
+  ]
+}

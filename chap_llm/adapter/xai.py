@@ -1,0 +1,235 @@
+"""Adapter: reads the per-seed LIME results for one forecast and returns a LimeResult contract.
+
+LIME takes minutes per forecast, so chap-llm never runs it during a request. An offline run
+(``scripts/run_lime.py``) calls chap-core's ``explain()`` once per seed and writes one
+``seed_<n>.json`` per seed into a folder. ``load_xai(folder)`` reads them.
+
+Each seed file holds: ``model``, ``location``, ``horizon``, ``seed``, ``params`` (the LIME
+settings, as ``explain()`` names them), ``seconds``, ``metrics`` (``r2``, ``n_eff`` and the
+faithfulness metrics) and ``coefficients`` (``[name, coefficient]`` pairs). Files written by
+``scripts/run_lime.py`` also hold ``model_name``, ``model_version``, ``csv``,
+``segment_periods`` and what the model template declares; the 2026-12-21 spike files lack
+some of these, so every extra key is optional.
+
+Imports only from chap_core: the feature-name parser and the segmenter are chap-core's own.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any, Optional
+
+import pandas as pd
+from chap_core.explainability.plot import parse_coefficients
+from chap_core.explainability.segment import UniformSegmentation
+from chap_core.spatio_temporal_data.temporal_dataclass import DataSet
+
+from chap_llm.contracts.xai import FeatureWeight, LimeResult, LimeRun, LimeSettings, SegmentSpan
+
+logger = logging.getLogger(__name__)
+
+# the keys every seed of one forecast must agree on
+_SHARED_KEYS = ("model", "model_name", "model_version", "csv", "location", "horizon", "params", "segment_periods")
+
+# explain()'s parameter names -> LimeSettings fields
+_SETTING_NAMES = {
+    "granularity": "granularity",
+    "num_perturbations": "num_perturbations",
+    "surrogate_name": "surrogate",
+    "segmenter_name": "segmenter",
+    "sampler_name": "sampler",
+    "weighter_name": "weighter",
+}
+
+
+def load_xai(
+    results_dir: str | Path,
+    *,
+    seeds: Optional[list[int]] = None,
+    dataset: Optional[DataSet | str | Path] = None,
+    model_name: Optional[str] = None,
+    model_version: Optional[str] = None,
+    training_data: Optional[str] = None,
+    features_used_by_model: Optional[list[str]] = None,
+) -> LimeResult:
+    """Read the ``seed_<n>.json`` files in ``results_dir`` (one forecast) into a LimeResult.
+
+    Args:
+        results_dir: the folder with one ``seed_<n>.json`` per seed, all for the same model,
+            location, horizon and LIME settings.
+        seeds: the seeds that must be there. None reads every ``seed_*.json`` in the folder.
+        dataset: the data the run used (a chap DataSet or the path of its CSV). Used only to
+            turn segment indices into time periods when the seed files do not already hold
+            ``segment_periods``. None: segment periods stay None unless the files hold them.
+        model_name: overrides the files' ``model_name`` / ``model``. Needed when the files
+            only hold a service address (a chapkit model), which must not reach the LLM.
+        model_version: overrides the files' ``model_version``.
+        training_data: what the model was trained on. Default: the files' ``csv`` file name.
+        features_used_by_model: the inputs the model declares it uses, if the caller knows
+            them. The seed files cannot say this reliably (see ``scripts/run_lime.py``).
+
+    Raises:
+        FileNotFoundError: the folder, or a requested seed file, is missing.
+        ValueError: the files disagree on the forecast or settings, a file lacks a required
+            key, or the model name is a URL. The contract's own checks also raise ValueError.
+    """
+    records = _read_records(Path(results_dir), seeds)
+    shared = _shared(records)
+
+    settings = _settings(shared["params"])
+    runs = [_run(record) for record in records]
+
+    name = model_name or shared.get("model_name") or shared.get("model")
+    if not name:
+        raise ValueError("The seed files name no model; pass model_name.")
+    if "://" in name:
+        raise ValueError(
+            f"The model name {name!r} is an address, not a name (a chapkit service). Pass model_name, "
+            "for example the model's Model Marketplace id."
+        )
+
+    lag_inputs = sorted({w.input for w in runs[0].weights if w.lag is not None})
+    periods = _stored_segment_periods(shared.get("segment_periods"))
+    if periods is None and lag_inputs and dataset is not None:
+        periods = segment_periods(
+            dataset, shared["location"], lag_inputs, settings, last_n=shared["params"].get("last_n")
+        )
+
+    return LimeResult(
+        model_name=name,
+        model_version=model_version or shared.get("model_version"),
+        training_data=training_data or shared.get("csv"),
+        location=shared["location"],
+        horizon=shared["horizon"],
+        settings=settings,
+        runs=runs,
+        features_used_by_model=features_used_by_model,
+        segment_periods=periods if lag_inputs else None,
+    )
+
+
+def segment_periods(
+    dataset: DataSet | str | Path,
+    location: str,
+    inputs: list[str],
+    settings: LimeSettings,
+    *,
+    last_n: Optional[int] = None,
+) -> Optional[dict[str, list[SegmentSpan]]]:
+    """The first and last time period of each history segment, for each input in ``inputs``.
+
+    chap-core's ``explain()`` segments each input's history at ``location`` (its rows in time
+    order, the last ``last_n`` when given) and keeps the row spans per lag. This runs the same
+    chap-core segmenter on the same rows and maps the spans to chap time periods.
+
+    Only the ``uniform`` segmenter is supported: it cuts by length alone, so the spans are the
+    same for every input. The other segmenters cut by the values, after chap-core's own
+    preparation (missing values filled, a window size it derives); repeating that here would
+    reimplement chap-core, so they return None (the facts then cannot say how recent a
+    segment is).
+    """
+    if settings.segmenter != "uniform":
+        logger.info("Segment periods are left unknown: segmenter %r is not supported.", settings.segmenter)
+        return None
+    if not isinstance(dataset, DataSet):
+        dataset = DataSet.from_csv(dataset)
+    if location not in dataset.locations():
+        raise ValueError(f"Location {location!r} is not in the dataset.")
+    periods = [period.to_string() for period in dataset[location].time_period]
+    if last_n is not None:
+        periods = periods[-last_n:]
+    _, indices = UniformSegmentation(num_segments=settings.granularity).segment(pd.Series(periods))
+    spans = [
+        SegmentSpan(lag=lag, first_period=periods[start], last_period=periods[end - 1])
+        for lag, (start, end) in sorted(indices.items())
+    ]
+    return {name: list(spans) for name in inputs}
+
+
+# ── helpers ────────────────────────────────────────────────────────────────────
+
+def _read_records(folder: Path, seeds: Optional[list[int]]) -> list[dict[str, Any]]:
+    if not folder.is_dir():
+        raise FileNotFoundError(f"No LIME results folder at {folder}.")
+    if seeds is None:
+        paths = sorted(folder.glob("seed_*.json"))
+        if not paths:
+            raise FileNotFoundError(f"No seed_*.json files in {folder}.")
+    else:
+        paths = [folder / f"seed_{seed}.json" for seed in seeds]
+        missing = [path.name for path in paths if not path.is_file()]
+        if missing:
+            raise FileNotFoundError(f"Missing seed files in {folder}: {missing}.")
+    records = []
+    for path in paths:
+        try:
+            record = json.loads(path.read_text())
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{path.name} is not valid JSON: {error}.") from error
+        missing_keys = [k for k in ("location", "horizon", "seed", "params", "metrics", "coefficients") if k not in record]
+        if missing_keys:
+            raise ValueError(f"{path.name} lacks {missing_keys}.")
+        if path.stem != f"seed_{record['seed']}":
+            raise ValueError(f"{path.name} holds seed {record['seed']}.")
+        records.append(record)
+    return records
+
+
+def _shared(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """The keys all seeds must agree on, from the first seed, after checking the others."""
+    first = records[0]
+    for key in _SHARED_KEYS:
+        values = [record.get(key) for record in records]
+        if any(value != values[0] for value in values):
+            seeds = [record["seed"] for record in records]
+            raise ValueError(f"The seed files disagree on {key!r} (seeds {seeds}): {values}.")
+    return {key: first.get(key) for key in _SHARED_KEYS}
+
+
+def _settings(params: dict[str, Any]) -> LimeSettings:
+    missing = [name for name in _SETTING_NAMES if name not in params]
+    if missing:
+        raise ValueError(f"The LIME params lack {missing}.")
+    return LimeSettings(**{field: params[name] for name, field in _SETTING_NAMES.items()})
+
+
+def _run(record: dict[str, Any]) -> LimeRun:
+    metrics = record["metrics"]
+    missing = [name for name in ("r2", "n_eff") if name not in metrics]
+    if missing:
+        raise ValueError(f"Seed {record['seed']} lacks the metrics {missing} (run explain() with return_metrics=True).")
+    return LimeRun(
+        seed=record["seed"],
+        weights=[_weight(name, coefficient) for name, coefficient in record["coefficients"]],
+        surrogate_r2=metrics["r2"],
+        effective_n=metrics["n_eff"],
+        delta_eloss=metrics.get("delta_eloss"),
+        auc_top_k=metrics.get("auc_top_k"),
+        auc_bottom_k=metrics.get("auc_bottom_k"),
+    )
+
+
+def _weight(feature: str, coefficient: float) -> FeatureWeight:
+    """One weight, with its parts from chap-core's parser (one feature at a time, so the
+    feature keeps its own name and a repeated name is not merged away)."""
+    segmented, whole = parse_coefficients([(feature, coefficient)])
+    if whole:
+        return FeatureWeight(feature=feature, input=feature, coefficient=coefficient)
+    ((name, parts),) = segmented.items()
+    ((index, value),) = parts.items()
+    # chap-core gives a future step as a negative index
+    if index < 0:
+        return FeatureWeight(feature=feature, input=name, future_step=-index, coefficient=value)
+    return FeatureWeight(feature=feature, input=name, lag=index, coefficient=value)
+
+
+def _stored_segment_periods(stored: Optional[dict[str, list]]) -> Optional[dict[str, list[SegmentSpan]]]:
+    """Segment periods saved by ``scripts/run_lime.py``: ``{input: [[lag, first, last], ...]}``."""
+    if stored is None:
+        return None
+    return {
+        name: [SegmentSpan(lag=lag, first_period=first, last_period=last) for lag, first, last in rows]
+        for name, rows in stored.items()
+    }

@@ -1,0 +1,57 @@
+# XAI (LIME) test data
+
+Public example data only. Input for `tests/adapter/test_xai.py`. The rounded numbers in
+`tests/factories_xai.py` come from these files.
+
+| File | What it is |
+|---|---|
+| `minimalist/seed_0..4.json` | LIME for `minimalist_example_uv`, Bokeo, horizon 1, seeds 0-4 |
+| `multistep/seed_0..4.json` | LIME for `chapkit_simple_multistep_model`, Bokeo, horizon 1, seeds 0-4 |
+| `laos_subset.csv` | The data of the minimalist run, to compute its segment periods |
+| `lao_admin1_monthly_names_bokeo.csv` | The Bokeo rows of the multistep run's data, to compute its segment periods |
+
+## The seed files
+
+Made on 2026-12-21 (CLIM-2297, FINDINGS §22) with chap-core `2.7.0.dev0`, at about commit
+`ea50a425` (chap-core's HEAD that day; the run did not record it). Each holds what
+`explain()` returned for one seed, as written by the spike script that became
+`scripts/run_lime.py`: `model`, `location`, `horizon`, `seed`, `params`, `seconds`,
+`metrics`, `coefficients` (and `csv` in the multistep files). Copied unchanged from the
+spike's results folder.
+
+Both runs: trained first on the whole CSV, then `explain(model, dataset, "Bokeo", horizon=1,
+seed=s, return_metrics=True, save=False, plot=False)` with granularity 10, 300
+perturbations, ridge surrogate, uniform segmenter, background sampler, pairwise weighter.
+
+- **minimalist:** `minimalist_example_uv` from github.com/dhis2-chap/minimalist_example_uv at
+  commit `5cd8a12` (a linear regression on rainfall and mean_temperature only). Data: chap-core's
+  `example_data/laos_subset.csv` (3 locations, 2010-01 to 2012-12). About 5 minutes per seed.
+  The files have no `csv` key.
+- **multistep:** `chapkit_simple_multistep_model` at commit `409ec80d`, served locally as a
+  chapkit service (see "Simple Multistep" in `../README.md`), config
+  `additional_continuous_covariates: [rainfall, mean_temperature]`. Data: the prepared large
+  Laos CSV `lao_admin1_monthly_names.csv` (16 provinces, 1998-01 to 2010-12, SHA-256
+  `5b2558f3...c889`; how to make it: `../README.md`, `lao_naive_eval.nc`, steps 1 and 2).
+  About 11 minutes per seed. **`model` is the service address** (`http://127.0.0.1:8765`),
+  as the spike script stored it. `load_xai` refuses an address as the model name, so the
+  tests pass `model_name="chapkit_simple_multistep_model"`; `scripts/run_lime.py` no longer
+  stores an address.
+
+## The CSVs
+
+The spike files store no segment periods, so the adapter computes them from the data the
+run used (only the location's time periods matter).
+
+- `laos_subset.csv`: chap-core's tracked `example_data/laos_subset.csv`, copied unchanged
+  (SHA-256 `9f9db6714170f338cc1481dde66c606046034f0d81c51e3b3f65d17e5d6f012a`).
+- `lao_admin1_monthly_names_bokeo.csv`: the 156 Bokeo rows of `lao_admin1_monthly_names.csv`
+  (the full file is 211 KB and not needed: chap-core segments the explained location's
+  history only). Made with:
+  ```python
+  d = pd.read_csv("lao_admin1_monthly_names.csv")
+  d[d["location"] == "Bokeo"].to_csv("lao_admin1_monthly_names_bokeo.csv", index=False)
+  ```
+  SHA-256 `04505b555b8d0d09bde22dbf185d981a214813b604d273969b2b6dbbafc55269`.
+
+Both hold observed case counts. That is fine for this public example data. Never add data
+from a real deployment here.
