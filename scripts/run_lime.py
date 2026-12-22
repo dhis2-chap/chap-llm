@@ -47,7 +47,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import time
+import uuid
 from pathlib import Path
 
 import chap_core
@@ -60,6 +63,7 @@ from chap_core.cli_endpoints._common import (
 )
 from chap_core.explainability.lime import explain
 from chap_core.explainability.plot import parse_coefficients
+from chap_core.models.builtin import BuiltinModelTemplate
 from chap_core.models.model_template import ModelTemplate
 
 from chap_llm.adapter.xai import segment_periods
@@ -119,6 +123,40 @@ def lag_inputs(coefficients: list[tuple[str, float]]) -> list[str]:
     return sorted(name for name, parts in segmented.items() if any(index >= 0 for index in parts))
 
 
+def history(dataset, location: str, last_n: int | None) -> dict:
+    """The history explain() segments at this location: its first and last period and its
+    length (after last_n). load_xai checks a dataset against it before computing periods."""
+    periods = [period.to_string() for period in dataset[location].time_period]
+    if last_n is not None:
+        periods = periods[-last_n:]
+    return {"first_period": periods[0], "last_period": periods[-1], "n_periods": len(periods)}
+
+
+# the keys a seed file must share with this run to be skipped on resume
+RESUME_KEYS = ("location", "horizon", "params", "csv", "history")
+
+
+def check_resumable(existing: dict, expected: dict, name: str) -> None:
+    """Refuse to skip a seed file written with other settings, so a rerun with new settings
+    into an old folder cannot silently keep old seeds."""
+    differ = [key for key in RESUME_KEYS if existing.get(key) != expected.get(key)]
+    if differ:
+        raise SystemExit(f"{name} was written with other {differ}; use a new --out folder.")
+
+
+def finite_or_none(value) -> float | None:
+    """A metric as a float, or None when it is NaN or infinite (JSON has no NaN)."""
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write via a temporary file, so an interrupted run never leaves a half-written seed file."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def main() -> None:
     a = parse_args()
     params = dict(
@@ -142,13 +180,34 @@ def main() -> None:
     )
     configuration = get_configuration(a.config)
 
+    if isinstance(template, BuiltinModelTemplate):
+        raise SystemExit(f"chap explain does not support built-in models such as {a.model!r}")
+
+    run_history = history(dataset, a.location, a.last_n)
+    expected = {"location": a.location, "horizon": a.horizon, "params": params,
+                "csv": Path(a.csv).name, "history": run_history}
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    todo = [seed for seed in a.seeds if not (out / f"seed_{seed}.json").exists()]
-    for seed in sorted(set(a.seeds) - set(todo)):
+    todo = []
+    for seed in a.seeds:
+        path = out / f"seed_{seed}.json"
+        if not path.exists():
+            todo.append(seed)
+            continue
+        try:
+            existing = json.loads(path.read_text())
+        except json.JSONDecodeError:
+            print(f"seed {seed}: file is broken, run again", flush=True)
+            todo.append(seed)
+            continue
+        check_resumable(existing, expected, path.name)
         print(f"seed {seed}: already done, skipped", flush=True)
     if not todo:
         return
+    if len(todo) < len(a.seeds):
+        # the model is trained again now; for a random model this is a different model, so
+        # load_xai refuses to combine seeds of different trainings (training_id)
+        print("note: the model is retrained; the new seeds get a new training_id", flush=True)
 
     with template:
         info = template.model_template_config
@@ -164,6 +223,7 @@ def main() -> None:
         estimator = template.get_model(configuration)()
         start = time.perf_counter()
         estimator.train(dataset)  # explain() only predicts
+        training_id = uuid.uuid4().hex  # every seed explained by this trained model shares it
         print(f"trained in {time.perf_counter() - start:.0f}s", flush=True)
         estimator = Retrying(estimator)
 
@@ -180,12 +240,14 @@ def main() -> None:
                 "model_name": model_name,
                 "model_version": info.version,
                 "csv": Path(a.csv).name,
+                "history": run_history,
+                "training_id": training_id,
                 "location": a.location,
                 "horizon": a.horizon,
                 "seed": seed,
                 "params": params,
                 "seconds": round(seconds, 1),
-                "metrics": {k: float(v) for k, v in metrics.items()},
+                "metrics": {k: finite_or_none(v) for k, v in metrics.items()},
                 "coefficients": [[name, float(c)] for name, c in coefficients],
                 "segment_periods": None if periods is None else {
                     name: [[s.lag, s.first_period, s.last_period] for s in spans] for name, spans in periods.items()
@@ -193,7 +255,7 @@ def main() -> None:
                 "model_declares": declares,
                 "chap_core_version": chap_core.__version__,
             }
-            (out / f"seed_{seed}.json").write_text(json.dumps(record, indent=2))
+            write_atomically(out / f"seed_{seed}.json", json.dumps(record, indent=2))
             top = ", ".join(f"{n} {c:+.3f}" for n, c in coefficients[:4])
             print(f"seed {seed}: {seconds:.0f}s r2={metrics['r2']:.3f} top: {top}", flush=True)
 
