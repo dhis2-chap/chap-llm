@@ -5,9 +5,9 @@ minimalist_example_uv (median R² 0.95) and chapkit_simple_multistep_model (medi
 Keep every cut-off here so it can be changed (or made configurable) in one place.
 """
 
-# A feature is a main driver when its mean |coefficient| over the seeds is at least this
-# many times the median of the smaller half of the OTHER features' mean |coefficient| (and
-# its sign agrees in every seed, and the two safeguards below hold).
+# The main drivers are the steady features of the largest top group (by mean |coefficient|
+# over the seeds) whose smallest member is at least this many times the median of the rest
+# (and the two safeguards below hold). See facts.summarize_features.
 # TODO: validate with reference group
 MAIN_DRIVER_FACTOR = 3.0
 

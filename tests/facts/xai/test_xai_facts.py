@@ -216,12 +216,12 @@ def test_the_size_factor_can_be_patched(monkeypatch):
     assert facts["n_unreliable"] == 12
 
 
-def test_a_feature_exactly_on_the_size_cut_off_is_a_main_driver(monkeypatch):
-    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
-    weights = [(name, -2.0) for name in FIVE]
+def test_a_feature_exactly_on_the_size_cut_off_is_a_main_driver():
+    """Exactly 3 times the median of the rest."""
+    weights = [("rainfall", -0.3), *[(name, -0.1) for name in FIVE[1:]]]
     facts = build_xai_facts(result_of(weights, weights), EPI)
-    assert len(drivers(facts)) == 5
-    assert facts["n_unreliable"] == 0
+    assert drivers(facts) == [("rainfall", "down")]
+    assert facts["n_unreliable"] == 4
 
 
 # ── the surrogate fit ─────────────────────────────────────────────────────────
@@ -299,10 +299,25 @@ def test_single_forecast_and_not_causal_always_come_first():
     assert codes(make_lime_result())[:2] == ["single_forecast", "not_causal"]
 
 
-def test_no_unreliable_inputs_caveat_when_every_feature_is_a_main_driver(monkeypatch):
-    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 1.0)
+def test_not_every_feature_can_be_a_main_driver():
+    """The group is compared with the rest, so there is always a rest."""
     weights = [(name, -2.0) for name in FIVE]
-    assert codes(result_of(weights, weights)) == ["single_forecast", "not_causal"]
+    summaries = xai.summarize_features(result_of(weights, weights))
+    assert not all(s.is_main_driver for s in summaries)
+
+
+def test_the_other_audiences_get_the_unreliable_caveat_only_for_a_whole_input():
+    """Only older case periods are not reliable: every data input has a main-driver part."""
+    lags = [(f"disease_cases_lag_{k}", 0.01) for k in range(1, 4)]
+    seed_1 = [("disease_cases_lag_0", 1.0), ("rainfall", -1.0), ("mean_temperature", -1.0), *lags]
+    seed_2 = [("disease_cases_lag_0", 1.0), ("rainfall", -1.0), ("mean_temperature", -1.0),
+              *[(name, -c) for name, c in lags]]
+    result = result_of(seed_1, seed_2)
+    assert "unreliable_inputs" in build_xai_facts(result, EPI)["caveats"]
+    for audience in (DHO, DM):
+        facts = build_xai_facts(result, audience)
+        assert facts["n_unreliable_inputs"] == 0
+        assert "unreliable_inputs" not in facts["caveats"]
 
 
 def test_no_main_driver():
@@ -540,10 +555,55 @@ def test_a_flipping_large_feature_does_not_set_the_floor():
 def test_with_too_few_features_nothing_is_called_not_reliable(audience):
     weights = [("rainfall", -5.0), ("population", 0.1)]
     facts = build_xai_facts(result_of(weights, weights), audience)
-    assert facts["main_drivers"] == [] and facts["n_unreliable_inputs"] == 0
+    # None, not 0: nothing was judged (CLAUDE.md: never 0 for "missing")
+    assert facts["main_drivers"] == [] and facts["n_unreliable_inputs"] is None
     if audience == EPI:
-        assert facts["n_unreliable"] == 0 and facts["unreliable_inputs"] == []
+        assert facts["n_unreliable"] is None and facts["unreliable_inputs"] is None
 
 
 def test_the_unused_inputs_sentence_allows_several_drivers():
     assert CAVEAT_TEXTS["unused_inputs_weighted"][EPI].startswith("One or more main drivers")
+
+
+# ── fifth review (PR 21) ──────────────────────────────────────────────────────
+
+EDGE_CASES_3 = {
+    # many large features: no tipping point
+    "nine_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.07, 1.05, 1.04, 1.03, .03, .03, .03, .03], list(range(9))),
+    "ten_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.07, 1.05, 1.04, 1.03, 1.03, .03, .03, .03], list(range(10))),
+    "twelve_large_of_thirteen": ([1.3] * 12 + [.03], list(range(12))),
+    # the real Simple Multistep sizes (rounded): three drivers, then a smooth tail
+    "multistep_like": ([.422, .401, .192, .08, .071, .06, .05, .045, .04, .035, .03, .025, .02], [0, 1, 2]),
+    # a steady feature below large flipping ones is not a driver
+    "steady_below_flipping": ([5.0, 5.0, 5.0, 5.0, 0.1], []),
+}
+
+
+@pytest.mark.parametrize("case", EDGE_CASES_3)
+def test_main_driver_rule_edge_cases_without_a_tipping_point(case):
+    sizes, expected = EDGE_CASES_3[case]
+    names = [f"x{i}" for i in range(len(sizes))]
+    flips = {"steady_below_flipping": {0, 1, 2, 3}}.get(case, set())
+    seed_1 = [(names[i], -size) for i, size in enumerate(sizes)]
+    seed_2 = [(names[i], size if i in flips else -size) for i, size in enumerate(sizes)]
+    summaries = xai.summarize_features(result_of(seed_1, seed_2))
+    assert sorted(names.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
+
+
+def test_a_name_clash_among_main_drivers_is_caught_for_every_audience():
+    weights = [("rainfall_fut_1", 3.0), ("rainfall_in_forecast_period_1", 3.0), *SMALL]
+    for audience in AUDIENCES:
+        with pytest.raises(RuntimeError, match="share a plain name"):
+            build_xai_facts(result_of(weights, weights, horizon=2), audience)
+
+
+@pytest.mark.parametrize("code", ["unused_inputs_weighted", "declared_inputs_not_explained"])
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_caveat_sentences_hold_for_one_or_several(code, audience):
+    text = CAVEAT_TEXTS[code][audience]
+    assert not text.startswith(("One of the", "Some ", "A main driver is")), text
+
+
+def test_the_no_driver_sentence_covers_a_large_input_whose_direction_changes():
+    assert "same direction" in CAVEAT_TEXTS["no_main_driver"][DHO]
+    assert "consistently" in CAVEAT_TEXTS["no_main_driver"][DM]

@@ -45,8 +45,8 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
     },
     "no_main_driver": {
         "epidemiologist": "No input had a weight both clearly larger than the rest and in the same direction in every run, so no main driver can be named.",
-        "district_health_officer": "No input clearly stood out in what the model relied on, so no main driver can be named for this forecast.",
-        "decision_maker": "No input clearly stood out as driving this forecast.",
+        "district_health_officer": "No input had an effect that was both clearly large and in the same direction every time, so no main driver can be named for this forecast.",
+        "decision_maker": "No input clearly and consistently drove this forecast.",
     },
     "weak_surrogate_fit": {
         "epidemiologist": "The linear summary fits the model poorly around this forecast, so the explanation is only partial: the model also reacts to combinations of inputs that a straight-line summary cannot show.",
@@ -55,13 +55,13 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
     },
     "declared_inputs_not_explained": {
         "epidemiologist": "The model lists inputs that the explanation gave no weight at all, so it says nothing about how those inputs affect this forecast.",
-        "district_health_officer": "Some inputs the model uses were not covered by the explanation, so it says nothing about them.",
-        "decision_maker": "Some inputs the model uses were not covered by the explanation.",
+        "district_health_officer": "One or more inputs the model uses were not covered by the explanation, so it says nothing about them.",
+        "decision_maker": "One or more inputs the model uses were not covered by the explanation.",
     },
     "unused_inputs_weighted": {
         "epidemiologist": "One or more main drivers are inputs the model does not declare that it uses; the explanation method can give weight to an input that moves together with one the model does use, so treat those drivers with caution.",
-        "district_health_officer": "One of the main drivers is not listed among the model's inputs, so treat that part of the explanation with caution.",
-        "decision_maker": "Part of the explanation points to an input not listed among the model's inputs, so treat it with caution.",
+        "district_health_officer": "At least one main driver is not listed among the model's inputs, so treat that part of the explanation with caution.",
+        "decision_maker": "Part of the explanation points to inputs not listed among the model's inputs, so treat it with caution.",
     },
 }
 
