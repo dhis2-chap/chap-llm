@@ -9,6 +9,7 @@ Example data only. Nothing here comes from a live deployment.
 | `lao_naive_eval.nc` | A larger chap-core backtest, 1 MB: 16 Lao provinces, 24 splits, 3 horizons. Has outbreaks and non-outbreaks, so specificity and the horizon trend can be judged. For the facts tests and the eval harness (CLIM-2178). |
 | `lao_seasonal_median_eval.nc` | The same Lao data and backtest as `lao_naive_eval.nc`, with Chap's built-in seasonal median baseline. For the eval harness. |
 | `lao_simple_multistep_eval.nc` | The same Lao data and backtest, with the Model Marketplace's Simple Multistep model using rainfall and mean temperature. For the eval harness. |
+| `xai/` | Real LIME results (5 seeds, two models, Bokeo) and the data they need, for the XAI adapter tests. Provenance in `xai/README.md`. |
 | `example_hashes.txt` | The files that may be sent to Claude in development (see `chap_llm/llm/example_data.py`). |
 
 The `.nc` files contain observed case counts (`observed`, `historical_observed`). That is
