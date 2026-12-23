@@ -33,6 +33,11 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "district_health_officer": "The explanation was worked out only once, so it cannot say which inputs mattered most for this forecast.",
         "decision_maker": "The explanation was worked out only once, so it cannot say which inputs mattered most.",
     },
+    "too_few_runs": {
+        "epidemiologist": "The explanation method was run too few times to test whether the weights hold up when it is repeated, so no main driver is named.",
+        "district_health_officer": "The explanation was worked out too few times to say which inputs mattered most for this forecast.",
+        "decision_maker": "The explanation was worked out too few times to say which inputs mattered most.",
+    },
     "too_few_features": {
         "epidemiologist": "The explanation has too few parts to say which of them carries a clear share of the weight, so no main driver is named.",
         "district_health_officer": "The explanation is too small to pick out which inputs mattered most for this forecast.",
@@ -44,9 +49,9 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "decision_maker": "The explanation cannot say how inputs not named as main drivers affect this forecast.",
     },
     "no_main_driver": {
-        "epidemiologist": "No input carried a clear share of the weight with a direction that held up over the repeated runs, so no main driver can be named.",
-        "district_health_officer": "No input had an effect that was both large enough and consistent in direction, so no main driver can be named for this forecast.",
-        "decision_maker": "No input clearly and consistently drove this forecast.",
+        "epidemiologist": "The explanation could not show that any input carried a clear share of the weight with a direction that held up over the repeated runs, so no main driver can be named.",
+        "district_health_officer": "The explanation could not show that any input had an effect that was both large enough and consistent in direction, so no main driver can be named for this forecast.",
+        "decision_maker": "The explanation could not show that any input clearly and consistently drove this forecast.",
     },
     "weak_surrogate_fit": {
         "epidemiologist": "The linear summary fits the model poorly around this forecast, so the explanation is only partial: the model also reacts to combinations of inputs that a straight-line summary cannot show.",

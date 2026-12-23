@@ -42,6 +42,7 @@ TERM_FOR_CAVEAT: dict[str, str | None] = {
     "single_forecast": "forecast",
     "not_causal": None,
     "single_run": None,
+    "too_few_runs": None,
     "too_few_features": None,
     "unreliable_inputs": None,
     "no_main_driver": None,

@@ -131,6 +131,8 @@ class LimeResult(BaseModel):
     # the column the model forecasts ("disease_cases"), from the model template; None if
     # unknown. chap-core's template lists covariates only, so unless features_used_by_model
     # lists it, the facts layer treats the target as "not known" (declared_by_model None).
+    # Required with features_used_by_model: without it the case history cannot be told
+    # apart from an input the model does not use.
     target: Optional[Text] = None
 
     # per input, the time periods each history segment (``<input>_lag_<k>``) covers. Some
@@ -139,6 +141,15 @@ class LimeResult(BaseModel):
     # stored in lag order, so list position = lag (chap-core lists the oldest first). None
     # when unknown; then the facts cannot say how recent "recent" is.
     segment_periods: Optional[dict[Text, list[SegmentSpan]]] = None
+
+    @model_validator(mode="after")
+    def _target_with_declared_inputs(self) -> LimeResult:
+        if self.features_used_by_model is not None and self.target is None:
+            raise ValueError(
+                "features_used_by_model needs target too (the column the model forecasts), so the "
+                "model's own case history is not taken for an input the model does not use."
+            )
+        return self
 
     @model_validator(mode="after")
     def _runs_are_comparable(self) -> LimeResult:

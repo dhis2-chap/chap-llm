@@ -17,7 +17,7 @@ NOISE = [0.5, 0.8, 1.0, 1.0, 1.0, 1.2, 2.0]  # 1.0 often, so equal features are 
 
 
 @st.composite
-def coefficient_table(draw, min_features=5, max_features=14, min_seeds=2, max_seeds=5):
+def coefficient_table(draw, min_features=5, max_features=14, min_seeds=xai.t.MIN_RUNS, max_seeds=5):
     """{feature: [coefficient per seed]}: a size per feature, a noise factor and a sign per seed."""
     n_features = draw(st.integers(min_features, max_features))
     n_seeds = draw(st.integers(min_seeds, max_seeds))
@@ -120,6 +120,17 @@ def test_r6_a_feature_with_weight_zero_changes_nothing(table):
     """R6: adding a feature that is 0 in every seed changes nothing (enough features already)."""
     n_seeds = len(next(iter(table.values())))
     assert drivers({**table, "zero": [0.0] * n_seeds}) == drivers(table)
+
+
+@PROPERTY
+@given(coefficient_table())
+def test_r6_a_feature_with_weight_zero_changes_no_fact(table):
+    """R6 on the whole facts: a zero feature is not called "not reliable" and adds no caveat."""
+    n_seeds = len(next(iter(table.values())))
+    for audience in ("epidemiologist", "district_health_officer", "decision_maker"):
+        before = build_xai_facts(result(table), audience)
+        after = build_xai_facts(result({**table, "zero": [0.0] * n_seeds}), audience)
+        assert after == before
 
 
 @PROPERTY

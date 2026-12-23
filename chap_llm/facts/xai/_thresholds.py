@@ -28,10 +28,12 @@ MAIN_DRIVER_SHARE = 0.10
 # TODO(expert group): decide the level, and whether to adjust over every feature with weight.
 DRIVER_TEST_LEVEL = 0.05
 
-# With fewer seeds than this the test cannot be computed, so no main driver is named
-# (caveat single_run). With 2-3 seeds the test is weak, so fewer features pass.
-# TODO(expert group): decide whether 2 seeds are enough.
-MIN_RUNS = 2
+# With fewer seeds than this no main driver is named (caveat single_run for one seed,
+# too_few_runs otherwise). With 1 seed the test cannot be computed; with 2 it has one degree
+# of freedom, so even a dominant feature fails unless its two values nearly match. With 3-4
+# seeds the test is still weak, so fewer features pass.
+# TODO(expert group): decide the minimum number of seeds.
+MIN_RUNS = 3
 
 # With fewer features with weight than this (a feature that is 0 in every seed does not
 # count), a share says too little about what stands out, so no main

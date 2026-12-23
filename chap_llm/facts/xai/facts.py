@@ -256,7 +256,7 @@ def declared_by_model(result: LimeResult, input_name: str) -> Optional[bool]:
     - the model declares no inputs at all;
     - the input is the model's target (its own case history) and the model does not list
       it: chap-core's template lists covariates only, so nobody records whether a model
-      reads its own case history.
+      reads its own case history. The contract requires the target with a declared list.
     """
     declared = declared_inputs(result)
     if declared is None:
@@ -278,13 +278,19 @@ def _caveats(
     """
     drivers = [s for s in summaries if s.is_main_driver]
     codes = ["single_forecast", "not_causal"]
-    if len(result.runs) < t.MIN_RUNS:
+    n_runs = len(result.runs)
+    if n_runs == 1:
         codes.append("single_run")
+    elif n_runs < t.MIN_RUNS:
+        codes.append("too_few_runs")
     if n_weighted_features(result) < t.MIN_FEATURES:
         codes.append("too_few_features")
     if drivers_judged(result):
         # when nothing was judged, none is "unreliable" and none failed to stand out
-        some_unreliable = len(drivers) < len(summaries) if audience == "epidemiologist" else bool(n_unreliable_inputs)
+        # a feature with no weight in any seed is not "not reliable": LIME gave it nothing
+        # (declared_inputs_not_explained covers a declared one)
+        weighted_non_drivers = any(not s.is_main_driver and s.mean_abs > 0 for s in summaries)
+        some_unreliable = weighted_non_drivers if audience == "epidemiologist" else bool(n_unreliable_inputs)
         if some_unreliable:
             codes.append("unreliable_inputs")
         if not drivers:
@@ -314,8 +320,9 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
     summaries = summarize_features(result)
     drivers = [s for s in summaries if s.is_main_driver]
     judged = drivers_judged(result)
-    # when nothing was judged, nothing is called not reliable
-    unreliable = [s for s in summaries if not s.is_main_driver] if judged else []
+    # when nothing was judged, nothing is called not reliable; nor is a feature with no
+    # weight in any seed (LIME gave it nothing; declared_inputs_not_explained covers it)
+    unreliable = [s for s in summaries if not s.is_main_driver and s.mean_abs > 0] if judged else []
     r2 = median_r2(result)
     fit_status = classify_surrogate_fit(r2)
 

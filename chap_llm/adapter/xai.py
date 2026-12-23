@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
@@ -50,8 +51,13 @@ _SETTING_NAMES = {
 }
 
 
-# load_xai's default for ``target``: read it from the seed files (None means "no target")
-_FROM_FILES: Any = object()
+class FromSeedFiles(Enum):
+    """load_xai's default for ``target``: read it from the seed files (None means "no target")."""
+
+    TARGET = "the seed files' model_declares.target"
+
+
+FROM_SEED_FILES = FromSeedFiles.TARGET
 
 
 def load_xai(
@@ -63,7 +69,7 @@ def load_xai(
     model_version: Optional[str] = None,
     training_data: Optional[str] = None,
     features_used_by_model: Optional[list[str]] = None,
-    target: Optional[str] = _FROM_FILES,
+    target: Optional[str] | FromSeedFiles = FROM_SEED_FILES,
 ) -> LimeResult:
     """Read the ``seed_<n>.json`` files in ``results_dir`` (one forecast) into a LimeResult.
 
@@ -124,7 +130,7 @@ def load_xai(
         settings=settings,
         runs=runs,
         features_used_by_model=features_used_by_model,
-        target=_declared_target(records) if target is _FROM_FILES else target,
+        target=_declared_target(records) if target is FROM_SEED_FILES else target,
         segment_periods=periods if lag_inputs else None,
     )
 

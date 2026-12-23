@@ -179,20 +179,20 @@ def test_a_large_feature_with_the_same_sign_in_every_seed_is_a_main_driver():
 
 
 def test_a_sign_flip_breaks_agreement():
-    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL]), EPI)
+    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL], [("rainfall", -1.0), *SMALL]), EPI)
     assert drivers(facts) == []
     assert "no_main_driver" in facts["caveats"]
 
 
 def test_a_zero_coefficient_breaks_agreement():
-    facts = build_xai_facts(result_of([("rainfall", -2.0), *SMALL], [("rainfall", 0.0), *SMALL]), EPI)
+    facts = build_xai_facts(result_of([("rainfall", -2.0), *SMALL], [("rainfall", 0.0), *SMALL], [("rainfall", -2.0), *SMALL]), EPI)
     assert drivers(facts) == []
 
 
 def test_a_steady_feature_with_a_small_share_is_not_a_main_driver():
     """Rainfall carries about 3% of the total weight; each small feature about 7%."""
     weights = [("rainfall", 0.05), ("mean_temperature", -1.0), *SMALL]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("temperature", "down")]
     assert facts["n_unreliable"] == 5
 
@@ -208,14 +208,14 @@ def test_a_direction_that_does_not_hold_over_the_seeds_is_not_a_main_driver():
 
 def test_drivers_are_listed_by_mean_size_largest_first():
     seed_weights = [("rainfall", -1.0), ("mean_temperature", 2.0), *SMALL]
-    facts = build_xai_facts(result_of(seed_weights, seed_weights), EPI)
+    facts = build_xai_facts(result_of(seed_weights, seed_weights, seed_weights), EPI)
     assert drivers(facts) == [("temperature", "up"), ("rainfall", "down")]
 
 
 def test_each_history_segment_is_judged_on_its_own_and_may_point_either_way():
     seed_weights = [("disease_cases_lag_0", 1.0), ("disease_cases_lag_2", -0.9), *SMALL[:2], ("rainfall", 0.05)]
     periods = {"disease_cases": spans([(0, "2010-07", "2010-12"), (2, "2009-07", "2009-12")])}
-    facts = build_xai_facts(result_of(seed_weights, seed_weights, segment_periods=periods), EPI)
+    facts = build_xai_facts(result_of(seed_weights, seed_weights, seed_weights, segment_periods=periods), EPI)
     assert drivers(facts) == [("cases in 2010-07 to 2010-12", "up"), ("cases in 2009-07 to 2009-12", "down")]
 
 
@@ -232,10 +232,10 @@ def test_a_feature_exactly_on_the_share_is_a_main_driver(scale):
     """Ten equal features carry exactly 10% each; with eleven, each is below. The float slack
     is relative, so very small coefficients are judged like large ones."""
     ten = [(f"x{i}", -scale) for i in range(10)]
-    assert len(drivers(build_xai_facts(result_of(ten, ten), EPI))) == 10
+    assert len(drivers(build_xai_facts(result_of(ten, ten, ten), EPI))) == 10
     eleven = [*ten, ("x10", -scale)]
-    assert drivers(build_xai_facts(result_of(eleven, eleven), EPI)) == []
-    assert "no_main_driver" in codes(result_of(eleven, eleven))
+    assert drivers(build_xai_facts(result_of(eleven, eleven, eleven), EPI)) == []
+    assert "no_main_driver" in codes(result_of(eleven, eleven, eleven))
 
 
 # ── the surrogate fit ─────────────────────────────────────────────────────────
@@ -277,13 +277,13 @@ def test_input_words(column, words):
 
 def test_an_unknown_input_falls_back_to_its_column_name_in_words():
     weights = [("soil_moisture", 1.0), *SMALL]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("soil moisture", "up")]
 
 
 def test_a_future_step_names_its_forecast_period():
     seed_weights = [("rainfall_fut_2", 1.0), ("rainfall_fut_1", 0.1), *SMALL]
-    facts = build_xai_facts(result_of(seed_weights, seed_weights, horizon=3), EPI)
+    facts = build_xai_facts(result_of(seed_weights, seed_weights, seed_weights, horizon=3), EPI)
     assert drivers(facts) == [("rainfall in forecast period 2", "up")]
     assert "rainfall in forecast period 1" in facts["unreliable_features"]
 
@@ -299,7 +299,7 @@ def test_without_segment_periods_a_segment_is_named_by_its_place_in_time():
 def test_a_segment_of_one_period_names_it_once():
     periods = {"disease_cases": spans([(0, "2012-04", "2012-04")])}
     weights = [("disease_cases_lag_0", 1.0), *SMALL[:2], ("rainfall", 0.1), ("mean_temperature", 0.1)]
-    facts = build_xai_facts(result_of(weights, weights, segment_periods=periods), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights, segment_periods=periods), EPI)
     assert drivers(facts) == [("cases in 2012-04", "up")]
 
 
@@ -318,7 +318,7 @@ def test_equal_large_features_are_all_main_drivers():
     """Finding 1 of the sixth review: three equal features are never split by name."""
     weights = [("rainfall", -1.0), ("mean_temperature", -1.0), ("population", -1.0),
                ("mean_relative_humidity", 0.1), ("disease_cases_lag_1", 0.1)]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert sorted(drivers(facts)) == [("population", "down"), ("rainfall", "down"), ("temperature", "down")]
 
 
@@ -328,7 +328,7 @@ def test_the_other_audiences_get_the_unreliable_caveat_only_for_a_whole_input():
     seed_1 = [("disease_cases_lag_0", 1.0), ("rainfall", -1.0), ("mean_temperature", -1.0), *lags]
     seed_2 = [("disease_cases_lag_0", 1.0), ("rainfall", -1.0), ("mean_temperature", -1.0),
               *[(name, -c) for name, c in lags]]
-    result = result_of(seed_1, seed_2)
+    result = result_of(seed_1, seed_2, seed_1)
     assert "unreliable_inputs" in build_xai_facts(result, EPI)["caveats"]
     for audience in (DHO, DM):
         facts = build_xai_facts(result, audience)
@@ -337,7 +337,7 @@ def test_the_other_audiences_get_the_unreliable_caveat_only_for_a_whole_input():
 
 
 def test_no_main_driver():
-    result = result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])
+    result = result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL], [("rainfall", -1.0), *SMALL])
     assert codes(result) == ["single_forecast", "not_causal", "unreliable_inputs", "no_main_driver"]
 
 
@@ -363,10 +363,11 @@ def test_no_unused_inputs_caveat_when_the_model_does_not_declare_its_inputs():
 
 def test_the_codes_with_a_sentence_are_the_codes_the_facts_layer_can_emit():
     emitted = set(codes(make_lime_result("multistep", features_used_by_model=["rainfall"])))
-    emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL])))
+    emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 1.0), *SMALL], [("rainfall", -1.0), *SMALL])))
     emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL])))  # one run
+    emitted |= set(codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -1.0), *SMALL])))  # two runs
     emitted |= set(codes(make_lime_result("minimalist", features_used_by_model=["rainfall", "soil_moisture"])))
-    emitted |= set(codes(result_of([("rainfall", -1.0), ("population", 0.1)], [("rainfall", -1.0), ("population", 0.1)])))
+    emitted |= set(codes(result_of(*[[("rainfall", -1.0), ("population", 0.1)]] * 3)))
     assert emitted == set(CAVEAT_TEXTS)
 
 
@@ -389,18 +390,18 @@ def test_features_without_weight_do_not_count_towards_the_minimum():
     """Padding with zeros never makes a result judgeable: rainfall alone is too few."""
     zeros = [(name, 0.0) for name, _ in SMALL]
     weights = [("rainfall", -5.0), *zeros]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert facts["main_drivers"] is None
     assert "too_few_features" in facts["caveats"]
     four = [("rainfall", -5.0), *SMALL[:3]]
     padded = [*four, ("soil_moisture", 0.0)]
-    assert build_xai_facts(result_of(padded, padded), EPI)["main_drivers"] is None
+    assert build_xai_facts(result_of(padded, padded, padded), EPI)["main_drivers"] is None
 
 
 def test_a_feature_among_features_without_weight_is_a_main_driver():
     """Five features with weight are enough; zeros next to them change nothing."""
     weights = [("rainfall", -5.0), *SMALL, ("soil_moisture", 0.0)]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("rainfall", "down")]
 
 
@@ -415,7 +416,7 @@ def test_each_driver_says_whether_the_model_declares_its_input():
 
 def test_two_inputs_with_the_same_plain_words_keep_their_column_words():
     weights = [("mean_temperature", 2.0), ("temperature", -2.0), *SMALL]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("mean temperature", "up"), ("temperature", "down")]
 
 
@@ -432,13 +433,13 @@ def test_large_features_do_not_raise_their_own_bar():
     """Two of six features carry nearly all the weight; the small ones are about 2% each."""
     weights = [("rainfall", -3.3), ("mean_temperature", -2.6), ("population", 0.15), ("mean_relative_humidity", 0.1),
                ("disease_cases_lag_1", 0.12), ("disease_cases_lag_3", 0.11)]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("rainfall", "down"), ("temperature", "down")]
 
 
 def test_one_large_feature_next_to_tiny_ones_is_a_main_driver():
     weights = [("rainfall", -5.0), *[(name, 0.0001) for name, _ in SMALL]]
-    assert drivers(build_xai_facts(result_of(weights, weights), EPI)) == [("rainfall", "down")]
+    assert drivers(build_xai_facts(result_of(weights, weights, weights), EPI)) == [("rainfall", "down")]
 
 
 def test_a_declared_input_the_explanation_did_not_weigh_gets_a_caveat():
@@ -470,7 +471,7 @@ def test_the_unreliable_inputs_sentence_assumes_no_driver_and_no_second_run(audi
 
 def test_column_words_that_still_collide_are_numbered_without_underscores():
     weights = [("soil_moisture", 2.0), ("soil__moisture", -2.0), *SMALL]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("soil moisture", "down"), ("soil moisture (2)", "up")]
 
 
@@ -478,7 +479,7 @@ def test_history_segments_come_before_forecast_periods():
     weights = [("rainfall_lag_0", 0.1), ("rainfall_lag_1", 0.1), ("rainfall_fut_1", 0.1), ("rainfall_fut_2", 0.1),
                ("population", 0.1), ("mean_temperature", -2.0)]
     periods = {"rainfall": spans([(0, "2010-07", "2010-12"), (1, "2010-01", "2010-06")])}
-    facts = build_xai_facts(result_of(weights, weights, horizon=2, segment_periods=periods), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights, horizon=2, segment_periods=periods), EPI)
     assert facts["unreliable_features"] == [
         "population", "rainfall in 2010-07 to 2010-12", "rainfall in 2010-01 to 2010-06",
         "rainfall in forecast period 1", "rainfall in forecast period 2",
@@ -524,7 +525,7 @@ def test_main_driver_rule_edge_cases(case):
     sizes, expected = EDGE_CASES[case]
     names = [f"x{i}" for i in range(len(sizes))]
     weights = [(names[i], -size) for i, size in enumerate(sizes)]
-    summaries = xai.summarize_features(result_of(weights, weights))
+    summaries = xai.summarize_features(result_of(weights, weights, weights))
     assert sorted(names.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
 
 
@@ -537,12 +538,12 @@ def test_a_steady_feature_below_large_flipping_ones_is_not_a_main_driver():
 
 def test_too_few_features_replaces_the_judging_caveats():
     weights = [("rainfall", -5.0), ("population", 0.1)]
-    assert codes(result_of(weights, weights)) == ["single_forecast", "not_causal", "too_few_features"]
+    assert codes(result_of(weights, weights, weights)) == ["single_forecast", "not_causal", "too_few_features"]
 
 
 def test_a_declared_input_with_only_zero_weight_is_not_explained():
     weights = [("rainfall", -1.0), ("soil_moisture", 0.0), *SMALL]
-    result = result_of(weights, weights, features_used_by_model=["rainfall", "soil_moisture"])
+    result = result_of(weights, weights, weights, features_used_by_model=["rainfall", "soil_moisture"])
     assert "declared_inputs_not_explained" in codes(result)
 
 
@@ -554,7 +555,7 @@ def test_a_small_negative_r2_is_never_minus_zero():
 
 def test_mean_temperature_keeps_its_qualifier_next_to_another_temperature():
     weights = [("mean_temperature", -2.0), ("max_temperature", 2.0), *SMALL]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
+    facts = build_xai_facts(result_of(weights, weights, weights), EPI)
     assert drivers(facts) == [("max temperature", "up"), ("mean temperature", "down")]
 
 
@@ -565,7 +566,7 @@ def test_a_large_flipping_feature_still_counts_in_the_total():
     flip = [("disease_cases_lag_3", 2.0)], [("disease_cases_lag_3", -2.0)]
     rest = [("rainfall", -0.15), ("population", 0.02), ("mean_relative_humidity", 0.02), ("disease_cases_lag_1", 0.02),
             ("mean_temperature", 0.02)]
-    facts = build_xai_facts(result_of(flip[0] + rest, flip[1] + rest), EPI)
+    facts = build_xai_facts(result_of(flip[0] + rest, flip[1] + rest, flip[0] + rest), EPI)
     assert drivers(facts) == []
     assert "no_main_driver" in facts["caveats"]
 
@@ -573,7 +574,7 @@ def test_a_large_flipping_feature_still_counts_in_the_total():
 @pytest.mark.parametrize("audience", AUDIENCES)
 def test_with_too_few_features_nothing_is_called_not_reliable(audience):
     weights = [("rainfall", -5.0), ("population", 0.1)]
-    facts = build_xai_facts(result_of(weights, weights), audience)
+    facts = build_xai_facts(result_of(weights, weights, weights), audience)
     # None, not 0: nothing was judged (CLAUDE.md: never 0 for "missing")
     assert facts["main_drivers"] is None and facts["n_unreliable_inputs"] is None
     if audience == EPI:
@@ -591,7 +592,7 @@ def test_a_name_clash_among_main_drivers_is_caught_for_every_audience():
     weights = [("rainfall_fut_1", 3.0), ("rainfall_in_forecast_period_1", 3.0), *SMALL]
     for audience in AUDIENCES:
         with pytest.raises(RuntimeError, match="share a plain name"):
-            build_xai_facts(result_of(weights, weights, horizon=2), audience)
+            build_xai_facts(result_of(weights, weights, weights, horizon=2), audience)
 
 
 @pytest.mark.parametrize("code", ["unused_inputs_weighted", "declared_inputs_not_explained"])
@@ -623,12 +624,24 @@ def test_whether_the_model_reads_its_case_history(declared, expected):
     assert "declared_inputs_not_explained" not in facts["caveats"]
 
 
-def test_without_a_target_name_the_case_history_is_an_undeclared_input():
-    """Row D: the case history cannot be told apart from any other input."""
-    result = make_lime_result("multistep", features_used_by_model=["rainfall", "mean_temperature"])
-    facts = build_xai_facts(result, DHO)
-    assert facts["main_drivers"][0]["declared_by_model"] is False
-    assert "unused_inputs_weighted" in facts["caveats"]
+def test_a_declared_list_without_a_target_is_rejected():
+    """Row D (seventh review): without the target the case history would be taken for an
+    input the model does not use, a false caution. The contract asks for the target."""
+    with pytest.raises(ValueError, match="features_used_by_model needs target too"):
+        make_lime_result("multistep", features_used_by_model=["rainfall", "mean_temperature"], target=None)
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_two_runs_are_too_few(audience):
+    weights = [("rainfall", -1.0), *SMALL]
+    facts = build_xai_facts(result_of(weights, weights), audience)
+    assert facts["main_drivers"] is None
+    assert facts["caveats"] == ["single_forecast", "not_causal", "too_few_runs"]
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_no_driver_sentence_is_about_the_explanation_not_the_model(audience):
+    assert CAVEAT_TEXTS["no_main_driver"][audience].startswith("The explanation could not show")
 
 
 def test_an_undeclared_covariate_driver_still_gets_the_caveat_with_a_target():
@@ -654,7 +667,7 @@ def test_a_tiny_feature_next_to_a_flipping_giant_is_not_a_main_driver():
     seed_1 = [("rainfall", 5.0), ("population", -0.001), *zeros]
     seed_2 = [("rainfall", -5.0), ("population", -0.001), *zeros]
     for audience in AUDIENCES:
-        assert build_xai_facts(result_of(seed_1, seed_2), audience)["main_drivers"] == []
+        assert build_xai_facts(result_of(seed_1, seed_2, seed_1), audience)["main_drivers"] == []
 
 
 @pytest.mark.parametrize("audience", [EPI, DHO])

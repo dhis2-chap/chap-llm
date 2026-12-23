@@ -99,7 +99,7 @@ def test_model_name_and_training_data_come_from_the_files():
 def test_caller_metadata_overrides_the_files():
     result = load_example(
         "minimalist", model_version="5cd8a12", training_data="chap-core example_data/laos_subset.csv",
-        features_used_by_model=["rainfall", "mean_temperature"],
+        features_used_by_model=["rainfall", "mean_temperature"], target="disease_cases",
     )
     assert result.model_version == "5cd8a12"
     assert result.training_data == "chap-core example_data/laos_subset.csv"
@@ -398,3 +398,9 @@ def test_an_empty_target_names_the_file(tmp_path):
     edit_seed(folder, 0, model_declares={"target": " "})
     with pytest.raises(ValueError, match="seed_0.json: model_declares.target must be a non-empty string"):
         load_xai(folder)
+
+
+def test_a_declared_list_without_a_target_fails():
+    """Old seed files hold no target: the caller must pass it with the model's inputs."""
+    with pytest.raises(ValueError, match="needs target too"):
+        load_example("minimalist", features_used_by_model=["rainfall", "mean_temperature"])
