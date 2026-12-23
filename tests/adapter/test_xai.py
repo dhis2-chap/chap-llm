@@ -404,3 +404,11 @@ def test_a_declared_list_without_a_target_fails():
     """Old seed files hold no target: the caller must pass it with the model's inputs."""
     with pytest.raises(ValueError, match="needs target too"):
         load_example("minimalist", features_used_by_model=["rainfall", "mean_temperature"])
+
+
+def test_a_given_target_must_match_the_seed_files(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    with pytest.raises(ValueError, match="does not match the seed files' target"):
+        load_xai(folder, target="rainfall")

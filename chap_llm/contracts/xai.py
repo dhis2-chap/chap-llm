@@ -144,6 +144,14 @@ class LimeResult(BaseModel):
 
     @model_validator(mode="after")
     def _target_with_declared_inputs(self) -> LimeResult:
+        if self.target is not None:
+            if not self.target.strip():
+                raise ValueError("target is blank; pass None when it is unknown.")
+            inputs = {w.input for w in self.runs[0].weights}
+            if self.target not in inputs:
+                # chap-core's LIME always explains the target's own history, so a target that
+                # names no input is a wrong name, and its history would look undeclared
+                raise ValueError(f"target {self.target!r} is not an input of the explanation: {sorted(inputs)}.")
         if self.features_used_by_model is not None and self.target is None:
             raise ValueError(
                 "features_used_by_model needs target too (the column the model forecasts), so the "

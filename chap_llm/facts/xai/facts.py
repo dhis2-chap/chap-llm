@@ -13,13 +13,11 @@ ARCHITECTURE.md, "XAI (LIME)"). Everything here is plain code: no LLM call, no p
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
-from math import fsum, isnan
+from math import fsum, sqrt
 from statistics import mean, median
 from typing import Any, Optional
 
-from scipy.stats import ttest_1samp
 
 from chap_llm.contracts.audience import Audience, validate_audience
 from chap_llm.contracts.xai import FeatureWeight, LimeResult, SegmentSpan
@@ -217,13 +215,24 @@ def _main_drivers(
 
 
 def _p_value(coefficients: list[float]) -> float:
-    """Two-sided one-sample t-test of the coefficients against 0."""
-    if len(set(coefficients)) == 1:  # no spread: the t-test is undefined
-        return 0.0 if coefficients[0] != 0 else 1.0
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # near-equal values lose precision
-        p = float(ttest_1samp(coefficients, 0.0).pvalue)
-    return 1.0 if isnan(p) else p
+    """Two-sided one-sample t-test of the coefficients against 0. 1.0 with fewer than two
+    values (no test possible); with no spread, 0.0 for a value other than 0, else 1.0.
+
+    Computed here rather than with ``scipy.stats.ttest_1samp``, which warns on near-equal
+    values; silencing that needs ``warnings.catch_warnings``, which is not thread-safe.
+    scipy is imported here, so code that never judges a LIME result does not load it.
+    """
+    from scipy.stats import t as t_distribution
+
+    n = len(coefficients)
+    if n < 2:
+        return 1.0
+    m = fsum(coefficients) / n
+    variance = fsum((c - m) ** 2 for c in coefficients) / (n - 1)
+    if variance == 0:
+        return 0.0 if m != 0 else 1.0
+    t_value = m / sqrt(variance / n)
+    return float(2 * t_distribution.sf(abs(t_value), n - 1))
 
 
 # ── surrogate fit ─────────────────────────────────────────────────────────────
@@ -279,10 +288,8 @@ def _caveats(
     drivers = [s for s in summaries if s.is_main_driver]
     codes = ["single_forecast", "not_causal"]
     n_runs = len(result.runs)
-    if n_runs == 1:
-        codes.append("single_run")
-    elif n_runs < t.MIN_RUNS:
-        codes.append("too_few_runs")
+    if n_runs < t.MIN_RUNS:  # no main driver is named: both sentences say so
+        codes.append("single_run" if n_runs == 1 else "too_few_runs")
     if n_weighted_features(result) < t.MIN_FEATURES:
         codes.append("too_few_features")
     if drivers_judged(result):

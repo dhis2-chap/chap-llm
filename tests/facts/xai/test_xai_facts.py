@@ -675,3 +675,34 @@ def test_the_unreliable_sentence_covers_small_and_unsteady_features(audience):
     text = CAVEAT_TEXTS["unreliable_inputs"][audience]
     assert "small" in text or "share" in text
     assert "consistent" in text or "direction" in text
+
+
+# ── ninth review (PR 21) ──────────────────────────────────────────────────────
+
+
+def test_one_run_never_names_a_driver_even_if_the_minimum_is_lowered(monkeypatch):
+    """A single value cannot be tested, so the facts and the caveats never contradict."""
+    monkeypatch.setattr(xai.t, "MIN_RUNS", 1)
+    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL]), EPI)
+    assert facts["main_drivers"] == []
+    assert "single_run" not in facts["caveats"] and "no_main_driver" in facts["caveats"]
+
+
+def test_near_equal_coefficients_raise_no_warning():
+    """The t-test is computed without scipy's precision warning (no catch_warnings needed)."""
+    import warnings
+
+    seeds = [[("rainfall", c), *SMALL] for c in (1.0, 1.0 + 1e-15, 1.0)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert drivers(build_xai_facts(result_of(*seeds), EPI)) == [("rainfall", "up")]
+
+
+def test_evaluation_code_does_not_load_scipy_stats():
+    import subprocess
+    import sys
+
+    code = ("import sys, chap_llm.facts.caveats, chap_llm.prompt.builder, chap_llm.check.checker; "
+            "print('scipy.stats' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"

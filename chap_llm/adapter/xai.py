@@ -130,7 +130,7 @@ def load_xai(
         settings=settings,
         runs=runs,
         features_used_by_model=features_used_by_model,
-        target=_declared_target(records) if target is FROM_SEED_FILES else target,
+        target=_target(records, target),
         segment_periods=periods if lag_inputs else None,
     )
 
@@ -187,6 +187,16 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
+
+def _target(records: list[dict[str, Any]], given: Optional[str] | FromSeedFiles) -> Optional[str]:
+    """The caller's target, or the seed files' one. A given target must match the files'."""
+    declared = _declared_target(records)
+    if given is FROM_SEED_FILES:
+        return declared
+    if given is not None and declared is not None and given != declared:
+        raise ValueError(f"target {given!r} does not match the seed files' target {declared!r}.")
+    return given
+
 
 def _declared_target(records: list[dict[str, Any]]) -> Optional[str]:
     """The target the model template declares, as the run script stores it. Every file must
