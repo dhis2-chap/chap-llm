@@ -98,8 +98,9 @@ def spans(rows) -> list[SegmentSpan]:
 
 def make_lime_result(example="minimalist", *, runs=None, features_used_by_model=None, **kw) -> LimeResult:
     """A real example ("minimalist" or "multistep"). Pass ``runs`` (from make_run) for other cases,
-    and ``features_used_by_model`` when the model declares its inputs. The example's segment
-    periods are kept only with its own runs; pass ``segment_periods`` for runs of your own."""
+    and ``features_used_by_model`` when the model declares its inputs (the target is then
+    "disease_cases" unless given). The example's segment periods are kept only with its own
+    runs; pass ``segment_periods`` for runs of your own."""
     ex = EXAMPLES[example]
     segments = None
     if runs is None:
@@ -116,4 +117,6 @@ def make_lime_result(example="minimalist", *, runs=None, features_used_by_model=
         features_used_by_model=features_used_by_model,
         segment_periods=segments,
     )
+    if features_used_by_model is not None:
+        base["target"] = "disease_cases"
     return LimeResult(**(base | kw))

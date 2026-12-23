@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from chap_llm.adapter.xai import load_xai, segment_periods
+from chap_llm.adapter.xai import explained_history, load_xai, segment_periods
 from chap_llm.contracts.xai import LimeSettings
 from tests.factories_xai import SETTINGS, make_lime_result
 
@@ -99,7 +99,7 @@ def test_model_name_and_training_data_come_from_the_files():
 def test_caller_metadata_overrides_the_files():
     result = load_example(
         "minimalist", model_version="5cd8a12", training_data="chap-core example_data/laos_subset.csv",
-        features_used_by_model=["rainfall", "mean_temperature"],
+        features_used_by_model=["rainfall", "mean_temperature"], target="disease_cases",
     )
     assert result.model_version == "5cd8a12"
     assert result.training_data == "chap-core example_data/laos_subset.csv"
@@ -265,3 +265,154 @@ def test_location_not_in_dataset_fails(tmp_path):
     without_bokeo.write_text("\n".join(line for line in lines if "Bokeo" not in line) + "\n")
     with pytest.raises(ValueError, match="'Bokeo' is not in the dataset"):
         load_xai(DATA / "minimalist", dataset=without_bokeo)
+
+# ── review fixes (PR 20) ──────────────────────────────────────────────────────
+
+MINIMALIST_HISTORY = {"first_period": "2010-01", "last_period": "2012-12", "n_periods": 36}
+
+
+def test_a_dataset_matching_the_recorded_history_is_used(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, history=MINIMALIST_HISTORY)
+    result = load_xai(folder, dataset=MINIMALIST_CSV)
+    assert spans_of(result)[0] == (0, "2012-04", "2012-12")
+
+
+def test_a_dataset_that_does_not_match_the_recorded_history_fails(tmp_path):
+    """A later or different CSV would cut other rows and name the wrong months as recent."""
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, history=MINIMALIST_HISTORY | {"last_period": "2013-06", "n_periods": 42})
+    with pytest.raises(ValueError, match="does not match the run's history"):
+        load_xai(folder, dataset=MINIMALIST_CSV)
+
+
+def test_seeds_from_different_trainings_fail(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, training_id="a" if number < 3 else "b")
+    with pytest.raises(ValueError, match="disagree on 'training_id'"):
+        load_xai(folder)
+
+
+def test_an_empty_seed_list_fails_clearly():
+    with pytest.raises(ValueError, match="seeds is empty"):
+        load_xai(DATA / "minimalist", seeds=[])
+
+
+def test_seed_files_are_read_in_number_order(tmp_path):
+    folder = copy_seeds(tmp_path)
+    record = json.loads((folder / "seed_0.json").read_text())
+    for number in range(5, 12):
+        (folder / f"seed_{number}.json").write_text(json.dumps(record | {"seed": number}))
+    assert [run.seed for run in load_xai(folder).runs] == list(range(12))
+
+
+def test_a_nan_optional_metric_becomes_none(tmp_path):
+    folder = copy_seeds(tmp_path)
+    record = json.loads((folder / "seed_0.json").read_text())
+    edit_seed(folder, 0, metrics=record["metrics"] | {"delta_eloss": float("nan")})
+    assert load_xai(folder).runs[0].delta_eloss is None
+
+
+def test_a_nan_r2_fails_clearly(tmp_path):
+    folder = copy_seeds(tmp_path)
+    record = json.loads((folder / "seed_0.json").read_text())
+    edit_seed(folder, 0, metrics=record["metrics"] | {"r2": float("nan")})
+    with pytest.raises(ValueError, match=r"lacks finite metrics \['r2'\]"):
+        load_xai(folder)
+
+
+def test_a_boolean_r2_fails_clearly(tmp_path):
+    """true is an int in Python; it must not load as a perfect fit of 1.0."""
+    folder = copy_seeds(tmp_path)
+    record = json.loads((folder / "seed_0.json").read_text())
+    edit_seed(folder, 0, metrics=record["metrics"] | {"r2": True})
+    with pytest.raises(ValueError, match=r"lacks finite metrics \['r2'\]"):
+        load_xai(folder)
+
+
+def test_explained_history_is_the_location_after_last_n():
+    from chap_core.spatio_temporal_data.temporal_dataclass import DataSet
+
+    dataset = DataSet.from_csv(MINIMALIST_CSV)
+    assert explained_history(dataset, "Bokeo") == MINIMALIST_HISTORY
+    assert explained_history(dataset, "Bokeo", 12) == {"first_period": "2012-01", "last_period": "2012-12", "n_periods": 12}
+
+
+def test_a_feature_name_chap_core_cannot_split_names_the_file(tmp_path):
+    folder = copy_seeds(tmp_path)
+    record = json.loads((folder / "seed_2.json").read_text())
+    edit_seed(folder, 2, coefficients=record["coefficients"] + [["cases_lag_mean", 0.01]])
+    with pytest.raises(ValueError, match="seed_2.json: feature 'cases_lag_mean'"):
+        load_xai(folder, seeds=[2])
+
+
+# ── the model's target (PR 21) ────────────────────────────────────────────────
+
+def test_the_target_comes_from_the_run_script_record(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases", "required_covariates": []})
+    assert load_xai(folder).target == "disease_cases"
+
+
+def test_the_target_can_be_passed_and_is_none_when_unknown():
+    assert load_xai(DATA / "minimalist").target is None
+    assert load_xai(DATA / "minimalist", target="disease_cases").target == "disease_cases"
+
+
+def test_seed_files_that_disagree_on_the_target_fail(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases" if number else "other"})
+    with pytest.raises(ValueError, match="disagree on the model's target"):
+        load_xai(folder)
+
+
+def test_none_switches_the_target_off_even_when_the_files_declare_one(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    assert load_xai(folder, target=None).target is None
+
+
+@pytest.mark.parametrize("declares,match", [
+    (["disease_cases"], "model_declares must be an object"),
+    ({"target": 3}, "model_declares.target must be a non-empty string"),
+])
+def test_a_malformed_model_declares_names_the_file(tmp_path, declares, match):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares=declares)
+    with pytest.raises(ValueError, match=f"seed_0.json: {match}"):
+        load_xai(folder)
+
+
+def test_files_with_and_without_a_target_disagree(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(1, 5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    with pytest.raises(ValueError, match="disagree on the model's target"):
+        load_xai(folder)
+
+
+def test_an_empty_target_names_the_file(tmp_path):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares={"target": " "})
+    with pytest.raises(ValueError, match="seed_0.json: model_declares.target must be a non-empty string"):
+        load_xai(folder)
+
+
+def test_a_declared_list_without_a_target_fails():
+    """Old seed files hold no target: the caller must pass it with the model's inputs."""
+    with pytest.raises(ValueError, match="needs target too"):
+        load_example("minimalist", features_used_by_model=["rainfall", "mean_temperature"])
+
+
+def test_a_given_target_must_match_the_seed_files(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    with pytest.raises(ValueError, match="does not match the seed files' target"):
+        load_xai(folder, target="rainfall")

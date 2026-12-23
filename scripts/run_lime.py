@@ -10,8 +10,11 @@ chap-llm never runs it during a request. It mirrors chap-core's ``chap explain-l
 - It writes one ``seed_<n>.json`` per seed into ``--out``, with the metrics
   (``return_metrics=True``: ``r2`` and ``n_eff`` are required by the contract, and chap-core
   only returns them together with the faithfulness metrics).
-- It is **resumable**: a seed whose file exists is skipped, so a crashed run can be restarted.
-  A failed prediction is retried (INLA models can crash once under emulation).
+- It is **not resumable**: every seed must explain the same trained model (``training_id``),
+  and a restart trains a new one. A folder that already holds all the seeds, with the same
+  settings, model and config, is left as it is; a folder with only some of them is refused
+  (use a new ``--out`` folder). A failed prediction (an error or no result) is retried, since
+  INLA models can crash once under emulation.
 
 Usage (from the chap-llm repo root; public example data or synthetic data only):
 
@@ -30,14 +33,17 @@ params, seconds, metrics, coefficients) plus what the adapter would otherwise ha
 recompute or ask for:
 
 - ``model_name`` (never a service address: our facts send it to the LLM) and ``model_version``
+- ``model_config``: the ``--config`` YAML as chap-core parsed it, or ``null``
+- ``history`` (the explained history) and ``training_id`` (one per trained model)
 - ``segment_periods``: per input with history segments, ``[lag, first period, last period]``
   rows, from chap-core's segmenter (``chap_llm.adapter.xai.segment_periods``); ``null`` for a
   segmenter other than ``uniform``.
 - ``model_declares``: the template's ``target``, ``required_covariates``,
   ``allow_free_additional_continuous_covariates`` and the configured
-  ``additional_continuous_covariates``. Saved for reference only: the adapter does not turn
-  them into ``features_used_by_model``, because a template does not say whether the model
-  reads the target's history (minimalist_example_uv does not; Simple Multistep does).
+  ``additional_continuous_covariates``. The adapter reads ``target`` from it (so the facts can
+  tell the model's own case history apart); it does not turn the rest into
+  ``features_used_by_model``, because a template does not say whether the model reads the
+  target's history (minimalist_example_uv does not; Simple Multistep does).
 - ``chap_core_version``.
 
 ``csv`` is the file name only, so a local user name in a path never reaches the results.
@@ -47,8 +53,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import time
+import uuid
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import chap_core
 from chap_core.api_types import RunConfig
@@ -60,9 +70,10 @@ from chap_core.cli_endpoints._common import (
 )
 from chap_core.explainability.lime import explain
 from chap_core.explainability.plot import parse_coefficients
+from chap_core.models.builtin import BuiltinModelTemplate
 from chap_core.models.model_template import ModelTemplate
 
-from chap_llm.adapter.xai import segment_periods
+from chap_llm.adapter.xai import explained_history, segment_periods
 from chap_llm.contracts.xai import LimeSettings
 
 
@@ -94,20 +105,27 @@ class Retrying:
         return getattr(self.model, name)
 
     def predict(self, *args, **kwargs):
+        """A prediction that raises or returns None (chap-core then fails the seed) is retried;
+        after the last try the error is raised or the None returned, for explain() to report."""
         for attempt in range(1, self.tries + 1):
             try:
-                return self.model.predict(*args, **kwargs)
+                result = self.model.predict(*args, **kwargs)
             except Exception as error:  # noqa: BLE001 - log and retry any model failure
                 print(f"predict failed (attempt {attempt}/{self.tries}): {type(error).__name__}", flush=True)
                 if attempt == self.tries:
                     raise
+                continue
+            if result is not None or attempt == self.tries:
+                return result
+            print(f"predict returned None (attempt {attempt}/{self.tries})", flush=True)
 
 
 def model_source(model: str) -> str | None:
-    """Where the model came from, without local details: a public URL as given, a local
-    folder by its name only, and a local service address not at all."""
+    """Where the model came from, without local details: a public URL without user, token,
+    query or fragment, a local folder by its name only, and a local service address not at all."""
     if model.startswith("https://"):
-        return model
+        url = urlsplit(model)
+        return urlunsplit(("https", url.hostname or "", url.path, "", ""))
     if "://" in model:
         return None
     return Path(model).name
@@ -117,6 +135,48 @@ def lag_inputs(coefficients: list[tuple[str, float]]) -> list[str]:
     """The inputs with history segments, by chap-core's own name parser."""
     segmented, _ = parse_coefficients(coefficients)
     return sorted(name for name, parts in segmented.items() if any(index >= 0 for index in parts))
+
+
+# the keys a finished folder must share with this run to be left as it is
+RUN_KEYS = ("model", "model_name", "model_config", "location", "horizon", "params", "csv", "history")
+
+
+def seeds_to_run(out: Path, seeds: list[int], expected: dict) -> list[int]:
+    """The seeds to explain: all of them for a folder without seed files, none for a folder that
+    already holds every seed with the same run keys. Anything else stops the run: the seeds of
+    another run, or of a restart (a new training, which load_xai refuses to combine), must not
+    end up in one folder."""
+    present = [seed for seed in seeds if (out / f"seed_{seed}.json").exists()]
+    if not present:
+        return list(seeds)
+    if len(present) < len(seeds):
+        raise SystemExit(
+            f"{out} already holds seeds {present}; a restart trains a new model, whose seeds "
+            "cannot be combined with them. Use a new --out folder."
+        )
+    for seed in seeds:
+        name = f"seed_{seed}.json"
+        try:
+            existing = json.loads((out / name).read_text())
+        except json.JSONDecodeError:
+            raise SystemExit(f"{name} is broken; use a new --out folder.") from None
+        differ = [key for key in RUN_KEYS if existing.get(key) != expected.get(key)]
+        if differ:
+            raise SystemExit(f"{name} was written with other {differ}; use a new --out folder.")
+    return []
+
+
+def finite_or_none(value) -> float | None:
+    """A metric as a float, or None when it is NaN or infinite (JSON has no NaN)."""
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write via a temporary file, so an interrupted run never leaves a half-written seed file."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
 
 
 def main() -> None:
@@ -142,19 +202,29 @@ def main() -> None:
     )
     configuration = get_configuration(a.config)
 
+    if isinstance(template, BuiltinModelTemplate):
+        raise SystemExit(f"chap explain does not support built-in models such as {a.model!r}")
+
+    run_history = explained_history(dataset, a.location, a.last_n)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    todo = [seed for seed in a.seeds if not (out / f"seed_{seed}.json").exists()]
-    for seed in sorted(set(a.seeds) - set(todo)):
-        print(f"seed {seed}: already done, skipped", flush=True)
-    if not todo:
-        return
 
     with template:
         info = template.model_template_config
         model_name = a.model_name or info.name
         if "://" in model_name:
             raise SystemExit(f"The model name would be the address {model_name!r}; pass --model-name.")
+        run = {
+            "model": model_source(a.model),
+            "model_name": model_name,
+            "model_config": None if configuration is None else configuration.model_dump(mode="json"),
+            "location": a.location, "horizon": a.horizon, "params": params,
+            "csv": Path(a.csv).name, "history": run_history,
+        }
+        todo = seeds_to_run(out, a.seeds, run)
+        if not todo:
+            print(f"all seeds already in {out}, nothing to do", flush=True)
+            return
         declares = {
             "target": info.target,
             "required_covariates": list(info.required_covariates),
@@ -164,6 +234,7 @@ def main() -> None:
         estimator = template.get_model(configuration)()
         start = time.perf_counter()
         estimator.train(dataset)  # explain() only predicts
+        training_id = uuid.uuid4().hex  # every seed explained by this trained model shares it
         print(f"trained in {time.perf_counter() - start:.0f}s", flush=True)
         estimator = Retrying(estimator)
 
@@ -174,18 +245,17 @@ def main() -> None:
                 save=False, plot=False, return_metrics=True, **params,
             )
             seconds = time.perf_counter() - start
-            periods = segment_periods(dataset, a.location, lag_inputs(coefficients), settings, last_n=a.last_n)
+            periods = segment_periods(
+                dataset, a.location, lag_inputs(coefficients), settings,
+                last_n=a.last_n, expected_history=run_history,
+            )
             record = {
-                "model": model_source(a.model),
-                "model_name": model_name,
+                **run,
                 "model_version": info.version,
-                "csv": Path(a.csv).name,
-                "location": a.location,
-                "horizon": a.horizon,
+                "training_id": training_id,
                 "seed": seed,
-                "params": params,
                 "seconds": round(seconds, 1),
-                "metrics": {k: float(v) for k, v in metrics.items()},
+                "metrics": {k: finite_or_none(v) for k, v in metrics.items()},
                 "coefficients": [[name, float(c)] for name, c in coefficients],
                 "segment_periods": None if periods is None else {
                     name: [[s.lag, s.first_period, s.last_period] for s in spans] for name, spans in periods.items()
@@ -193,7 +263,7 @@ def main() -> None:
                 "model_declares": declares,
                 "chap_core_version": chap_core.__version__,
             }
-            (out / f"seed_{seed}.json").write_text(json.dumps(record, indent=2))
+            write_atomically(out / f"seed_{seed}.json", json.dumps(record, indent=2))
             top = ", ".join(f"{n} {c:+.3f}" for n, c in coefficients[:4])
             print(f"seed {seed}: {seconds:.0f}s r2={metrics['r2']:.3f} top: {top}", flush=True)
 

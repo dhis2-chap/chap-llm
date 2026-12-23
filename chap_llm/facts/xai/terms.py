@@ -3,7 +3,8 @@ terminology a field or a caveat code is about.
 
 Terms say what something means for the reader, not how chap-core computes it. ``None``
 means no team term applies: a field that only structures the facts, or a concept the
-terminology does not cover yet (main drivers, the surrogate fit). See
+terminology does not cover yet (main drivers, the surrogate fit). Whether the model declares
+an input maps to ``covariate`` (an input variable used by a model). See
 ``chap_llm/facts/terms.py`` for where the terms come from; the tests in
 ``tests/facts/test_terms.py`` check every entry.
 """
@@ -27,9 +28,10 @@ TERM_FOR_FIELD: dict[str, str | None] = {
     # what the forecast relies on: no team term yet
     "main_drivers": None,
     "direction": None,
-    "declared_by_model": "model",
+    "declared_by_model": "covariate",
     "n_unreliable": None,
-    "unreliable_inputs": None,
+    "n_unreliable_inputs": None,
+    "unreliable_features": None,
     "surrogate_fit": None,
     "status": None,
     "r2": None,
@@ -41,9 +43,11 @@ TERM_FOR_CAVEAT: dict[str, str | None] = {
     "not_causal": None,
     "thresholds_unvalidated": None,
     "single_run": None,
+    "too_few_runs": None,
+    "too_few_features": None,
     "unreliable_inputs": None,
     "no_main_driver": None,
     "weak_surrogate_fit": None,
-    "unused_inputs_weighted": "model",
-    "declared_inputs_not_explained": "model",
+    "unused_inputs_weighted": "covariate",
+    "declared_inputs_not_explained": "covariate",
 }
