@@ -73,7 +73,8 @@ class LimeRun(BaseModel):
 
 
 def _shape(period: str) -> str:
-    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024-W03" -> "9999-W99"."""
+    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024-W03" -> "9999-W99",
+    "2024-S03" (a Sunday week) -> "9999-S99", "2024-01-05" -> "9999-99-99"."""
     return "".join("9" if ch.isdigit() else ch for ch in period)
 
 

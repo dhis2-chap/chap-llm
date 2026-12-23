@@ -416,3 +416,9 @@ def test_a_given_target_must_match_the_seed_files(tmp_path):
         edit_seed(folder, number, model_declares={"target": "disease_cases"})
     with pytest.raises(ValueError, match="does not match the seed files' target"):
         load_xai(folder, target="rainfall")
+
+
+def test_none_does_not_read_a_broken_target_in_the_files(tmp_path):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares={"target": ""})
+    assert load_xai(folder, target=None).target is None

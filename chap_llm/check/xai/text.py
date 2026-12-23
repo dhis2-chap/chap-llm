@@ -7,20 +7,24 @@ built on them can miss a problem but should not report one that is not there.
 How an input from the facts is recognised in the text (``Input``): the facts give each
 input as plain words, with the period of a history segment ("cases in 2009-04 to
 2010-12"). The text names that input when one sentence (or clause) has
-- every key word of the name: the words without small words ("in", "to") and without
-  qualifiers a writer often drops ("mean", "relative"), compared without a plural "s",
-  so "mean temperature" is named by "temperature" and "cases" by "case";
+- every word of the name except small words ("in", "to"), compared without a plural
+  "s", so "cases" is named by "case". A qualifier ("mean", "max") is never dropped: the
+  facts layer keeps one only when another input shares the remaining words, and that
+  input may be missing from these facts (the district health officer's and the decision
+  maker's facts list the main drivers only), so "mean temperature" is not named by
+  "temperature" or by "max temperature";
 - every period in the name, with its month (or week): "cases in 2009-04 to 2010-12"
   is named by "cases from 2009-04 to 2010-12" or "cases in April 2009 to December
   2010", but not by "cases in 2009-07 to 2010-12" (another segment) or by "recent
   cases" (which does not say which period, and so which input, is meant);
+- every forecast period in the name ("rainfall in forecast period 2" is not named by
+  "rainfall in forecast period 3");
 - every ordinal in the name ("2nd"); a name without one is not named by words that
   follow an ordinal, so "cases, most recent period" is not named by "cases, 2nd most
   recent period".
 
-A qualifier is only dropped when no other input in the facts has the same remaining
-words: with both "maximum temperature" and "minimum temperature" in the facts, each
-needs its qualifier.
+Known limit: a driver named "rainfall" is still named by "total rainfall" when the
+facts do not list a "total rainfall" input.
 """
 
 from __future__ import annotations
@@ -31,8 +35,11 @@ from typing import Any, Optional
 
 _WORD = re.compile(r"[^\W\d_]+")
 _YEAR = re.compile(r"(?<!\d)(1[89]\d\d|2\d\d\d)(?!\d)")
-# A chap period: a year, a year and month ("2009-04") or a year and week ("2024-W03").
-_PERIOD = re.compile(r"(?<![\d-])(?:1[89]\d\d|2\d\d\d)(?:-(?:W\d{1,2}|\d{2}))?(?![\d-])")
+# A chap period: a year, a year and month ("2009-04"), a day ("2024-01-05"), or a year and
+# week, Monday-start ("2024-W03") or Sunday-start ("2024-S03"), as chap-core writes them.
+_PERIOD = re.compile(r"(?<![\d-])(?:1[89]\d\d|2\d\d\d)(?:-(?:[WS]\d{1,2}|\d{2}(?:-\d{2})?))?(?![\d-])", re.IGNORECASE)
+# "forecast period 2", "forecast periods 2 and 3": the step numbers of a split future input
+_FORECAST_PERIODS = re.compile(r"\bforecast\s+periods?\s+(\d+(?:\s*(?:,|and|to|-)\s*\d+)*)", re.IGNORECASE)
 _MONTHS = {name: i for i, names in enumerate([
     ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"), ("may",),
     ("june", "jun"), ("july", "jul"), ("august", "aug"), ("september", "sep", "sept"),
@@ -49,9 +56,6 @@ _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
 _CLAUSE_SPLIT = re.compile(r";|\b(?:while|whilst|whereas|but|although|though)\b", re.IGNORECASE)
 
 _SMALL_WORDS = {"in", "to", "the", "of", "from", "and", "for", "on", "at", "a", "an", "over", "during"}
-# Qualifiers a writer may drop: "mean temperature" is still named by "temperature".
-_QUALIFIERS = {"mean", "average", "total", "relative", "daily", "weekly", "monthly", "max", "min",
-               "maximum", "minimum"}
 
 NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|none)\b|n't\b", re.IGNORECASE)
 
@@ -73,7 +77,12 @@ def years(text: str) -> set[str]:
 def periods(text: str) -> set[str]:
     """The chap periods in a text, with "April 2009" read as "2009-04"."""
     text = _MONTH_YEAR.sub(lambda m: f"{m.group(2)}-{_MONTHS[m.group(1).lower()]:02d}", text)
-    return set(_PERIOD.findall(text))
+    return {p.upper() for p in _PERIOD.findall(text)}  # "2024-w03" is "2024-W03"
+
+
+def forecast_steps(text: str) -> set[str]:
+    """The forecast periods a text names: "forecast periods 2 and 3" -> {"2", "3"}."""
+    return {n for m in _FORECAST_PERIODS.finditer(text) for n in re.findall(r"\d+", m.group(1))}
 
 
 def ordinals(text: str) -> set[str]:
@@ -98,32 +107,27 @@ class Input:
     key_words: frozenset[str]
     periods: frozenset[str]
     ordinals: frozenset[str]
+    steps: frozenset[str]  # forecast periods
 
     @classmethod
     def from_name(cls, name: str, direction: Optional[str] = None, others: tuple[str, ...] = ()) -> Input:
-        """``others``: the other input names in the facts; a qualifier is kept when dropping
-        it would make this name look like one of them."""
-        key = _key_words(name)
-        if any(_key_words(other) == key and _all_words(other) != _all_words(name) for other in others):
-            key = _all_words(name)
-        return cls(name=name, direction=direction, key_words=key, periods=frozenset(periods(name)),
-                   ordinals=frozenset(ordinals(name)))
+        """Every word of the name counts (see the module docstring). ``others`` is unused and
+        kept so callers need not change."""
+        return cls(name=name, direction=direction, key_words=_all_words(_PERIOD.sub(" ", _FORECAST_PERIODS.sub(" ", name))),
+                   periods=frozenset(periods(name)), ordinals=frozenset(ordinals(name)),
+                   steps=frozenset(forecast_steps(name)))
 
     def named_in(self, text: str) -> bool:
         if not self.key_words:
             return False
         if not self.ordinals:
             text = _ORDINAL_PHRASE.sub(" ", text)  # "2nd most recent period" is another input
-        return self.key_words <= words(text) and self.periods <= periods(text) and self.ordinals <= ordinals(text)
+        return (self.key_words <= words(text) and self.periods <= periods(text)
+                and self.ordinals <= ordinals(text) and self.steps <= forecast_steps(text))
 
 
 def _all_words(name: str) -> frozenset[str]:
     return frozenset(stem(w) for w in _WORD.findall(name) if w.lower() not in _SMALL_WORDS)
-
-
-def _key_words(name: str) -> frozenset[str]:
-    all_words = _all_words(name)
-    return frozenset(w for w in all_words if w not in _QUALIFIERS) or all_words
 
 
 def _names(facts: dict[str, Any]) -> tuple[str, ...]:

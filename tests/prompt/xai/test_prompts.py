@@ -159,3 +159,7 @@ def test_build_prompt_rejects_evaluation_facts_for_xai():
 def test_build_prompt_waits_for_the_facts_lane():
     with pytest.raises(NotImplementedError, match="'xai' result type is not built yet"):
         build_prompt(xai_facts("minimalist"), "epidemiologist", result_type="xai")
+
+
+def test_the_decision_maker_says_the_runs_agreed_only_with_drivers():
+    assert "otherwise do not say the runs agreed" in flat(system("decision_maker"))

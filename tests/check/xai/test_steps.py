@@ -62,17 +62,17 @@ CAUGHT = {
     "segment_code": ("multistep", "epidemiologist", "older case history", "case history lag 1 to lag 9, that is", "raw_names"),
     "signed_weight": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast down (-0.40).", "raw_names"),
     "coefficient": ("minimalist", "epidemiologist", "and it mattered most", "with a coefficient of 3.28", "raw_names"),
-    "raw_input_name": ("minimalist", "district_health_officer", "Mean temperature pushed", "The mean_temperature input pushed", "statuses"),
+    "raw_input_name": ("minimalist", "district_health_officer", "Temperature pushed", "The mean_temperature input pushed", "statuses"),
     "invented_place": ("minimalist", "epidemiologist", "Rainfall also pushed the forecast down.", "Rainfall also pushed the forecast down in Luang Prabang.", "names"),
-    "main_driver_left_out": ("minimalist", "decision_maker", "mean temperature and rainfall", "rainfall", "drivers"),
+    "main_driver_left_out": ("minimalist", "decision_maker", "temperature and rainfall", "rainfall", "drivers"),
     "period_left_out": ("multistep", "decision_maker", "cases in 2009-04 to 2010-12", "recent cases", "drivers"),
     "invented_input": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Humidity pushed it up.", "drivers"),
     "wrong_driver_called_largest": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast down and mattered most.", "drivers"),
     "no_driver_not_said": ("no_driver", "decision_maker", "No input stood out for the model's forecast for Bokeo, so it is", "For the model's forecast for Bokeo it is", "drivers"),
     "reversed_direction": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast up.", "directions"),
-    "reversed_in_a_while_clause": ("multistep", "epidemiologist", "while rainfall and mean temperature pushed it down", "while rainfall and mean temperature pushed it up", "directions"),
+    "reversed_in_a_while_clause": ("multistep", "epidemiologist", "while rainfall and temperature pushed it down", "while rainfall and temperature pushed it up", "directions"),
     "reversed_for_the_decision_maker": ("minimalist", "decision_maker", "was pushed down by", "was pushed up by", "directions"),
-    "unreliable_input_given_a_direction": ("multistep", "epidemiologist", "Mean temperature also pushed the forecast down.", "Mean temperature also pushed the forecast down. Population pushed it up.", "directions"),
+    "unreliable_input_given_a_direction": ("multistep", "epidemiologist", "Temperature also pushed the forecast down.", "Temperature also pushed the forecast down. Population pushed it up.", "directions"),
     "causes": ("minimalist", "epidemiologist", "Rainfall also pushed the forecast down.", "Rainfall also pushed the forecast down. Rainfall causes fewer outbreaks.", "causal"),
     "because_of_rainfall_outbreaks": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Because of rainfall, outbreaks are less likely.", "causal"),
     "not_causal_left_out": ("minimalist", "district_health_officer", " This shows what the model relied on, not what causes outbreaks.", "", "not_causal_stated"),
@@ -143,7 +143,7 @@ def test_a_negative_r2_from_the_facts_may_be_written_with_its_sign():
 # ── drivers ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
-    # a qualifier may be dropped, a plural may change, a period may be written with month names
+    # a plural may change, a period may be written with month names
     "Temperature and rainfall pushed the forecast down; case counts from April 2009 to December 2010 pushed it up.",
     "The most recent case history, from 2009-04 to 2010-12, pushed the forecast up. Rainfall and temperature pushed it down.",
 ])
@@ -163,20 +163,20 @@ def test_an_input_in_the_facts_is_not_invented():
 
 
 @pytest.mark.parametrize("text", [
-    "Mean temperature and rainfall pushed it down. Humidity does not appear in this explanation.",  # no direction
-    "Mean temperature and rainfall pushed it down. Humidity neither pushed it up nor down.",        # negated
+    "Temperature and rainfall pushed it down. Humidity does not appear in this explanation.",  # no direction
+    "Temperature and rainfall pushed it down. Humidity neither pushed it up nor down.",        # negated
 ])
 def test_an_input_outside_the_facts_without_a_direction_is_left_to_the_other_steps(text):
     assert check_drivers(summary(text), xai_facts("minimalist", "district_health_officer")) == []
 
 
 def test_the_first_driver_may_be_called_the_largest():
-    text = "Cases in 2009-04 to 2010-12 mattered most. Rainfall and mean temperature pushed it down."
+    text = "Cases in 2009-04 to 2010-12 mattered most. Rainfall and temperature pushed it down."
     assert check_drivers(summary(text), MULTI) == []
 
 
 def test_most_recent_is_not_a_ranking():
-    text = "Rainfall, the most recent cases in 2009-04 to 2010-12, and mean temperature were the drivers."
+    text = "Rainfall, the most recent cases in 2009-04 to 2010-12, and temperature were the drivers."
     assert check_drivers(summary(text), MULTI) == []
 
 
@@ -207,7 +207,7 @@ def test_directions_skip_what_they_cannot_read_with_certainty(text):
 
 
 def test_directions_report_each_field_once():
-    text = "Rainfall pushed the forecast up. Mean temperature pushed it up."
+    text = "Rainfall pushed the forecast up. Temperature pushed it up."
     assert check_directions(summary(text), MULTI) == ["summary: a main driver is given the opposite direction to the facts."]
 
 
@@ -353,8 +353,10 @@ def test_a_qualifier_is_kept_when_two_inputs_differ_only_by_it():
     maximum, minimum = main_drivers(facts)
     assert maximum.named_in("Maximum temperature pushed it up.")
     assert not minimum.named_in("Maximum temperature pushed it up.")
-    # without a clash the qualifier may still be dropped
-    assert Input.from_name("mean temperature").named_in("Temperature pushed it down.")
+    # a qualifier in the facts' name is never dropped: the facts layer keeps one only when
+    # another input needs it, and that input may be missing from these facts
+    assert not Input.from_name("mean temperature").named_in("Temperature pushed it down.")
+    assert not Input.from_name("mean temperature").named_in("Max temperature pushed it down.")
 
 
 def test_a_name_without_an_ordinal_is_not_named_by_an_ordinal_one():
@@ -405,3 +407,34 @@ def test_a_direction_word_before_the_forecast_location_is_not_an_invented_place(
     facts = xai_facts("minimalist")
     steps = xai_check_steps(summary("In Northern Bokeo, rainfall pushed the forecast down."), facts, "epidemiologist")
     assert steps["names"] == []
+
+
+# ── PR 23 review: forecast periods, period formats ───────────────────────────
+
+FUTURE = xai_facts("minimalist") | {"main_drivers": [
+    {"name": "rainfall in forecast period 2", "direction": "up", "declared_by_model": None},
+    {"name": "rainfall in forecast period 3", "direction": "down", "declared_by_model": None},
+], "unreliable_features": ["rainfall in forecast period 1"]}
+
+
+def test_forecast_periods_of_one_input_are_told_apart():
+    right = "Rainfall in forecast period 2 pushed the forecast up. Rainfall in forecast period 3 pushed it down."
+    assert check_drivers(summary(right), FUTURE) == []
+    assert check_directions(summary(right), FUTURE) == []
+    reversed_one = "Rainfall in forecast period 3 pushed the forecast up."
+    assert check_directions(summary(reversed_one), FUTURE) != []
+    assert any("forecast period 2" in p for p in check_drivers(summary(reversed_one), FUTURE))
+    assert check_directions(summary("Rainfall in forecast period 1 pushed it up."), FUTURE) != []
+
+
+def test_a_list_of_forecast_periods_names_each():
+    assert Input.from_name("rainfall in forecast period 3").named_in("rainfall in forecast periods 2 and 3")
+
+
+@pytest.mark.parametrize("first,other", [
+    ("cases in 2024-S03 to 2024-S20", "cases in 2024-S21 to 2024-S40"),
+    ("cases in 2024-01-05 to 2024-02-10", "cases in 2024-02-11 to 2024-03-20"),
+])
+def test_sunday_weeks_and_days_are_periods(first, other):
+    assert Input.from_name(first).named_in(f"{first.capitalize()} pushed it up.")
+    assert not Input.from_name(first).named_in(f"{other.capitalize()} pushed it up.")

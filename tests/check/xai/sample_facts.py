@@ -13,8 +13,8 @@ these instead. They mirror the two runs in ``tests/factories_xai.py`` (FINDINGS 
 - "no_driver": judged, but no input qualified.
 - "not_judged": two runs only, so no main driver was judged (``main_drivers`` is None).
 
-Assumed where the table leaves it open: driver names are lower case plain words ("mean
-temperature", "cases in 2009-04 to 2010-12"); for audiences other than the
+Names are the facts layer's plain words ("temperature", "humidity", "cases in 2009-04 to
+2010-12"); for audiences other than the
 epidemiologist, ``n_unreliable`` and ``unreliable_features`` are left out and
 ``surrogate_fit`` has no ``r2`` key.
 """
@@ -50,7 +50,7 @@ _EPIDEMIOLOGIST_FACTS: dict[str, dict[str, Any]] = {
         "forecast": {"location": "Bokeo", "horizon": 1},
         "n_seeds": 5,
         "main_drivers": [
-            {"name": "mean temperature", "direction": "down", "declared_by_model": None},
+            {"name": "temperature", "direction": "down", "declared_by_model": None},
             {"name": "rainfall", "direction": "down", "declared_by_model": None},
         ],
         "n_unreliable_inputs": 2,
@@ -68,11 +68,11 @@ _EPIDEMIOLOGIST_FACTS: dict[str, dict[str, Any]] = {
         "main_drivers": [
             {"name": "cases in 2009-04 to 2010-12", "direction": "up", "declared_by_model": None},
             {"name": "rainfall", "direction": "down", "declared_by_model": None},
-            {"name": "mean temperature", "direction": "down", "declared_by_model": None},
+            {"name": "temperature", "direction": "down", "declared_by_model": None},
         ],
         "n_unreliable_inputs": 2,
         "n_unreliable": 11,
-        "unreliable_features": [*_MULTISTEP_OLDER_HISTORY, "population", "mean relative humidity"],
+        "unreliable_features": [*_MULTISTEP_OLDER_HISTORY, "population", "humidity"],
         "surrogate_fit": {"status": "weak", "r2": 0.17},
         "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs", "weak_surrogate_fit"],
     },
@@ -87,7 +87,7 @@ _EPIDEMIOLOGIST_FACTS: dict[str, dict[str, Any]] = {
         "n_unreliable": 14,
         "unreliable_features": [
             "cases in 2009-04 to 2010-12", *_MULTISTEP_OLDER_HISTORY,
-            "rainfall", "mean temperature", "population", "mean relative humidity",
+            "rainfall", "temperature", "population", "humidity",
         ],
         "surrogate_fit": {"status": "weak", "r2": 0.13},
         "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs", "no_main_driver", "weak_surrogate_fit"],

@@ -189,11 +189,14 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 def _target(records: list[dict[str, Any]], given: Optional[str] | FromSeedFiles) -> Optional[str]:
-    """The caller's target, or the seed files' one. A given target must match the files'."""
+    """The caller's target, or the seed files' one. A given target must match the files';
+    None (no target) does not read the files' target at all."""
+    if given is None:
+        return None
     declared = _declared_target(records)
     if given is FROM_SEED_FILES:
         return declared
-    if given is not None and declared is not None and given != declared:
+    if declared is not None and given != declared:
         raise ValueError(f"target {given!r} does not match the seed files' target {declared!r}.")
     return given
 

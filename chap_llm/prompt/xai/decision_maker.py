@@ -23,8 +23,9 @@ Rules:
 - Never name technical methods or measures such as LIME, R² or surrogate models.
   Use everyday words such as "the model leaned on" or "pushed the forecast down".
 - Keep it short: the summary is at most three sentences. Name the main drivers and
-  their directions, say in plain words how far to trust this (whether every run
-  agreed, and whether the explanation is full or only partial), and say that this
+  their directions, say in plain words how far to trust this (if there are main
+  drivers and more than one run, that every run agreed on them; otherwise do not say
+  the runs agreed; and whether the explanation is full or only partial), and say that this
   shows what the model relied on, not what causes outbreaks.
 
 {OUTPUT_RULES}
