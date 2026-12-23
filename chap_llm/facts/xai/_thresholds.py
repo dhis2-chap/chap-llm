@@ -1,40 +1,43 @@
 """Cut-offs used by the XAI facts layer.
 
-PROVISIONAL, like the evaluation bands. They come from two 5-seed runs (FINDINGS §22):
-minimalist_example_uv (median R² 0.95) and chapkit_simple_multistep_model (median R² 0.17).
-Keep every cut-off here so it can be changed (or made configurable) in one place.
+PROVISIONAL, like the evaluation bands. They come from three 5-seed runs (FINDINGS §22):
+minimalist_example_uv (median R² 0.95), chapkit_simple_multistep_model (median R² 0.17) and
+the same model with humidity. Keep every cut-off here so it can be changed (or made
+configurable) in one place.
+
+TODO(expert group): every value below is a judgement call with no ground truth, so it is
+ours only until the expert group decides it. Each one says what we chose and why.
 """
 
-# The main drivers are the steady features of the largest top group (by mean |coefficient|
-# over the seeds) whose smallest member is at least this many times the median of the rest
-# (and the two safeguards below hold). See facts.summarize_features.
-# TODO: validate with reference group
-MAIN_DRIVER_FACTOR = 3.0
+# A main driver carries at least this share of the total weight: its mean |coefficient|
+# over the seeds divided by the sum over all features. One number, so equal features are
+# always treated alike and there is no cut between them (see facts.summarize_features).
+# Chosen: 10%. In the real runs the main drivers carry 13-42% and every other feature at
+# most 6%; 15% or 20% would drop temperature (13%) in the multistep runs.
+# TODO(expert group): decide the share.
+MAIN_DRIVER_SHARE = 0.10
 
-# Safeguard 1: a main driver also has at least this share of the largest steady feature's
-# mean |coefficient| (one sign in every seed), so a tiny weight next to zeros (0.001 next
-# to 5.0) is not a main driver. A feature whose sign flips does not set this floor.
-# TODO: validate with reference group
-MIN_SHARE_OF_LARGEST = 0.1
+# A feature over the share is a main driver only if its direction holds over the seeds:
+# a one-sample t-test of its coefficients against 0, with the p-values adjusted
+# (Benjamini-Hochberg) over the features over the share only, below this level.
+# Chosen: 0.05, the usual level; adjusting over those features only, because the features
+# below the share are never named, so testing them would only make the test stricter.
+# TODO(expert group): decide the level and which features the adjustment covers.
+DRIVER_TEST_LEVEL = 0.05
 
-# Safeguard 1b: every member also has at least this share of the largest feature overall,
-# flipping or not, so 0.001 is not a main driver next to a flipping 5.0.
-# TODO: validate with reference group
-MIN_SHARE_OF_LARGEST_ANY = 0.01
+# With fewer seeds than this the test cannot be computed, so no main driver is named
+# (caveat single_run). With 2-3 seeds the test is weak, so fewer features pass.
+# TODO(expert group): decide whether 2 seeds are enough.
+MIN_RUNS = 2
 
-# Safeguard 3: the rest (the features the group is compared with) has at least this many
-# features, so a group is never judged against one or two features.
-# TODO: validate with reference group
-MIN_REST = 3
-
-# Safeguard 2: with fewer features than this, a median says too little about what stands
-# out, so no main driver is named (caveat too_few_features). Real runs have 10 or more:
-# the history alone is split into ``granularity`` segments.
-# TODO: validate with reference group
+# With fewer features than this, a share says too little about what stands out, so no main
+# driver is named (caveat too_few_features). Real runs have 10 or more: the history alone is
+# split into ``granularity`` segments.
+# TODO(expert group): decide the minimum.
 MIN_FEATURES = 5
 
 # The surrogate fit is "weak" when the median surrogate R² over the seeds (rounded to
 # R2_DECIMALS) is below this, else "good".
-# TODO: validate with reference group
+# TODO(expert group): decide the cut-off.
 WEAK_FIT_R2 = 0.5
 R2_DECIMALS = 2

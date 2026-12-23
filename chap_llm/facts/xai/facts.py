@@ -3,7 +3,8 @@
 Turns a ``LimeResult`` into a classified, audience-filtered facts dict (the keys are in
 ARCHITECTURE.md, "XAI (LIME)"). Everything here is plain code: no LLM call, no prose.
 
-- Which features are main drivers is decided here, from all seeds together.
+- Which features are main drivers is decided here, from all seeds together (see
+  summarize_features; the cut-offs in _thresholds.py wait for the expert group).
 - Every feature is named in plain words written by code. The LLM never sees chap-core's
   raw feature names (``disease_cases_lag_0``) or a coefficient: a coefficient's size is on
   a log scale, so no explanation states it; only its sign (the direction) is passed on.
@@ -12,15 +13,19 @@ ARCHITECTURE.md, "XAI (LIME)"). Everything here is plain code: no LLM call, no p
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
+from math import fsum, isnan
 from statistics import mean, median
 from typing import Any, Optional
+
+from scipy.stats import false_discovery_control, ttest_1samp
 
 from chap_llm.contracts.audience import Audience, validate_audience
 from chap_llm.contracts.xai import FeatureWeight, LimeResult, SegmentSpan
 from chap_llm.facts.xai import _thresholds as t
 
-# relative float slack, so a feature exactly on the size cut-off stays a main driver
+# relative float slack, so a feature exactly on the share cut-off stays a main driver
 _REL_TOL = 1e-9
 
 # Plain words for the inputs chap-core's example data has. Any other input falls back to
@@ -142,24 +147,28 @@ def _direction(coefficients: list[float]) -> Optional[str]:
     return None  # the sign flips, or a coefficient is 0 (no direction)
 
 
+def drivers_judged(result: LimeResult) -> bool:
+    """Whether main drivers are judged at all: there are at least ``MIN_FEATURES`` features
+    and ``MIN_RUNS`` seeds (the test needs more than one seed)."""
+    return len(result.runs[0].weights) >= t.MIN_FEATURES and len(result.runs) >= t.MIN_RUNS
+
+
 def summarize_features(result: LimeResult) -> list[FeatureSummary]:
     """Every feature, judged by the main-driver rule, largest mean |coefficient| first.
 
-    The features are sorted by mean |coefficient| over the seeds. The main drivers come
-    from the largest top group whose smallest member is at least ``MAIN_DRIVER_FACTOR``
-    times the median of the rest (the features below the group). Within that group, only
-    a feature with the same sign in every seed is a main driver. The rule runs per feature,
-    so each history segment is judged on its own.
+    A feature is a main driver when both hold:
 
-    Because the group is compared with the rest, there is no tipping point when many
-    features are large: 9 or 10 large features out of 13 are all named. There is always a
-    rest of at least ``MIN_REST``, so not every feature can be a main driver.
+    - it carries at least ``MAIN_DRIVER_SHARE`` of the total weight (its mean |coefficient|
+      over the seeds divided by the sum over all features);
+    - its direction holds over the seeds: the same sign in every seed, and a one-sample
+      t-test of its coefficients against 0 is below ``DRIVER_TEST_LEVEL`` after a
+      Benjamini-Hochberg adjustment over the features over the share.
 
-    Safeguards: every member of the group has at least ``MIN_SHARE_OF_LARGEST`` of the
-    largest steady feature's mean |coefficient| and ``MIN_SHARE_OF_LARGEST_ANY`` of the
-    largest feature overall (so 0.001 is not one next to 5.0, steady or flipping); the rest
-    has at least ``MIN_REST`` features; and with fewer than ``MIN_FEATURES`` features
-    nothing is judged (caveat ``too_few_features``).
+    The first says how big a feature is, the second how sure we are. Both depend only on
+    the feature's own numbers and the total, so equal features are always treated alike,
+    and neither the order, the names, the scale nor a feature with weight 0 changes the
+    result. The rule runs per feature, so each history segment is judged on its own.
+    Nothing is judged without ``MIN_FEATURES`` features and ``MIN_RUNS`` seeds.
     """
     coefficients: dict[str, list[float]] = {}
     parts: dict[str, FeatureWeight] = {}
@@ -170,35 +179,42 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
     mean_abs = {feature: mean(abs(c) for c in cs) for feature, cs in coefficients.items()}
     directions = {feature: _direction(cs) for feature, cs in coefficients.items()}
     order = sorted(mean_abs, key=lambda f: (-mean_abs[f], f))  # ties keep a fixed order: by name
-    group = _main_driver_group(order, mean_abs, directions) if len(order) >= t.MIN_FEATURES else set()
+    drivers = _main_drivers(coefficients, mean_abs, directions) if drivers_judged(result) else set()
     return [
         FeatureSummary(
             weight=parts[feature],
             mean_abs=mean_abs[feature],
             direction=directions[feature],
-            is_main_driver=feature in group and directions[feature] is not None,
+            is_main_driver=feature in drivers,
         )
         for feature in order
     ]
 
 
-def _main_driver_group(order: list[str], mean_abs: dict[str, float], directions: dict[str, Optional[str]]) -> set[str]:
-    """The largest top group (of ``order``, largest first) that stands out from the rest."""
-    floor = max(
-        t.MIN_SHARE_OF_LARGEST * max((mean_abs[f] for f in order if directions[f] is not None), default=0.0),
-        t.MIN_SHARE_OF_LARGEST_ANY * max(mean_abs.values(), default=0.0),
-    )
-    best = 0
-    for size in range(1, len(order) - t.MIN_REST + 1):
-        smallest = mean_abs[order[size - 1]]
-        if smallest == 0 or smallest < floor * (1 - _REL_TOL):
-            break  # every larger group would include this feature too
-        if all(directions[f] is None for f in order[:size]):
-            continue
-        rest = median(mean_abs[f] for f in order[size:])
-        if rest == 0 or smallest >= t.MAIN_DRIVER_FACTOR * rest * (1 - _REL_TOL):
-            best = size
-    return set(order[:best])
+def _main_drivers(
+    coefficients: dict[str, list[float]], mean_abs: dict[str, float], directions: dict[str, Optional[str]],
+) -> set[str]:
+    total = fsum(mean_abs.values())  # exact, so the order of the features cannot change it
+    if total == 0:
+        return set()
+    large = sorted(f for f in mean_abs if mean_abs[f] >= t.MAIN_DRIVER_SHARE * total * (1 - _REL_TOL))
+    if not large:
+        return set()
+    adjusted = false_discovery_control([_p_value(coefficients[f]) for f in large])
+    return {
+        f for f, p in zip(large, adjusted, strict=True)
+        if p < t.DRIVER_TEST_LEVEL and directions[f] is not None
+    }
+
+
+def _p_value(coefficients: list[float]) -> float:
+    """Two-sided one-sample t-test of the coefficients against 0."""
+    if len(set(coefficients)) == 1:  # no spread: the t-test is undefined
+        return 0.0 if coefficients[0] != 0 else 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # near-equal values lose precision
+        p = float(ttest_1samp(coefficients, 0.0).pvalue)
+    return 1.0 if isnan(p) else p
 
 
 # ── surrogate fit ─────────────────────────────────────────────────────────────
@@ -218,12 +234,27 @@ def classify_surrogate_fit(r2: float) -> str:
 
 
 def declared_inputs(result: LimeResult) -> Optional[set[str]]:
-    """The inputs the model declares, with its target: chap-core's template lists covariates
-    only, and a model that reads its own case history must not be flagged for it. None when
-    the model declares no inputs."""
+    """The inputs the model declares (its target only if it lists it). None when the model
+    declares no inputs."""
     if result.features_used_by_model is None:
         return None
-    return set(result.features_used_by_model) | ({result.target} if result.target else set())
+    return set(result.features_used_by_model)
+
+
+def declared_by_model(result: LimeResult, input_name: str) -> Optional[bool]:
+    """Does the model declare that it uses this input? None when not known:
+
+    - the model declares no inputs at all;
+    - the input is the model's target (its own case history) and the model does not list
+      it: chap-core's template lists covariates only, so nobody records whether a model
+      reads its own case history.
+    """
+    declared = declared_inputs(result)
+    if declared is None:
+        return None
+    if input_name in declared:
+        return True
+    return None if input_name == result.target else False
 
 
 def _caveats(
@@ -238,12 +269,12 @@ def _caveats(
     """
     drivers = [s for s in summaries if s.is_main_driver]
     codes = ["single_forecast", "not_causal"]
-    if len(result.runs) == 1:
+    if len(result.runs) < t.MIN_RUNS:
         codes.append("single_run")
     if len(summaries) < t.MIN_FEATURES:
-        # no feature was judged, so none is "unreliable" and none failed to stand out
         codes.append("too_few_features")
-    else:
+    if drivers_judged(result):
+        # when nothing was judged, none is "unreliable" and none failed to stand out
         some_unreliable = len(drivers) < len(summaries) if audience == "epidemiologist" else bool(n_unreliable_inputs)
         if some_unreliable:
             codes.append("unreliable_inputs")
@@ -251,9 +282,9 @@ def _caveats(
             codes.append("no_main_driver")
     if fit_status == "weak":
         codes.append("weak_surrogate_fit")
-    declared = declared_inputs(result)
-    if declared is not None and any(s.weight.input not in declared for s in drivers):
+    if any(declared_by_model(result, s.weight.input) is False for s in drivers):
         codes.append("unused_inputs_weighted")
+    declared = declared_inputs(result)
     weighted = {s.weight.input for s in summaries if s.mean_abs > 0}
     if declared is not None and any(name not in weighted for name in declared):
         codes.append("declared_inputs_not_explained")
@@ -273,14 +304,13 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
     aud: Audience = validate_audience(audience)
     summaries = summarize_features(result)
     drivers = [s for s in summaries if s.is_main_driver]
-    judged = len(summaries) >= t.MIN_FEATURES
-    # with too few features nothing was judged, so nothing is called not reliable
+    judged = drivers_judged(result)
+    # when nothing was judged, nothing is called not reliable
     unreliable = [s for s in summaries if not s.is_main_driver] if judged else []
     r2 = median_r2(result)
     fit_status = classify_surrogate_fit(r2)
 
     names = _input_names(result)
-    declared = declared_inputs(result)
 
     def name(s: FeatureSummary) -> str:
         return plain_name(s.weight, result.segment_periods, names[s.weight.input])
@@ -290,11 +320,10 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
         raise RuntimeError(f"Two features share a plain name: {sorted(plain.values())}")
 
     def driver(s: FeatureSummary) -> dict[str, Any]:
-        # declared_by_model: does the model list this input? None when it lists none.
         return {
             "name": plain[s.weight.feature],
             "direction": s.direction,
-            "declared_by_model": None if declared is None else s.weight.input in declared,
+            "declared_by_model": declared_by_model(result, s.weight.input),
         }
 
     facts: dict[str, Any] = {
@@ -303,11 +332,11 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
         "model": {"name": result.model_name, "version": result.model_version},
         "forecast": {"location": result.location, "horizon": result.horizon},
         "n_seeds": len(result.runs),
-        # None when nothing was judged (too few features); [] means judged, none found
+        # None when nothing was judged (too few features or seeds); [] means judged, none found
         "main_drivers": [driver(s) for s in drivers] if judged else None,
     }
     # data inputs with no reliable effect at all: none of their parts is a main driver.
-    # None when nothing was judged (too few features), never 0 for "not judged".
+    # None when nothing was judged (too few features or seeds), never 0 for "not judged".
     driver_inputs = {s.weight.input for s in drivers}
     n_unreliable_inputs = len({s.weight.input for s in unreliable} - driver_inputs) if judged else None
     facts["n_unreliable_inputs"] = n_unreliable_inputs

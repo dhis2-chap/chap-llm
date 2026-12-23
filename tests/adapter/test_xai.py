@@ -365,3 +365,21 @@ def test_seed_files_that_disagree_on_the_target_fail(tmp_path):
         edit_seed(folder, number, model_declares={"target": "disease_cases" if number else "other"})
     with pytest.raises(ValueError, match="disagree on the model's target"):
         load_xai(folder)
+
+
+def test_none_switches_the_target_off_even_when_the_files_declare_one(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    assert load_xai(folder, target=None).target is None
+
+
+@pytest.mark.parametrize("declares,match", [
+    (["disease_cases"], "model_declares must be an object"),
+    ({"target": 3}, "model_declares.target must be a string"),
+])
+def test_a_malformed_model_declares_names_the_file(tmp_path, declares, match):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares=declares)
+    with pytest.raises(ValueError, match=f"seed_0.json: {match}"):
+        load_xai(folder)

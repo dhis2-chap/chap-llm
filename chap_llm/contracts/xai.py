@@ -129,8 +129,8 @@ class LimeResult(BaseModel):
     features_used_by_model: Optional[list[Text]] = Field(default=None, min_length=1)
 
     # the column the model forecasts ("disease_cases"), from the model template; None if
-    # unknown. chap-core's template lists covariates only, so the facts layer counts the
-    # target as declared too: a model that reads its own case history is not flagged for it.
+    # unknown. chap-core's template lists covariates only, so unless features_used_by_model
+    # lists it, the facts layer treats the target as "not known" (declared_by_model None).
     target: Optional[Text] = None
 
     # per input, the time periods each history segment (``<input>_lag_<k>``) covers. Some

@@ -50,6 +50,10 @@ _SETTING_NAMES = {
 }
 
 
+# load_xai's default for ``target``: read it from the seed files (None means "no target")
+_FROM_FILES: Any = object()
+
+
 def load_xai(
     results_dir: str | Path,
     *,
@@ -59,7 +63,7 @@ def load_xai(
     model_version: Optional[str] = None,
     training_data: Optional[str] = None,
     features_used_by_model: Optional[list[str]] = None,
-    target: Optional[str] = None,
+    target: Optional[str] = _FROM_FILES,
 ) -> LimeResult:
     """Read the ``seed_<n>.json`` files in ``results_dir`` (one forecast) into a LimeResult.
 
@@ -79,7 +83,8 @@ def load_xai(
         features_used_by_model: the inputs the model declares it uses, if the caller knows
             them. The seed files cannot say this reliably (see ``scripts/run_lime.py``).
         target: the column the model forecasts. Default: the files' ``model_declares.target``
-            (written by ``scripts/run_lime.py``), else None.
+            (written by ``scripts/run_lime.py``), else None. Pass None for no target. The facts
+            layer uses it to tell the model's own case history apart from other inputs.
 
     Raises:
         FileNotFoundError: the folder, or a requested seed file, is missing.
@@ -119,7 +124,7 @@ def load_xai(
         settings=settings,
         runs=runs,
         features_used_by_model=features_used_by_model,
-        target=target or _declared_target(records),
+        target=_declared_target(records) if target is _FROM_FILES else target,
         segment_periods=periods if lag_inputs else None,
     )
 
@@ -179,7 +184,16 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 
 def _declared_target(records: list[dict[str, Any]]) -> Optional[str]:
     """The target the model template declares, as the run script stores it."""
-    targets = {(r.get("model_declares") or {}).get("target") for r in records} - {None}
+    targets = set()
+    for r in records:
+        declares = r.get("model_declares")
+        if declares is not None and not isinstance(declares, dict):
+            raise ValueError(f"seed_{r['seed']}.json: model_declares must be an object, not {type(declares).__name__}.")
+        target = (declares or {}).get("target")
+        if target is not None and not isinstance(target, str):
+            raise ValueError(f"seed_{r['seed']}.json: model_declares.target must be a string.")
+        targets.add(target)
+    targets -= {None}
     if len(targets) > 1:
         raise ValueError(f"The seed files disagree on the model's target: {sorted(targets)}.")
     return next(iter(targets), None)

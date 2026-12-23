@@ -169,11 +169,11 @@ def drivers(facts):
 
 # four small features: with one more, a result has the minimum of five features to judge
 SMALL = [("population", 0.1), ("mean_relative_humidity", 0.1), ("disease_cases_lag_1", 0.1), ("disease_cases_lag_3", 0.1)]
-FIVE = ["rainfall", "population", "mean_relative_humidity", "mean_temperature", "soil_moisture"]
 
 
 def test_a_large_feature_with_the_same_sign_in_every_seed_is_a_main_driver():
-    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -0.8), *SMALL]), EPI)
+    seeds = [[("rainfall", c), *SMALL] for c in (-1.0, -0.8, -0.9)]
+    facts = build_xai_facts(result_of(*seeds), EPI)
     assert drivers(facts) == [("rainfall", "down")]
     assert facts["n_unreliable"] == 4
 
@@ -185,14 +185,25 @@ def test_a_sign_flip_breaks_agreement():
 
 
 def test_a_zero_coefficient_breaks_agreement():
-    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL], [("rainfall", 0.0), *SMALL]), EPI)
+    facts = build_xai_facts(result_of([("rainfall", -2.0), *SMALL], [("rainfall", 0.0), *SMALL]), EPI)
     assert drivers(facts) == []
 
 
-def test_a_feature_with_a_consistent_sign_but_median_size_is_not_a_main_driver():
-    facts = build_xai_facts(result_of([("rainfall", 0.2), *SMALL], [("rainfall", 0.2), *SMALL]), EPI)
-    assert drivers(facts) == []
+def test_a_steady_feature_with_a_small_share_is_not_a_main_driver():
+    """Rainfall carries about 3% of the total weight; each small feature about 7%."""
+    weights = [("rainfall", 0.05), ("mean_temperature", -1.0), *SMALL]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert drivers(facts) == [("temperature", "down")]
     assert facts["n_unreliable"] == 5
+
+
+def test_a_direction_that_does_not_hold_over_the_seeds_is_not_a_main_driver():
+    """Rainfall keeps its sign but its size jumps: the t-test does not show a direction."""
+    seeds = [[("rainfall", c), ("mean_temperature", t_), *SMALL]
+             for c, t_ in ((-0.01, -1.0), (-3.0, -1.1), (-0.02, -0.9))]
+    facts = build_xai_facts(result_of(*seeds), EPI)
+    assert drivers(facts) == [("temperature", "down")]
+    assert "rainfall" in facts["unreliable_features"]
 
 
 def test_drivers_are_listed_by_mean_size_largest_first():
@@ -208,20 +219,23 @@ def test_each_history_segment_is_judged_on_its_own_and_may_point_either_way():
     assert drivers(facts) == [("cases in 2010-07 to 2010-12", "up"), ("cases in 2009-07 to 2009-12", "down")]
 
 
-def test_the_size_factor_can_be_patched(monkeypatch):
-    """Temperature in the multistep run is between 5 and 8 times its baseline: a factor 8 drops it."""
-    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 8.0)
+def test_the_share_can_be_patched(monkeypatch):
+    """Temperature carries 13% of the weight in the multistep run: a share of 15% drops it."""
+    monkeypatch.setattr(xai.t, "MAIN_DRIVER_SHARE", 0.15)
     facts = build_xai_facts(make_lime_result("multistep"), EPI)
     assert drivers(facts) == [("cases in 2009-04 to 2010-12", "up"), ("rainfall", "down")]
     assert facts["n_unreliable"] == 12
 
 
-def test_a_feature_exactly_on_the_size_cut_off_is_a_main_driver():
-    """Exactly 3 times the median of the rest."""
-    weights = [("rainfall", -0.3), *[(name, -0.1) for name in FIVE[1:]]]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
-    assert drivers(facts) == [("rainfall", "down")]
-    assert facts["n_unreliable"] == 4
+@pytest.mark.parametrize("scale", [1.0, 1e-13])
+def test_a_feature_exactly_on_the_share_is_a_main_driver(scale):
+    """Ten equal features carry exactly 10% each; with eleven, each is below. The float slack
+    is relative, so very small coefficients are judged like large ones."""
+    ten = [(f"x{i}", -scale) for i in range(10)]
+    assert len(drivers(build_xai_facts(result_of(ten, ten), EPI))) == 10
+    eleven = [*ten, ("x10", -scale)]
+    assert drivers(build_xai_facts(result_of(eleven, eleven), EPI)) == []
+    assert "no_main_driver" in codes(result_of(eleven, eleven))
 
 
 # ── the surrogate fit ─────────────────────────────────────────────────────────
@@ -262,13 +276,14 @@ def test_input_words(column, words):
 
 
 def test_an_unknown_input_falls_back_to_its_column_name_in_words():
-    facts = build_xai_facts(result_of([("soil_moisture", 1.0), *SMALL]), EPI)
+    weights = [("soil_moisture", 1.0), *SMALL]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
     assert drivers(facts) == [("soil moisture", "up")]
 
 
 def test_a_future_step_names_its_forecast_period():
     seed_weights = [("rainfall_fut_2", 1.0), ("rainfall_fut_1", 0.1), *SMALL]
-    facts = build_xai_facts(result_of(seed_weights, horizon=3), EPI)
+    facts = build_xai_facts(result_of(seed_weights, seed_weights, horizon=3), EPI)
     assert drivers(facts) == [("rainfall in forecast period 2", "up")]
     assert "rainfall in forecast period 1" in facts["unreliable_features"]
 
@@ -284,7 +299,7 @@ def test_without_segment_periods_a_segment_is_named_by_its_place_in_time():
 def test_a_segment_of_one_period_names_it_once():
     periods = {"disease_cases": spans([(0, "2012-04", "2012-04")])}
     weights = [("disease_cases_lag_0", 1.0), *SMALL[:2], ("rainfall", 0.1), ("mean_temperature", 0.1)]
-    facts = build_xai_facts(result_of(weights, segment_periods=periods), EPI)
+    facts = build_xai_facts(result_of(weights, weights, segment_periods=periods), EPI)
     assert drivers(facts) == [("cases in 2012-04", "up")]
 
 
@@ -299,11 +314,12 @@ def test_single_forecast_and_not_causal_always_come_first():
     assert codes(make_lime_result())[:2] == ["single_forecast", "not_causal"]
 
 
-def test_not_every_feature_can_be_a_main_driver():
-    """The group is compared with the rest, so there is always a rest."""
-    weights = [(name, -2.0) for name in FIVE]
-    summaries = xai.summarize_features(result_of(weights, weights))
-    assert not all(s.is_main_driver for s in summaries)
+def test_equal_large_features_are_all_main_drivers():
+    """Finding 1 of the sixth review: three equal features are never split by name."""
+    weights = [("rainfall", -1.0), ("mean_temperature", -1.0), ("population", -1.0),
+               ("mean_relative_humidity", 0.1), ("disease_cases_lag_1", 0.1)]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert sorted(drivers(facts)) == [("population", "down"), ("rainfall", "down"), ("temperature", "down")]
 
 
 def test_the_other_audiences_get_the_unreliable_caveat_only_for_a_whole_input():
@@ -378,16 +394,6 @@ def test_a_feature_among_features_without_weight_is_a_main_driver():
     assert "no_main_driver" not in facts["caveats"]
 
 
-def test_a_tiny_feature_on_the_cut_off_still_counts(monkeypatch):
-    """The float slack is relative, so very small coefficients are judged like large ones."""
-    monkeypatch.setattr(xai.t, "MAIN_DRIVER_FACTOR", 3.0)
-    weights = [("rainfall", 3e-13), *[(name, 1e-13) for name, _ in SMALL]]
-    facts = build_xai_facts(result_of(weights, weights), EPI)
-    assert drivers(facts) == [("rainfall", "up")]
-    small = [("rainfall", 2e-13), *[(name, 1e-13) for name, _ in SMALL]]
-    assert drivers(build_xai_facts(result_of(small, small), EPI)) == []
-
-
 def test_each_driver_says_whether_the_model_declares_its_input():
     facts = build_xai_facts(make_lime_result("minimalist", features_used_by_model=["rainfall"]), EPI)
     assert [(d["name"], d["declared_by_model"]) for d in facts["main_drivers"]] == [
@@ -460,7 +466,7 @@ def test_column_words_that_still_collide_are_numbered_without_underscores():
 
 def test_history_segments_come_before_forecast_periods():
     weights = [("rainfall_lag_0", 0.1), ("rainfall_lag_1", 0.1), ("rainfall_fut_1", 0.1), ("rainfall_fut_2", 0.1),
-               ("population", 0.1)]
+               ("population", 0.1), ("mean_temperature", -2.0)]
     periods = {"rainfall": spans([(0, "2010-07", "2010-12"), (1, "2010-01", "2010-06")])}
     facts = build_xai_facts(result_of(weights, weights, horizon=2, segment_periods=periods), EPI)
     assert facts["unreliable_features"] == [
@@ -474,33 +480,48 @@ def test_a_feature_summary_can_be_hashed():
     assert len(set(summaries)) == len(summaries)
 
 
-# ── third review (PR 21): edge cases of the main-driver rule ─────────────────
-# Each case: the mean |coefficient| per feature (one sign, in every seed) and the main
-# drivers expected. The rule: 3 x the median of the others, at least 10% of the largest,
-# and at least 5 features.
+# ── the main-driver rule: edge cases ─────────────────────────────────────────
+# Each case: the mean |coefficient| per feature (the same in both seeds, one sign) and the
+# main drivers expected. The rule: at least 10% of the total weight, a direction that holds
+# over the seeds, and at least 5 features. The properties R1-R8 are in
+# test_main_driver_properties.py.
 
 EDGE_CASES = {
     "four_features_are_too_few": ([5.0, 0.1, 0.1, 0.1], []),
     "five_features_are_enough": ([5.0, 0.1, 0.1, 0.1, 0.1], [0]),
-    "tiny_next_to_zeros_is_below_the_floor": ([5.0, 0.001, 0.0, 0.0, 0.0], [0]),
-    "a_large_one_among_zeros_stands_out": ([5.0, 0.0, 0.0, 0.0, 0.0], [0]),
+    "tiny_next_to_zeros": ([5.0, 0.001, 0.0, 0.0, 0.0], [0]),
+    "a_large_one_among_zeros": ([5.0, 0.0, 0.0, 0.0, 0.0], [0]),
     "two_large_of_six": ([3.3, 2.6, 0.15, 0.1, 0.12, 0.11], [0, 1]),
     "three_large_of_six": ([3.0, 2.8, 2.6, 0.1, 0.1, 0.1], [0, 1, 2]),
-    "all_equal_none_stands_out": ([1.0, 1.0, 1.0, 1.0, 1.0], []),
-    "just_below_three_times": ([0.29, 0.1, 0.1, 0.1, 0.1], []),
-    "exactly_three_times": ([0.3, 0.1, 0.1, 0.1, 0.1], [0]),
+    "three_equal_large_of_five": ([1.0, 1.0, 1.0, 0.1, 0.1], [0, 1, 2]),
+    # with few features, equal ones each carry a large share: all are named (a deliberate limit)
+    "five_equal": ([1.0, 1.0, 1.0, 1.0, 1.0], [0, 1, 2, 3, 4]),
+    "just_below_the_share": ([5.0, 4.0, 0.999, 0.001, 0.0], [0, 1]),
+    "exactly_on_the_share": ([5.0, 4.0, 1.0, 0.0, 0.0], [0, 1, 2]),
     "all_zero": ([0.0, 0.0, 0.0, 0.0, 0.0], []),
+    "seven_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1.0, 0.05, 0.04, 0.03, 0.02, 0.02, 0.02], list(range(7))),
+    # many similar large features dilute each share: the smaller ones fall below 10% (a deliberate limit)
+    "nine_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.07, 1.05, 1.04, 1.03, .03, .03, .03, .03], list(range(8))),
+    "thirteen_equal": ([1.0] * 13, []),
+    # the real Simple Multistep sizes (rounded): three drivers, then a smooth tail
+    "multistep_like": ([.422, .401, .192, .08, .071, .06, .05, .045, .04, .035, .03, .025, .02], [0, 1, 2]),
 }
-EDGE_NAMES = ["rainfall", "population", "mean_relative_humidity", "mean_temperature", "soil_moisture", "wind_speed"]
 
 
 @pytest.mark.parametrize("case", EDGE_CASES)
 def test_main_driver_rule_edge_cases(case):
     sizes, expected = EDGE_CASES[case]
-    weights = [(EDGE_NAMES[i], -size) for i, size in enumerate(sizes)]
+    names = [f"x{i}" for i in range(len(sizes))]
+    weights = [(names[i], -size) for i, size in enumerate(sizes)]
     summaries = xai.summarize_features(result_of(weights, weights))
-    found = sorted(EDGE_NAMES.index(s.weight.input) for s in summaries if s.is_main_driver)
-    assert found == expected
+    assert sorted(names.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
+
+
+def test_a_steady_feature_below_large_flipping_ones_is_not_a_main_driver():
+    sizes = [5.0, 5.0, 5.0, 5.0, 0.1]
+    seed_1 = [(f"x{i}", -size) for i, size in enumerate(sizes)]
+    seed_2 = [(f"x{i}", size if i < 4 else -size) for i, size in enumerate(sizes)]
+    assert not any(s.is_main_driver for s in xai.summarize_features(result_of(seed_1, seed_2)))
 
 
 def test_too_few_features_replaces_the_judging_caveats():
@@ -528,27 +549,14 @@ def test_mean_temperature_keeps_its_qualifier_next_to_another_temperature():
 
 # ── fourth review (PR 21) ─────────────────────────────────────────────────────
 
-EDGE_CASES_2 = {
-    # a model leaning on 7 of 13 features: the baseline is the smaller half, so they stand out
-    "seven_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1.0, 0.05, 0.04, 0.03, 0.02, 0.02, 0.02], list(range(7))),
-}
-NAMES_13 = [f"x{i}" for i in range(13)]
-
-
-@pytest.mark.parametrize("case", EDGE_CASES_2)
-def test_main_driver_rule_more_edge_cases(case):
-    sizes, expected = EDGE_CASES_2[case]
-    weights = [(NAMES_13[i], -size) for i, size in enumerate(sizes)]
-    summaries = xai.summarize_features(result_of(weights, weights))
-    assert sorted(NAMES_13.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
-
-
-def test_a_flipping_large_feature_does_not_set_the_floor():
+def test_a_large_flipping_feature_still_counts_in_the_total():
+    """Its direction is unknown, but it carries most of the weight: rainfall's share is too small."""
     flip = [("disease_cases_lag_3", 2.0)], [("disease_cases_lag_3", -2.0)]
     rest = [("rainfall", -0.15), ("population", 0.02), ("mean_relative_humidity", 0.02), ("disease_cases_lag_1", 0.02),
             ("mean_temperature", 0.02)]
     facts = build_xai_facts(result_of(flip[0] + rest, flip[1] + rest), EPI)
-    assert drivers(facts) == [("rainfall", "down")]
+    assert drivers(facts) == []
+    assert "no_main_driver" in facts["caveats"]
 
 
 @pytest.mark.parametrize("audience", AUDIENCES)
@@ -567,29 +575,6 @@ def test_the_unused_inputs_sentence_allows_several_drivers():
 
 # ── fifth review (PR 21) ──────────────────────────────────────────────────────
 
-EDGE_CASES_3 = {
-    # many large features: no tipping point
-    "nine_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.07, 1.05, 1.04, 1.03, .03, .03, .03, .03], list(range(9))),
-    "ten_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.07, 1.05, 1.04, 1.03, 1.03, .03, .03, .03], list(range(10))),
-    # the rest needs at least 3 features: with 12 of 13 large, nothing stands out
-    "twelve_large_of_thirteen": ([1.3] * 12 + [.03], []),
-    # the real Simple Multistep sizes (rounded): three drivers, then a smooth tail
-    "multistep_like": ([.422, .401, .192, .08, .071, .06, .05, .045, .04, .035, .03, .025, .02], [0, 1, 2]),
-    # a steady feature below large flipping ones is not a driver
-    "steady_below_flipping": ([5.0, 5.0, 5.0, 5.0, 0.1], []),
-}
-
-
-@pytest.mark.parametrize("case", EDGE_CASES_3)
-def test_main_driver_rule_edge_cases_without_a_tipping_point(case):
-    sizes, expected = EDGE_CASES_3[case]
-    names = [f"x{i}" for i in range(len(sizes))]
-    flips = {"steady_below_flipping": {0, 1, 2, 3}}.get(case, set())
-    seed_1 = [(names[i], -size) for i, size in enumerate(sizes)]
-    seed_2 = [(names[i], size if i in flips else -size) for i, size in enumerate(sizes)]
-    summaries = xai.summarize_features(result_of(seed_1, seed_2))
-    assert sorted(names.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
-
 
 def test_a_name_clash_among_main_drivers_is_caught_for_every_audience():
     weights = [("rainfall_fut_1", 3.0), ("rainfall_in_forecast_period_1", 3.0), *SMALL]
@@ -606,23 +591,45 @@ def test_caveat_sentences_hold_for_one_or_several(code, audience):
 
 
 def test_the_no_driver_sentence_covers_a_large_input_whose_direction_changes():
-    assert "same direction" in CAVEAT_TEXTS["no_main_driver"][DHO]
+    assert "consistent in direction" in CAVEAT_TEXTS["no_main_driver"][DHO]
     assert "consistently" in CAVEAT_TEXTS["no_main_driver"][DM]
 
 
 # ── sixth review (PR 21) ──────────────────────────────────────────────────────
 
 
-def test_the_target_counts_as_declared():
-    """chap-core's template lists covariates only: recent cases must not get a caution."""
-    result = make_lime_result("multistep", features_used_by_model=["rainfall", "mean_temperature"],
-                              target="disease_cases")
+@pytest.mark.parametrize("declared,expected", [
+    (["rainfall", "mean_temperature", "disease_cases"], True),   # A: the model lists its case history
+    (["rainfall", "mean_temperature"], None),                    # B: not listed: not known
+    (None, None),                                                # C: the model lists no inputs
+])
+def test_whether_the_model_reads_its_case_history(declared, expected):
+    """chap-core's template lists covariates only, so an unlisted target is "not known"."""
+    result = make_lime_result("multistep", features_used_by_model=declared, target="disease_cases")
     facts = build_xai_facts(result, DHO)
-    assert facts["main_drivers"][0]["declared_by_model"] is True
+    assert facts["main_drivers"][0]["declared_by_model"] is expected
     assert "unused_inputs_weighted" not in facts["caveats"]
-    # without the target, the old behaviour: the case history counts as not declared
-    no_target = make_lime_result("multistep", features_used_by_model=["rainfall", "mean_temperature"])
-    assert build_xai_facts(no_target, DHO)["main_drivers"][0]["declared_by_model"] is False
+    assert "declared_inputs_not_explained" not in facts["caveats"]
+
+
+def test_without_a_target_name_the_case_history_is_an_undeclared_input():
+    """Row D: the case history cannot be told apart from any other input."""
+    result = make_lime_result("multistep", features_used_by_model=["rainfall", "mean_temperature"])
+    facts = build_xai_facts(result, DHO)
+    assert facts["main_drivers"][0]["declared_by_model"] is False
+    assert "unused_inputs_weighted" in facts["caveats"]
+
+
+def test_an_undeclared_covariate_driver_still_gets_the_caveat_with_a_target():
+    result = make_lime_result("minimalist", features_used_by_model=["rainfall"], target="disease_cases")
+    assert "unused_inputs_weighted" in codes(result)
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_one_run_is_not_judged(audience):
+    facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL]), audience)
+    assert facts["main_drivers"] is None and facts["n_unreliable_inputs"] is None
+    assert facts["caveats"] == ["single_forecast", "not_causal", "single_run"]
 
 
 def test_a_tiny_feature_next_to_a_flipping_giant_is_not_a_main_driver():
@@ -633,17 +640,8 @@ def test_a_tiny_feature_next_to_a_flipping_giant_is_not_a_main_driver():
         assert build_xai_facts(result_of(seed_1, seed_2), audience)["main_drivers"] == []
 
 
-@pytest.mark.parametrize("sizes,expected", [
-    ([1.0, 0.9, 0.8, 0.7, 0.2], []),        # the rest would be one feature
-    ([1.0, 0.9, 0.1, 0.1, 0.1], [0, 1]),    # a rest of three is enough
-])
-def test_the_rest_has_at_least_three_features(sizes, expected):
-    names = [f"x{i}" for i in range(len(sizes))]
-    weights = [(names[i], -size) for i, size in enumerate(sizes)]
-    summaries = xai.summarize_features(result_of(weights, weights))
-    assert sorted(names.index(s.weight.input) for s in summaries if s.is_main_driver) == expected
-
-
 @pytest.mark.parametrize("audience", [EPI, DHO])
-def test_the_unreliable_sentence_covers_features_that_did_not_stand_out(audience):
-    assert "stand out" in CAVEAT_TEXTS["unreliable_inputs"][audience]
+def test_the_unreliable_sentence_covers_small_and_unsteady_features(audience):
+    text = CAVEAT_TEXTS["unreliable_inputs"][audience]
+    assert "small" in text or "share" in text
+    assert "consistent" in text or "direction" in text
