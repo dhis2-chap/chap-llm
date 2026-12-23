@@ -376,10 +376,25 @@ def test_none_switches_the_target_off_even_when_the_files_declare_one(tmp_path):
 
 @pytest.mark.parametrize("declares,match", [
     (["disease_cases"], "model_declares must be an object"),
-    ({"target": 3}, "model_declares.target must be a string"),
+    ({"target": 3}, "model_declares.target must be a non-empty string"),
 ])
 def test_a_malformed_model_declares_names_the_file(tmp_path, declares, match):
     folder = copy_seeds(tmp_path)
     edit_seed(folder, 0, model_declares=declares)
     with pytest.raises(ValueError, match=f"seed_0.json: {match}"):
+        load_xai(folder)
+
+
+def test_files_with_and_without_a_target_disagree(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(1, 5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    with pytest.raises(ValueError, match="disagree on the model's target"):
+        load_xai(folder)
+
+
+def test_an_empty_target_names_the_file(tmp_path):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares={"target": " "})
+    with pytest.raises(ValueError, match="seed_0.json: model_declares.target must be a non-empty string"):
         load_xai(folder)

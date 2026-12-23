@@ -385,13 +385,23 @@ def test_one_run_gets_the_single_run_caveat():
     assert "single_run" not in codes(result_of([("rainfall", -1.0), *SMALL], [("rainfall", -1.0), *SMALL]))
 
 
-def test_a_feature_among_features_without_weight_is_a_main_driver():
-    """The others' median is 0: rainfall is the only input with weight, so it stands out."""
+def test_features_without_weight_do_not_count_towards_the_minimum():
+    """Padding with zeros never makes a result judgeable: rainfall alone is too few."""
     zeros = [(name, 0.0) for name, _ in SMALL]
     weights = [("rainfall", -5.0), *zeros]
     facts = build_xai_facts(result_of(weights, weights), EPI)
+    assert facts["main_drivers"] is None
+    assert "too_few_features" in facts["caveats"]
+    four = [("rainfall", -5.0), *SMALL[:3]]
+    padded = [*four, ("soil_moisture", 0.0)]
+    assert build_xai_facts(result_of(padded, padded), EPI)["main_drivers"] is None
+
+
+def test_a_feature_among_features_without_weight_is_a_main_driver():
+    """Five features with weight are enough; zeros next to them change nothing."""
+    weights = [("rainfall", -5.0), *SMALL, ("soil_moisture", 0.0)]
+    facts = build_xai_facts(result_of(weights, weights), EPI)
     assert drivers(facts) == [("rainfall", "down")]
-    assert "no_main_driver" not in facts["caveats"]
 
 
 def test_each_driver_says_whether_the_model_declares_its_input():
@@ -419,7 +429,7 @@ def test_the_weak_fit_sentence_does_not_claim_main_drivers(audience):
 
 
 def test_large_features_do_not_raise_their_own_bar():
-    """Half the features are large: each is compared with the others, not with itself."""
+    """Two of six features carry nearly all the weight; the small ones are about 2% each."""
     weights = [("rainfall", -3.3), ("mean_temperature", -2.6), ("population", 0.15), ("mean_relative_humidity", 0.1),
                ("disease_cases_lag_1", 0.12), ("disease_cases_lag_3", 0.11)]
     facts = build_xai_facts(result_of(weights, weights), EPI)
@@ -489,15 +499,16 @@ def test_a_feature_summary_can_be_hashed():
 EDGE_CASES = {
     "four_features_are_too_few": ([5.0, 0.1, 0.1, 0.1], []),
     "five_features_are_enough": ([5.0, 0.1, 0.1, 0.1, 0.1], [0]),
-    "tiny_next_to_zeros": ([5.0, 0.001, 0.0, 0.0, 0.0], [0]),
-    "a_large_one_among_zeros": ([5.0, 0.0, 0.0, 0.0, 0.0], [0]),
+    # features that are 0 do not count towards the minimum of 5
+    "tiny_next_to_zeros": ([5.0, 0.001, 0.0, 0.0, 0.0], []),
+    "a_large_one_among_zeros": ([5.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.1], [0]),
     "two_large_of_six": ([3.3, 2.6, 0.15, 0.1, 0.12, 0.11], [0, 1]),
     "three_large_of_six": ([3.0, 2.8, 2.6, 0.1, 0.1, 0.1], [0, 1, 2]),
     "three_equal_large_of_five": ([1.0, 1.0, 1.0, 0.1, 0.1], [0, 1, 2]),
     # with few features, equal ones each carry a large share: all are named (a deliberate limit)
     "five_equal": ([1.0, 1.0, 1.0, 1.0, 1.0], [0, 1, 2, 3, 4]),
-    "just_below_the_share": ([5.0, 4.0, 0.999, 0.001, 0.0], [0, 1]),
-    "exactly_on_the_share": ([5.0, 4.0, 1.0, 0.0, 0.0], [0, 1, 2]),
+    "just_below_the_share": ([5.0, 3.0, 0.999, 0.001, 0.5, 0.5], [0, 1]),
+    "exactly_on_the_share": ([5.0, 3.0, 1.0, 0.0, 0.5, 0.5], [0, 1, 2]),
     "all_zero": ([0.0, 0.0, 0.0, 0.0, 0.0], []),
     "seven_large_of_thirteen": ([1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1.0, 0.05, 0.04, 0.03, 0.02, 0.02, 0.02], list(range(7))),
     # many similar large features dilute each share: the smaller ones fall below 10% (a deliberate limit)
@@ -625,6 +636,12 @@ def test_an_undeclared_covariate_driver_still_gets_the_caveat_with_a_target():
     assert "unused_inputs_weighted" in codes(result)
 
 
+def test_a_feature_summary_says_none_when_nothing_was_judged():
+    """Not judged is not "not a main driver" (CLAUDE.md: Optional, never a falsy value)."""
+    summaries = xai.summarize_features(result_of([("rainfall", -1.0), *SMALL]))
+    assert {s.is_main_driver for s in summaries} == {None}
+
+
 @pytest.mark.parametrize("audience", AUDIENCES)
 def test_one_run_is_not_judged(audience):
     facts = build_xai_facts(result_of([("rainfall", -1.0), *SMALL]), audience)
@@ -633,7 +650,7 @@ def test_one_run_is_not_judged(audience):
 
 
 def test_a_tiny_feature_next_to_a_flipping_giant_is_not_a_main_driver():
-    zeros = [("mean_relative_humidity", 0.0), ("mean_temperature", 0.0), ("disease_cases_lag_1", 0.0)]
+    zeros = [("mean_relative_humidity", 0.0005), ("mean_temperature", 0.0005), ("disease_cases_lag_1", 0.0005)]
     seed_1 = [("rainfall", 5.0), ("population", -0.001), *zeros]
     seed_2 = [("rainfall", -5.0), ("population", -0.001), *zeros]
     for audience in AUDIENCES:

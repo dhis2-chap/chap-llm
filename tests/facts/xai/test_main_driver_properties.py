@@ -43,7 +43,19 @@ def drivers(table) -> set[str]:
     return {s.weight.feature for s in xai.summarize_features(result(table)) if s.is_main_driver}
 
 
-PROPERTY = settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+# derandomize: the same examples on every run, so CI cannot fail by chance; a failure found
+# once is pinned with @example below.
+PROPERTY = settings(max_examples=1000, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+
+# Found by the PR 21 review: with a Benjamini-Hochberg adjustment over the features over the
+# share, doubling x0 pushed x1 below the share and made x0 a non-driver.
+R5_REVIEW_CASE = {
+    "x0": [0.5, 0.5, 0.8, 0.8, 2.0],
+    "x1": [0.25] * 5,
+    "x2": [0.83, -0.83, 0.83, -0.83, 0.83],
+    "x3": [0.01] * 5,
+    "x4": [0.01] * 5,
+}
 
 
 @PROPERTY
@@ -84,16 +96,22 @@ def test_r4_scale_does_not_matter(table, factor):
     assert drivers(scaled) == drivers(table)
 
 
+def _check_r5(table, driver, factor):
+    if driver in drivers(table):
+        grown = {**table, driver: [factor * c for c in table[driver]]}
+        assert driver in drivers(grown)
+
+
 @PROPERTY
 @given(coefficient_table(), st.data(), st.sampled_from([2.0, 4.0, 16.0]))
 def test_r5_bigger_never_hurts(table, data, factor):
     """R5: making a driver larger in every seed, everything else fixed, keeps it a driver."""
-    found = drivers(table)
-    if not found:
-        return
-    driver = data.draw(st.sampled_from(sorted(found)))
-    grown = {**table, driver: [factor * c for c in table[driver]]}
-    assert driver in drivers(grown)
+    _check_r5(table, data.draw(st.sampled_from(sorted(table))), factor)
+
+
+def test_r5_the_review_case():
+    assert "x0" in drivers(R5_REVIEW_CASE)
+    _check_r5(R5_REVIEW_CASE, "x0", 2.0)
 
 
 @PROPERTY
@@ -119,7 +137,7 @@ def test_r7_a_driver_keeps_its_sign_in_every_seed(table):
     coefficient_table(min_seeds=1, max_seeds=xai.t.MIN_RUNS - 1),
 ))
 def test_r8_too_few_features_or_seeds_are_not_judged(table):
-    """R8: with too few features or seeds, main_drivers is None (not judged), never []."""
+    """R8: with too few features with weight or seeds, main_drivers is None (not judged), never []."""
     facts = build_xai_facts(result(table), "epidemiologist")
     assert facts["main_drivers"] is None
     assert facts["n_unreliable_inputs"] is None and facts["unreliable_features"] is None

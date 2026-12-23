@@ -19,7 +19,7 @@ from math import fsum, isnan
 from statistics import mean, median
 from typing import Any, Optional
 
-from scipy.stats import false_discovery_control, ttest_1samp
+from scipy.stats import ttest_1samp
 
 from chap_llm.contracts.audience import Audience, validate_audience
 from chap_llm.contracts.xai import FeatureWeight, LimeResult, SegmentSpan
@@ -131,12 +131,13 @@ def plain_name(
 @dataclass(frozen=True, eq=False)  # compared and hashed by identity: FeatureWeight is not hashable
 class FeatureSummary:
     """One feature over all seeds: its parts, its mean |coefficient| and its direction
-    ("up", "down", or None when the seeds do not all agree or a coefficient is 0)."""
+    ("up", "down", or None when the seeds do not all agree or a coefficient is 0).
+    ``is_main_driver`` is None when nothing was judged (see ``drivers_judged``)."""
 
     weight: FeatureWeight          # the parts (coefficient from the first seed; not used)
     mean_abs: float
     direction: Optional[str]
-    is_main_driver: bool
+    is_main_driver: Optional[bool]
 
 
 def _direction(coefficients: list[float]) -> Optional[str]:
@@ -147,10 +148,16 @@ def _direction(coefficients: list[float]) -> Optional[str]:
     return None  # the sign flips, or a coefficient is 0 (no direction)
 
 
+def n_weighted_features(result: LimeResult) -> int:
+    """The features with weight in at least one seed. A feature that is 0 in every seed
+    does not count, so padding with zeros never makes a result judgeable."""
+    return len({w.feature for run in result.runs for w in run.weights if w.coefficient != 0})
+
+
 def drivers_judged(result: LimeResult) -> bool:
     """Whether main drivers are judged at all: there are at least ``MIN_FEATURES`` features
-    and ``MIN_RUNS`` seeds (the test needs more than one seed)."""
-    return len(result.runs[0].weights) >= t.MIN_FEATURES and len(result.runs) >= t.MIN_RUNS
+    with weight and ``MIN_RUNS`` seeds (the test needs more than one seed)."""
+    return n_weighted_features(result) >= t.MIN_FEATURES and len(result.runs) >= t.MIN_RUNS
 
 
 def summarize_features(result: LimeResult) -> list[FeatureSummary]:
@@ -160,15 +167,18 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
 
     - it carries at least ``MAIN_DRIVER_SHARE`` of the total weight (its mean |coefficient|
       over the seeds divided by the sum over all features);
-    - its direction holds over the seeds: the same sign in every seed, and a one-sample
-      t-test of its coefficients against 0 is below ``DRIVER_TEST_LEVEL`` after a
-      Benjamini-Hochberg adjustment over the features over the share.
+    - its direction holds over the seeds: the same sign in every seed, and a two-sided
+      one-sample t-test of its coefficients against 0 is below ``DRIVER_TEST_LEVEL``. Each
+      feature is tested on its own (no adjustment over a group): an adjustment over the
+      features over the share would let one driver's growth push another feature below
+      the share and so change this one's adjusted p-value.
 
     The first says how big a feature is, the second how sure we are. Both depend only on
     the feature's own numbers and the total, so equal features are always treated alike,
     and neither the order, the names, the scale nor a feature with weight 0 changes the
     result. The rule runs per feature, so each history segment is judged on its own.
-    Nothing is judged without ``MIN_FEATURES`` features and ``MIN_RUNS`` seeds.
+    Nothing is judged without ``MIN_FEATURES`` features with weight and ``MIN_RUNS`` seeds;
+    then ``is_main_driver`` is None for every feature.
     """
     coefficients: dict[str, list[float]] = {}
     parts: dict[str, FeatureWeight] = {}
@@ -179,13 +189,14 @@ def summarize_features(result: LimeResult) -> list[FeatureSummary]:
     mean_abs = {feature: mean(abs(c) for c in cs) for feature, cs in coefficients.items()}
     directions = {feature: _direction(cs) for feature, cs in coefficients.items()}
     order = sorted(mean_abs, key=lambda f: (-mean_abs[f], f))  # ties keep a fixed order: by name
-    drivers = _main_drivers(coefficients, mean_abs, directions) if drivers_judged(result) else set()
+    judged = drivers_judged(result)
+    drivers = _main_drivers(coefficients, mean_abs, directions) if judged else set()
     return [
         FeatureSummary(
             weight=parts[feature],
             mean_abs=mean_abs[feature],
             direction=directions[feature],
-            is_main_driver=feature in drivers,
+            is_main_driver=(feature in drivers) if judged else None,
         )
         for feature in order
     ]
@@ -197,13 +208,11 @@ def _main_drivers(
     total = fsum(mean_abs.values())  # exact, so the order of the features cannot change it
     if total == 0:
         return set()
-    large = sorted(f for f in mean_abs if mean_abs[f] >= t.MAIN_DRIVER_SHARE * total * (1 - _REL_TOL))
-    if not large:
-        return set()
-    adjusted = false_discovery_control([_p_value(coefficients[f]) for f in large])
     return {
-        f for f, p in zip(large, adjusted, strict=True)
-        if p < t.DRIVER_TEST_LEVEL and directions[f] is not None
+        f for f in mean_abs
+        if mean_abs[f] >= t.MAIN_DRIVER_SHARE * total * (1 - _REL_TOL)
+        and directions[f] is not None
+        and _p_value(coefficients[f]) < t.DRIVER_TEST_LEVEL
     }
 
 
@@ -271,7 +280,7 @@ def _caveats(
     codes = ["single_forecast", "not_causal"]
     if len(result.runs) < t.MIN_RUNS:
         codes.append("single_run")
-    if len(summaries) < t.MIN_FEATURES:
+    if n_weighted_features(result) < t.MIN_FEATURES:
         codes.append("too_few_features")
     if drivers_judged(result):
         # when nothing was judged, none is "unreliable" and none failed to stand out
@@ -298,8 +307,8 @@ def build_xai_facts(result: LimeResult, audience: str) -> dict[str, Any]:
     """Judge a LIME result and select the facts the given audience needs.
 
     The returned dict is JSON-serializable and is what goes into both the prompt and
-    ``ExplanationResponse.source_facts``. ``unreliable_inputs`` and the R² are for the
-    epidemiologist only.
+    ``ExplanationResponse.source_facts``. ``n_unreliable``, ``unreliable_features`` and the
+    R² are for the epidemiologist only; ``n_unreliable_inputs`` is for every audience.
     """
     aud: Audience = validate_audience(audience)
     summaries = summarize_features(result)

@@ -183,19 +183,19 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 def _declared_target(records: list[dict[str, Any]]) -> Optional[str]:
-    """The target the model template declares, as the run script stores it."""
+    """The target the model template declares, as the run script stores it. Every file must
+    agree, and a file without one disagrees with a file that has one."""
     targets = set()
     for r in records:
         declares = r.get("model_declares")
         if declares is not None and not isinstance(declares, dict):
             raise ValueError(f"seed_{r['seed']}.json: model_declares must be an object, not {type(declares).__name__}.")
         target = (declares or {}).get("target")
-        if target is not None and not isinstance(target, str):
-            raise ValueError(f"seed_{r['seed']}.json: model_declares.target must be a string.")
+        if target is not None and (not isinstance(target, str) or not target.strip()):
+            raise ValueError(f"seed_{r['seed']}.json: model_declares.target must be a non-empty string.")
         targets.add(target)
-    targets -= {None}
     if len(targets) > 1:
-        raise ValueError(f"The seed files disagree on the model's target: {sorted(targets)}.")
+        raise ValueError(f"The seed files disagree on the model's target: {sorted(str(t) for t in targets)}.")
     return next(iter(targets), None)
 
 

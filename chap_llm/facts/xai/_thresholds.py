@@ -18,11 +18,14 @@ ours only until the expert group decides it. Each one says what we chose and why
 MAIN_DRIVER_SHARE = 0.10
 
 # A feature over the share is a main driver only if its direction holds over the seeds:
-# a one-sample t-test of its coefficients against 0, with the p-values adjusted
-# (Benjamini-Hochberg) over the features over the share only, below this level.
-# Chosen: 0.05, the usual level; adjusting over those features only, because the features
-# below the share are never named, so testing them would only make the test stricter.
-# TODO(expert group): decide the level and which features the adjustment covers.
+# a two-sided one-sample t-test of its coefficients against 0, below this level, each
+# feature on its own. Chosen: 0.05, the usual level, without an adjustment for testing
+# several features: at most 1 / MAIN_DRIVER_SHARE features can pass the share, and the sign
+# must also be the same in every seed. An adjustment over the features over the share would
+# break "a larger driver stays a driver" (one driver's growth changes the group); one over
+# every feature with weight keeps it but, with 5 seeds, drops recent cases in the
+# multistep runs (up in every seed, p = 0.03).
+# TODO(expert group): decide the level, and whether to adjust over every feature with weight.
 DRIVER_TEST_LEVEL = 0.05
 
 # With fewer seeds than this the test cannot be computed, so no main driver is named
@@ -30,7 +33,8 @@ DRIVER_TEST_LEVEL = 0.05
 # TODO(expert group): decide whether 2 seeds are enough.
 MIN_RUNS = 2
 
-# With fewer features than this, a share says too little about what stands out, so no main
+# With fewer features with weight than this (a feature that is 0 in every seed does not
+# count), a share says too little about what stands out, so no main
 # driver is named (caveat too_few_features). Real runs have 10 or more: the history alone is
 # split into ``granularity`` segments.
 # TODO(expert group): decide the minimum.
