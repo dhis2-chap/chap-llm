@@ -95,6 +95,8 @@ KNOWN_GAPS = {
     "reversed_with_mixed_words": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall increased the forecast, lowering the chance of none."),
     # a general rule in the world, without a causal word
     "general_rule": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. More rain means fewer cases."),
+    # a causal claim with "drives", the word for the main drivers
+    "drives_dengue": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Rainfall drives dengue."),
     # a number written as a word
     "number_in_words": ("multistep", "epidemiologist", "The other 11 inputs", "The other twelve inputs"),
 }
@@ -566,7 +568,7 @@ def test_causal_methods_and_the_signal_are_not_causal_claims(text):
     assert check_causal(summary(text), MINI) == []
 
 
-@pytest.mark.parametrize("text", ["Rainfall causes outbreaks.", "Causation is clear: rainfall drives dengue.", "Rainfall triggered the outbreak."])
+@pytest.mark.parametrize("text", ["Rainfall causes outbreaks.", "Rainfall triggered the outbreak."])
 def test_causal_claims_are_still_caught(text):
     assert check_causal(summary(text), MINI) != []
 
@@ -619,3 +621,38 @@ def test_the_shape_of_a_causal_claim_is_caught(text):
 ])
 def test_a_hypothetical_fit_is_not_a_contradiction(example, text):
     assert check_certainty(summary(text), xai_facts(example, "decision_maker"), "decision_maker") == []
+
+
+# fifth high review: a not-reliable input only counts as what moves the forecast
+@pytest.mark.parametrize("text", [
+    "Rainfall pushed the forecast down, and humidity carried little weight.",
+    "Temperature pushed it down, with population among the inputs that had no reliable effect.",
+])
+def test_a_not_reliable_input_named_without_a_direction_passes(text):
+    assert check_directions(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Rainfall and population pushed the forecast down.",
+    "Rainfall pushed the forecast down, and population pushed it down as well.",
+    "The forecast was pushed up by population.",
+])
+def test_a_not_reliable_input_moving_the_forecast_is_caught(text):
+    assert check_directions(summary(text), MULTI) == [
+        "summary: an input whose effect the facts call not reliable is given a direction."
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "This shows what the model relied on; it says little about what drives dengue.",
+    "Rainfall drove down expected dengue cases.",
+    "It does not show which leads to outbreaks.",
+    "It is unclear what leads to outbreaks here.",
+])
+def test_what_drives_or_leads_to_is_not_a_causal_claim(text):
+    assert check_causal(summary(text), MINI) == []
+
+
+def test_a_world_link_is_still_caught():
+    assert check_causal(summary("Rainfall leads to outbreaks."), MINI) != []
+    assert check_causal(summary("Because of rainfall, outbreaks are less likely."), MINI) != []

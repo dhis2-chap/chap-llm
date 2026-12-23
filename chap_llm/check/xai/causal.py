@@ -14,7 +14,7 @@ looks for the claim, not for the denial. A claim is a sentence that
   cause ("rainfall is a cause of outbreaks"), or gives it a causal effect ("rainfall has a
   causal effect on dengue", "is causally linked to");
 - links something to the disease in the world ("because of", "due to", "leads to",
-  "results in", "triggers", "drives", "is responsible for", next to "outbreaks", "transmission",
+  "results in", "triggers", "is responsible for"; not after "what" or "which"), next to "outbreaks", "transmission",
   "dengue", ...), with no negation and no word about the model, the forecast or its
   signal ("an outbreak signal is less likely to be triggered" is about the signal):
   "because of rainfall, outbreaks are less likely". "The model's forecast of dengue is
@@ -24,7 +24,8 @@ Either way, a sentence with a negation, a contrast ("rather than", "as opposed t
 "unlike", "nothing", "non-causal") or a hedge (``text.HEDGE``: "would", "whether",
 "if", "unwarranted", ...) is skipped.
 
-What it does not catch: a causal claim in other words ("rain brings dengue"), a
+What it does not catch: a causal claim in other words ("rain brings dengue", "rainfall
+drives dengue": "drives" is left out, since it is the word for the main drivers), a
 negation or hedge that does not apply to the cause ("rainfall causes outbreaks, not
 cases"). Skipping such sentences keeps the check from failing a correct reply; the eval
 harness judges the wording.
@@ -54,9 +55,11 @@ _CONTRAST = re.compile(
     r"\bnot the same as\b|\bnothing\b|\bnon-?\s*caus",
     re.IGNORECASE,
 )
+# Not after "what" or "which": "what leads to outbreaks" is a question, not a claim. Not
+# "drives": it is the word for the model's main drivers ("rainfall drove the forecast down").
 _LINK = re.compile(
-    r"\b(?:because of|due to|leads? to|led to|leading to|results? in|resulted in|resulting in|"
-    r"triggers?|triggered|responsible for|drives?|drove|driving)\b",
+    r"(?<!\bwhat )(?<!\bwhich )\b(?:because of|due to|leads? to|led to|leading to|results? in|resulted in|resulting in|"
+    r"triggers?|triggered|responsible for)\b",
     re.IGNORECASE,
 )
 _WORLD = re.compile(

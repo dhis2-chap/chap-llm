@@ -21,8 +21,10 @@ code, says it (see ``certainty.py`` for the requirements left to the caveats).
 
 ``check_directions`` reports, for one clause (a sentence, split at "while", "but", ";"):
 - a main driver given the opposite direction to the facts;
-- a not-reliable input given a direction (code found its direction not reliable), not
-  counting "<input> of <Place>" ("for the population of Bokeo").
+- a not-reliable input given a direction (code found its direction not reliable): only as
+  what moves the forecast ("population pushed it up", "pushed up by population"), so
+  "rainfall pushed it down, and humidity carried little weight" and "for the population
+  of Bokeo" are not.
 
 The rule: the check may miss a problem, but must never reject a correct reply. Free text
 has endless wordings, so a missed wording goes to the list below and to the eval harness
@@ -146,6 +148,23 @@ def _moved_by(clause: str, group: frozenset[str]) -> bool:
     return bool(re.search(subject, clause, re.IGNORECASE) or re.search(agent, clause, re.IGNORECASE))
 
 
+def _movers(clause: str) -> list[str]:
+    """The parts of a clause that can name what moves the forecast: the words before each
+    moving verb (back to the previous one), and the words after "by" that follows one.
+    "Rainfall pushed it down, and humidity carried little weight" gives only "Rainfall"."""
+    verbs = list(re.finditer(rf"\b{_MOVES}\b", clause, re.IGNORECASE))
+    parts, start = [], 0
+    for verb in verbs:
+        parts.append(clause[start:verb.start()])
+        start = verb.end()
+    for verb, after in zip(verbs, [*verbs[1:], None]):
+        rest = clause[verb.end():after.start() if after else len(clause)]
+        by = re.search(r"\bby\b", rest, re.IGNORECASE)
+        if by:
+            parts.append(rest[by.end():])
+    return parts
+
+
 def _readable(clause: str) -> bool:
     return not NEGATION.search(clause) and not _UNSTABLE.search(clause)
 
@@ -201,7 +220,8 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
                     reversed_found = True
             # checked on its own: "rainfall and population pushed it down" gives population
             # a direction even though rainfall's is right
-            if any(u.named_in(_OF_A_PLACE.sub(" ", clause)) for u in unreliable):
+            movers = _movers(_OF_A_PLACE.sub(" ", clause))
+            if any(u.named_in(part) for u in unreliable for part in movers):
                 unreliable_found = True
         if reversed_found:
             problems.append(f"{where}: a main driver is given the opposite direction to the facts.")
