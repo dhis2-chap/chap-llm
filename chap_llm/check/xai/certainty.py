@@ -40,13 +40,14 @@ _PARTIAL = re.compile(r"\b(?:weak|weakly|partial|partially|partly|incomplete|lim
 _GOOD_FIT = re.compile(r"\b(?:good|strong|close|excellent|high|tight)\s+(?:fit|match)\b", re.IGNORECASE)
 _WEAK_FIT = re.compile(r"\b(?:weak|poor|low|bad|loose)\s+(?:fit|match)\b", re.IGNORECASE)
 
-_RUN_WORDS = r"(?:runs?|seeds?|repetitions?|repeats?|times)\b"
+_RUN_WORDS = r"(?:runs?|seeds?|repetitions?|repeats?|times|draws?)\b"
 
 
 def _runs_said(n: int) -> re.Pattern[str]:
-    """The number of runs, as a digit or word, followed (within two words) by a word for runs."""
+    """The number of runs, as a digit or word, followed (within two words) by a word for
+    runs ("5 random draws"), or joined to it by a hyphen ("a 5-run comparison")."""
     number = rf"(?:{n}|{_SPELLED[n]})" if n in _SPELLED else str(n)
-    pattern = rf"(?<![\d.-])\b{number}\b(?:\s+[^\W\d_]+){{0,2}}?\s+{_RUN_WORDS}"
+    pattern = rf"(?<![\d.-])\b{number}(?:\b(?:\s+[^\W\d_]+){{0,2}}?\s+|-){_RUN_WORDS}"
     if n == 1:
         pattern += r"|\bonce\b|\bsingle run\b"
     return re.compile(pattern, re.IGNORECASE)

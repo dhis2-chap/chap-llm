@@ -33,7 +33,8 @@ have the same direction in the facts, have direction words of one kind only ("up
 runs ("flipped", "varied between runs"). "Higher" and "lower" are not direction words:
 "temperature was higher" is about the input, not the forecast. "Up" and "down" in a
 phrasal verb ("showed up as a driver", "broken down by period") and "raise" about the
-signal ("a signal is raised") are not directions either.
+signal ("a signal is raised") are not directions either, nor is a verb about trust ("the
+weak fit reduces how far rainfall can be trusted", "direction held up over the runs").
 
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,
@@ -71,7 +72,14 @@ _DOWN = re.compile(
 # "up" or "down" that is not a direction: "up to", and phrasal verbs ("showed up as a driver",
 # "picked up", "broken down by period").
 _NOT_A_DIRECTION = re.compile(
-    r"\bup to\b|\b(?:show|pick|set|make|made|end|sum|break|broke|broken|look|come|came|turn)\w*\s+(?:up|down)\b",
+    r"\bup to\b|\b(?:show|pick|set|make|made|end|sum|break|broke|broken|look|come|came|turn|hold|held|keep|kept)\w*"
+    r"\s+(?:up|down)\b",
+    re.IGNORECASE,
+)
+# A verb about how far the explanation can be trusted, not about the forecast: "the weak
+# fit reduces how far cases can be trusted", "lowers confidence in rainfall".
+_ABOUT_TRUST = re.compile(
+    r"\b(?:rais|lower|reduc|increas|decreas|boost|dampen)\w*\b(?=[^.;]*\b(?:trust\w*|confiden\w*|certain\w*|reliab\w*)\b)",
     re.IGNORECASE,
 )
 # "raise a signal", "a signal is raised": about the signal, not the forecast's direction.
@@ -122,7 +130,7 @@ _INPUT_WORDS: tuple[frozenset[str], ...] = tuple(
 
 def direction_in(clause: str) -> str | None:
     """"up" or "down" when the clause has direction words of one kind only, else None."""
-    text = _SIGNAL_RAISED.sub(" ", _NOT_A_DIRECTION.sub(" ", clause))
+    text = _ABOUT_TRUST.sub(" ", _SIGNAL_RAISED.sub(" ", _NOT_A_DIRECTION.sub(" ", clause)))
     up = bool(_UP.search(text))
     down = bool(_DOWN.search(text))
     if up == down:

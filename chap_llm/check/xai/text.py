@@ -41,6 +41,9 @@ _PERIOD = re.compile(r"(?<![\d-])(?:1[89]\d\d|2\d\d\d)(?:-(?:[WS]\d{1,2}|\d{2}(?
 # "forecast period 2", "forecast periods 2 and 3": the step numbers of a split future input
 _FORECAST_PERIODS = re.compile(r"\bforecast\s+periods?\s+(\d+(?:\s*(?:,|and|to|-)\s*\d+)*)", re.IGNORECASE)
 _STEP_RANGE = re.compile(r"(\d+)\s*(?:to|-)\s*(\d+)")
+# A wider range is not expanded (only its two ends count): no forecast has this many
+# steps, and expanding "1 to 999999999" would hang the check.
+MAX_RANGE = 100
 # "soil moisture (2)": the facts number names whose words collide
 _NUMBER = re.compile(r"\((\d+)\)")
 _MONTHS = {name: i for i, names in enumerate([
@@ -90,7 +93,11 @@ def forecast_steps(text: str) -> set[str]:
     for m in _FORECAST_PERIODS.finditer(text):
         listed = m.group(1)
         for a, b in _STEP_RANGE.findall(listed):
-            steps |= {str(n) for n in range(int(a), int(b) + 1)}
+            first, last = int(a), int(b)
+            if 0 <= last - first <= MAX_RANGE:
+                steps |= {str(n) for n in range(first, last + 1)}
+            else:
+                steps |= {a, b}
         steps |= set(re.findall(r"\d+", _STEP_RANGE.sub(" ", listed)))
     return steps
 

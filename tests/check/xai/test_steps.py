@@ -514,3 +514,53 @@ def test_a_longer_driver_name_is_not_a_not_reliable_input(unreliable, driver):
 def test_a_range_of_forecast_periods_names_every_step():
     assert Input.from_name("rainfall in forecast period 3").named_in("Rainfall in forecast periods 2 to 4 pushed it up.")
     assert not Input.from_name("rainfall in forecast period 3").named_in("Rainfall in forecast periods 2 and 4 pushed it up.")
+
+
+# second high review: rows for the other steps that read free text
+CORRECT_MORE = {
+    "held_up_over_the_runs": (MULTI, "The direction of rainfall and temperature held up across all 5 runs."),
+    "kept_up": (MINI_DHO, "Rainfall and temperature kept up their effect in every run, and both pushed it down."),
+    "trust_reduced": (MULTI, "The weak fit reduces how far cases in 2009-04 to 2010-12 can be trusted."),
+    "confidence_lowered": (MINI_DHO, "The weak fit lowers confidence in rainfall and temperature."),
+}
+
+
+@pytest.mark.parametrize("case", CORRECT_MORE)
+def test_more_correct_sentences_pass(case):
+    facts, text = CORRECT_MORE[case]
+    assert check_drivers(summary(text + " Rainfall and temperature pushed the forecast down. "
+                                        "Cases in 2009-04 to 2010-12 pushed it up."), facts) == []
+    assert check_directions(summary(text), facts) == []
+
+
+def test_a_reversed_direction_next_to_trust_wording_is_still_caught():
+    assert check_directions(summary("Rainfall pushed the forecast up."), MINI_DHO) != []
+
+
+@pytest.mark.parametrize("text", [
+    "This tells us what the model relied on and says nothing about what causes outbreaks.",
+    "It shows what the model relied on, as opposed to what causes dengue.",
+    "Causal conclusions need other methods; this shows only what the model relied on.",
+])
+def test_natural_not_causal_sentences_pass_both_causal_steps(text):
+    assert check_causal(summary(text), MINI) == []
+    assert check_not_causal_stated(summary(text), MINI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Rainfall causes outbreaks.",
+    "Causal conclusions are clear: rainfall causes dengue.",
+])
+def test_a_causal_claim_is_still_caught(text):
+    assert check_causal(summary(text), MINI) != []
+
+
+@pytest.mark.parametrize("text", ["A 5-run comparison agreed on these drivers.", "All 5 random draws agreed.", "Five-seed runs agreed."])
+def test_the_run_count_with_a_hyphen_or_draws_passes(text):
+    assert "The reply does not say how many runs were compared (5)." not in check_certainty(summary(text), MINI_DHO, "district_health_officer")
+
+
+def test_a_huge_range_of_forecast_periods_does_not_hang():
+    from chap_llm.check.xai.text import forecast_steps
+    assert forecast_steps("rainfall in forecast periods 1 to 999999999") == {"1", "999999999"}
+    assert not Input.from_name("rainfall in forecast period 3").named_in("Rainfall in forecast periods 1 to 999999999 pushed it up.")
