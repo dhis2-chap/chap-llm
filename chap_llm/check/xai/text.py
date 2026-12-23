@@ -69,6 +69,14 @@ _CLAUSE_SPLIT = re.compile(r";|\b(?:while|whilst|whereas|but|although|though)\b"
 
 _SMALL_WORDS = {"in", "to", "the", "of", "from", "and", "for", "on", "at", "a", "an", "over", "during"}
 
+# Words that make a sentence hypothetical or deny it in other words: "a good fit would be
+# needed", "whether rainfall leads to outbreaks is a separate question", "a causal reading
+# is unwarranted". A check for a wrong claim skips such a sentence (it may miss, never reject).
+HEDGE = re.compile(
+    r"\b(?:would|could|might|whether|if|unless|needed|without|invalid|unwarranted|overstat\w*|"
+    r"unproven|speculative|cannot)\b",
+    re.IGNORECASE,
+)
 NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|none)\b|n't\b", re.IGNORECASE)
 
 

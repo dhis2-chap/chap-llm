@@ -1,7 +1,8 @@
 """Output check, XAI step "certainty": the reply does not contradict how sure we can be.
 
 The reply must not contradict the fit: no "good fit" or "close fit" when it is weak, no
-"weak fit" or "poor fit" when it is good (a negated sentence, "not a good fit", is fine).
+"weak fit" or "poor fit" when it is good. A negated or hedged sentence ("not a good fit",
+"a good fit would be needed to show more", see ``text.HEDGE``) is skipped.
 Only "fit" counts, not "match": "the runs were a close match" is about the runs.
 
 For the epidemiologist, the reply must give the R² (``surrogate_fit.r2``), when the facts
@@ -26,7 +27,7 @@ from typing import Any
 
 from chap_llm.check.evaluation.numbers import numbers_in_text
 from chap_llm.check.parse import Explanation, text_fields
-from chap_llm.check.xai.text import NEGATION, sentences
+from chap_llm.check.xai.text import HEDGE, NEGATION, sentences
 
 _GOOD_FIT = re.compile(r"\b(?:good|strong|close|excellent|high|tight)\s+fit\b", re.IGNORECASE)
 _WEAK_FIT = re.compile(r"\b(?:weak|poor|low|bad|loose)\s+fit\b", re.IGNORECASE)
@@ -48,6 +49,7 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any], audience: s
             problems.append(f"The reply does not give the R² of the fit ({r2}).")
 
     contradicting = _GOOD_FIT if status == "weak" else _WEAK_FIT if status == "good" else None
-    if contradicting is not None and any(contradicting.search(s) and not NEGATION.search(s) for s in every_sentence):
+    stated = (s for s in every_sentence if not NEGATION.search(s) and not HEDGE.search(s))
+    if contradicting is not None and any(contradicting.search(s) for s in stated):
         problems.append(f"The reply describes the fit in a way that contradicts the facts (the fit is {status}).")
     return problems

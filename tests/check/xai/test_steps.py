@@ -586,3 +586,36 @@ def test_the_r2_symbol_is_not_read_as_a_number(symbol):
 def test_the_run_count_is_not_required():
     facts = MINI_DHO | {"n_seeds": 1}
     assert check_certainty(summary("The explanation was worked out one time only."), facts, "district_health_officer") == []
+
+
+# fourth high review: wrong claims are found by their shape, not by a list of denials
+@pytest.mark.parametrize("text", [
+    "Inferring causation from these weights is invalid.",
+    "A causal interpretation would be unwarranted.",
+    "Interpreting them causally would overstate them.",
+    "Whether rainfall leads to outbreaks is a separate question.",
+    "Causal conclusions need other methods.",
+    "The causes of dengue are not shown here.",
+    "This says what the model used; what causes outbreaks is another matter.",
+])
+def test_talk_about_causation_is_not_a_causal_claim(text):
+    assert check_causal(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Rainfall is a cause of outbreaks.",
+    "Rainfall has a causal effect on dengue.",
+    "Temperature is causally linked to transmission.",
+    "Heavy rain caused the outbreak.",
+])
+def test_the_shape_of_a_causal_claim_is_caught(text):
+    assert check_causal(summary(text), MULTI) != []
+
+
+@pytest.mark.parametrize("example,text", [
+    ("multistep", "The explanation is only partial, since the fit is weak; a good fit would be needed to show more."),
+    ("minimalist", "The R² of 0.95 is a good fit; a weak fit would have meant the explanation is only partial."),
+    ("multistep", "Without a close fit, the explanation is only partial."),
+])
+def test_a_hypothetical_fit_is_not_a_contradiction(example, text):
+    assert check_certainty(summary(text), xai_facts(example, "decision_maker"), "decision_maker") == []
