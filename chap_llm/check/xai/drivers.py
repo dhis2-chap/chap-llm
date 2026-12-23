@@ -102,7 +102,8 @@ _UNSTABLE = re.compile(
 )
 # A verb that moves the forecast: an input word counts as given a direction only as its
 # subject ("population pushed it up") or its agent ("pushed up by population").
-_MOVES = r"(?:push|pull|drove|drive|driv|move|rais|lower|increas|decreas|reduc|boost|dampen|lift|cut)\w*"
+# Verb forms only: "drivers" is a noun ("compared with the main drivers").
+_MOVES = r"(?:(?:push|pull|move|rais|lower|increas|decreas|reduc|boost|dampen|lift|cut)\w*|drive[sn]?|drove|driving)"
 _LARGEST = re.compile(
     r"\b(?:strongest|largest|biggest|greatest|most important|most influential|mattered most|the most)\b",
     re.IGNORECASE,
@@ -148,14 +149,20 @@ def _moved_by(clause: str, group: frozenset[str]) -> bool:
     return bool(re.search(subject, clause, re.IGNORECASE) or re.search(agent, clause, re.IGNORECASE))
 
 
+_RELATIVE = re.compile(r"\b(?:which|that|who)\b", re.IGNORECASE)
+
+
 def _movers(clause: str) -> list[str]:
     """The parts of a clause that can name what moves the forecast: the words before each
-    moving verb (back to the previous one), and the words after "by" that follows one.
+    moving verb (back to the previous one, or to "which", "that" or "who"), and the words
+    after "by" that follows one.
     "Rainfall pushed it down, and humidity carried little weight" gives only "Rainfall"."""
     verbs = list(re.finditer(rf"\b{_MOVES}\b", clause, re.IGNORECASE))
     parts, start = [], 0
     for verb in verbs:
-        parts.append(clause[start:verb.start()])
+        before = clause[start:verb.start()]
+        # "the main drivers, which pushed it down": the subject is what "which" stands for
+        parts.append(_RELATIVE.split(before)[-1])
         start = verb.end()
     for verb, after in zip(verbs, [*verbs[1:], None]):
         rest = clause[verb.end():after.start() if after else len(clause)]

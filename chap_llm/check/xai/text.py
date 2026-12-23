@@ -53,8 +53,11 @@ _MONTHS = {name: i for i, names in enumerate([
 _MONTH_YEAR = re.compile(r"\b(" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\.?\s+(1[89]\d\d|2\d\d\d)\b",
                          re.IGNORECASE)
 _ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
-# an ordinal and the words after it: "2nd most recent period"
-_ORDINAL_PHRASE = re.compile(r"\b\d+(?:st|nd|rd|th)\b(?:\W+[^\W\d_]+){1,3}", re.IGNORECASE)
+# an ordinal and the recency words after it: "2nd most recent period" (not "the 1st,
+# cases in ...": a name after an ordinal is kept)
+_ORDINAL_PHRASE = re.compile(
+    r"\b\d+(?:st|nd|rd|th)\b(?:\W+(?:most|recent|latest|last|previous|periods?)\b){1,3}", re.IGNORECASE
+)
 # Not after a month abbreviation before a year: "Apr. 2009" is one name.
 _SENTENCE_END = re.compile(
     r"(?<=[.!?;])(?<!\b(?:jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\.)(?<!\bsept\.)\s+"

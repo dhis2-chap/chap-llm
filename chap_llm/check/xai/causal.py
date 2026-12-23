@@ -8,7 +8,9 @@ an input causes or leads to outbreaks. That sentence is not required here: the
 ``check_causal`` reports only the shape of a claim, never a sentence that merely talks
 about causation ("inferring causation from these weights is invalid", "causal conclusions
 need other methods"): there are endless ways to deny or hedge a cause, so the check
-looks for the claim, not for the denial. A claim is a sentence that
+looks for the claim, not for the denial. A claim is a sentence about the world, not the
+model, the forecast, the explanation or the fit ("causing a higher forecast", "due to the
+weak fit" are about the model), that
 - uses a cause verb with a subject ("rainfall causes outbreaks", "low temperature caused
   fewer cases"; not "what causes outbreaks" or "the causes of dengue"), calls something a
   cause ("rainfall is a cause of outbreaks"), or gives it a causal effect ("rainfall has a
@@ -66,7 +68,10 @@ _WORLD = re.compile(
     r"\b(?:outbreaks?|transmission|disease|dengue|malaria|mosquito(?:es)?|infections?|epidemics?)\b",
     re.IGNORECASE,
 )
-_ABOUT_THE_MODEL = re.compile(r"\b(?:model|forecasts?|predictions?|explanation|signals?|alerts?)\b", re.IGNORECASE)
+_ABOUT_THE_MODEL = re.compile(
+    r"\b(?:model|forecasts?|predictions?|predicted|explanation|signals?|alerts?|fit|runs?|summary|weights?)\b",
+    re.IGNORECASE,
+)
 
 
 def _negated(sentence: str) -> bool:
@@ -82,7 +87,10 @@ def check_causal(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
             if _negated(sentence):
                 continue
             world_claim = _LINK.search(sentence) and _WORLD.search(sentence) and not _ABOUT_THE_MODEL.search(sentence)
-            if _CLAIM.search(sentence) or world_claim:
+            # "causing a higher forecast", "the partial explanation is caused by ...": a cause
+            # in the model, not in the world
+            cause_claim = _CLAIM.search(sentence) and not _ABOUT_THE_MODEL.search(sentence)
+            if cause_claim or world_claim:
                 problems.append(f"{where}: a sentence makes a causal claim; the explanation shows only what the model relied on.")
                 break
     return problems

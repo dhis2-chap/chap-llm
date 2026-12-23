@@ -656,3 +656,26 @@ def test_what_drives_or_leads_to_is_not_a_causal_claim(text):
 def test_a_world_link_is_still_caught():
     assert check_causal(summary("Rainfall leads to outbreaks."), MINI) != []
     assert check_causal(summary("Because of rainfall, outbreaks are less likely."), MINI) != []
+
+
+# sixth high review
+@pytest.mark.parametrize("text", [
+    "Recent cases raised the forecast, causing a higher forecast for Bokeo.",
+    "The partial explanation is caused by the model reacting to combinations of inputs.",
+    "Due to the weak fit, only part of how dengue is predicted here is shown.",
+])
+def test_a_cause_in_the_model_is_not_a_causal_claim(text):
+    assert check_causal(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Population carried a small share compared with the main drivers, which pushed the forecast down.",
+    "Humidity and population mattered little next to the drivers that lowered it.",
+])
+def test_the_noun_drivers_is_not_a_moving_verb(text):
+    assert check_directions(summary(text), MULTI) == []
+
+
+def test_a_name_after_an_ordinal_is_named():
+    text = "The 1st, cases in 2009-04 to 2010-12, pushed the forecast up. Rainfall and temperature pushed it down."
+    assert check_drivers(summary(text), xai_facts("multistep", "decision_maker")) == []
