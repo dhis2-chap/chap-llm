@@ -10,11 +10,13 @@ these instead. They mirror the two runs in ``tests/factories_xai.py`` (FINDINGS 
   (median R² 0.17); 11 features not reliable, among them humidity, which the model does not use.
   The drivers are in the facts' order, largest mean |coefficient| first: recent cases
   (0.42) just above rainfall (0.40).
-- "no_driver": nothing stood out.
+- "no_driver": judged, but no input qualified.
+- "not_judged": two runs only, so no main driver was judged (``main_drivers`` is None).
 
 Assumed where the table leaves it open: driver names are lower case plain words ("mean
 temperature", "cases in 2009-04 to 2010-12"); for audiences other than the
-epidemiologist, ``unreliable_inputs`` is left out and ``surrogate_fit`` has no ``r2`` key.
+epidemiologist, ``n_unreliable`` and ``unreliable_features`` are left out and
+``surrogate_fit`` has no ``r2`` key.
 """
 
 from __future__ import annotations
@@ -48,13 +50,14 @@ _EPIDEMIOLOGIST_FACTS: dict[str, dict[str, Any]] = {
         "forecast": {"location": "Bokeo", "horizon": 1},
         "n_seeds": 5,
         "main_drivers": [
-            {"name": "mean temperature", "direction": "down"},
-            {"name": "rainfall", "direction": "down"},
+            {"name": "mean temperature", "direction": "down", "declared_by_model": None},
+            {"name": "rainfall", "direction": "down", "declared_by_model": None},
         ],
+        "n_unreliable_inputs": 2,
         "n_unreliable": 11,
-        "unreliable_inputs": [*_MINIMALIST_HISTORY, "population"],
+        "unreliable_features": [*_MINIMALIST_HISTORY, "population"],
         "surrogate_fit": {"status": "good", "r2": 0.95},
-        "caveats": ["single_forecast", "not_causal", "unreliable_inputs"],
+        "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs"],
     },
     "multistep": {
         "result_type": "xai",
@@ -63,14 +66,15 @@ _EPIDEMIOLOGIST_FACTS: dict[str, dict[str, Any]] = {
         "forecast": {"location": "Bokeo", "horizon": 1},
         "n_seeds": 5,
         "main_drivers": [
-            {"name": "cases in 2009-04 to 2010-12", "direction": "up"},
-            {"name": "rainfall", "direction": "down"},
-            {"name": "mean temperature", "direction": "down"},
+            {"name": "cases in 2009-04 to 2010-12", "direction": "up", "declared_by_model": None},
+            {"name": "rainfall", "direction": "down", "declared_by_model": None},
+            {"name": "mean temperature", "direction": "down", "declared_by_model": None},
         ],
+        "n_unreliable_inputs": 2,
         "n_unreliable": 11,
-        "unreliable_inputs": [*_MULTISTEP_OLDER_HISTORY, "population", "mean relative humidity"],
+        "unreliable_features": [*_MULTISTEP_OLDER_HISTORY, "population", "mean relative humidity"],
         "surrogate_fit": {"status": "weak", "r2": 0.17},
-        "caveats": ["single_forecast", "not_causal", "unreliable_inputs", "weak_surrogate_fit"],
+        "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs", "weak_surrogate_fit"],
     },
     "no_driver": {
         "result_type": "xai",
@@ -79,13 +83,27 @@ _EPIDEMIOLOGIST_FACTS: dict[str, dict[str, Any]] = {
         "forecast": {"location": "Bokeo", "horizon": 1},
         "n_seeds": 5,
         "main_drivers": [],
+        "n_unreliable_inputs": 5,
         "n_unreliable": 14,
-        "unreliable_inputs": [
+        "unreliable_features": [
             "cases in 2009-04 to 2010-12", *_MULTISTEP_OLDER_HISTORY,
             "rainfall", "mean temperature", "population", "mean relative humidity",
         ],
         "surrogate_fit": {"status": "weak", "r2": 0.13},
-        "caveats": ["single_forecast", "not_causal", "unreliable_inputs", "no_main_driver", "weak_surrogate_fit"],
+        "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "unreliable_inputs", "no_main_driver", "weak_surrogate_fit"],
+    },
+    "not_judged": {
+        "result_type": "xai",
+        "audience": "epidemiologist",
+        "model": _MODELS["multistep"],
+        "forecast": {"location": "Bokeo", "horizon": 1},
+        "n_seeds": 2,
+        "main_drivers": None,
+        "n_unreliable_inputs": None,
+        "n_unreliable": None,
+        "unreliable_features": None,
+        "surrogate_fit": {"status": "weak", "r2": 0.21},
+        "caveats": ["single_forecast", "not_causal", "thresholds_unvalidated", "too_few_runs", "weak_surrogate_fit"],
     },
 }
 
@@ -94,10 +112,11 @@ EXAMPLES = tuple(_EPIDEMIOLOGIST_FACTS)
 
 def xai_facts(example: str, audience: str = "epidemiologist") -> dict[str, Any]:
     """The facts for one example and audience: only the epidemiologist gets the
-    not-reliable input names and the R²."""
+    not-reliable feature names and count, and the R²."""
     facts = copy.deepcopy(_EPIDEMIOLOGIST_FACTS[example])
     facts["audience"] = audience
     if audience != "epidemiologist":
-        del facts["unreliable_inputs"]
+        del facts["n_unreliable"]
+        del facts["unreliable_features"]
         del facts["surrogate_fit"]["r2"]
     return facts

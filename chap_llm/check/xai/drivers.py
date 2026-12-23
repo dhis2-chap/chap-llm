@@ -1,12 +1,14 @@
 """Output check, XAI steps "drivers" and "directions": the inputs in the reply match the facts.
 
-Code decided which inputs count (``main_drivers``, each with a direction) and which do
-not (``n_unreliable``; named in ``unreliable_inputs`` for the epidemiologist only). The
-reply must name the main drivers, give them their own direction, and add nothing.
+Code decided which inputs count (``main_drivers``, each with a direction; None when not
+judged) and which do not (named in ``unreliable_features`` for the epidemiologist only).
+The reply must name the main drivers, give them their own direction, and add nothing.
 
 ``check_drivers`` reports:
 - a main driver the reply does not name (see ``text.Input`` for how a name is found);
-- with no main driver, a reply that does not say that no input stood out;
+- with no main driver (judged, ``main_drivers`` is []), a reply that does not say that no
+  input could be shown to drive the forecast. When nothing was judged (None) the caveat
+  sentence says so, and the reply need not;
 - an input the facts do not have, given a direction ("humidity pushed the forecast up"
   when humidity is nowhere in the facts). Inputs are recognised from a short list of
   common inputs (``_INPUT_WORDS``); "cases" is not on it, because "the forecast of
@@ -44,7 +46,7 @@ from chap_llm.check.xai.text import (
     clauses,
     main_drivers,
     sentences,
-    unreliable_inputs,
+    unreliable_features,
     words,
     words_in_facts,
 )
@@ -68,7 +70,7 @@ _LARGEST = re.compile(
     re.IGNORECASE,
 )
 _MOST_RECENT = re.compile(r"\bmost recent\b", re.IGNORECASE)
-_NONE_STOOD_OUT = re.compile(r"\b(?:no|none|not)\b", re.IGNORECASE)
+_NONE_STOOD_OUT = re.compile(r"\b(?:no|none|not|cannot)\b", re.IGNORECASE)
 _ABOUT_INPUTS = re.compile(r"\b(?:inputs?|drivers?|factors?|stood out)\b", re.IGNORECASE)
 
 # Common model inputs, in groups of words that mean the same input. An input the reply
@@ -114,9 +116,9 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     for driver in drivers:
         if not any(driver.named_in(sentence) for sentence in every_sentence):
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
-    if not drivers and "main_drivers" in facts:
+    if facts.get("main_drivers") == []:
         if not any(_NONE_STOOD_OUT.search(s) and _ABOUT_INPUTS.search(s) for s in every_sentence):
-            problems.append("The facts have no main driver, and the reply does not say that no input stood out.")
+            problems.append("The facts have no main driver, and the reply does not say that no input clearly drove the forecast.")
 
     known = words_in_facts(facts)
     for where, text in fields:
@@ -141,7 +143,7 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
 
 def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     drivers = main_drivers(facts)
-    unreliable = unreliable_inputs(facts)
+    unreliable = unreliable_features(facts)
     problems: list[str] = []
     for where, text in text_fields(explanation):
         if where.endswith(".heading"):

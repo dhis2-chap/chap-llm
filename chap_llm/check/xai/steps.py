@@ -17,14 +17,14 @@ from chap_llm.check.xai.raw_names import check_raw_names
 def xai_check_steps(explanation: Explanation, facts: dict[str, Any], audience: str) -> dict[str, list[str]]:
     """Step name -> problems found, in check order. All steps run, so the reader sees every problem.
 
-      numbers:           every number in the text is in the facts (r2, n_seeds, n_unreliable,
+      numbers:           every number in the text is in the facts (r2, n_seeds, n_unreliable_inputs, n_unreliable,
                          horizon, the years and months in a driver's period). The evaluation
                          step is reused: it reads no evaluation field when the facts have none.
       raw_names:         no chap-core feature name ("disease_cases_lag_0", "lag 3") and no weight
       statuses:          every snake_case word is in the facts (catches "mean_temperature")
       names:             no capitalised place-like word that is not in the facts
       drivers:           every main driver is named; no input outside the facts gets a direction;
-                         only the first driver is called the largest; with none, the reply says so
+                         only the first driver is called the largest; with none (judged), the reply says so
       directions:        no main driver with the opposite direction, no direction for an input
                          the facts call not reliable
       causal:            no claim that an input causes outbreaks

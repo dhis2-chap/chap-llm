@@ -57,7 +57,10 @@ def test_the_prompt_states_the_core_rules(audience):
     assert "not what causes outbreaks" in text
     assert "Never write a weight, a coefficient or a score for an input" in text
     assert "Do not count the main drivers" in text
-    assert "If main_drivers is empty, say that no input stood out" in text
+    assert "If main_drivers is an empty list, say that the explanation could not show" in text
+    assert "If main_drivers is null, nothing was judged" in text
+    assert "declared_by_model null means it is not known" in text
+    assert "It does not mean that more of the input gives more cases" in text
     assert '"summary":' in text and '"sections":' in text
     assert '"caveats":' not in text  # code writes the caveats, the schema has no such key
 
@@ -79,7 +82,7 @@ def test_the_prompt_contains_no_facts_from_a_forecast(audience):
         facts = xai_facts(example, audience)
         assert facts["model"]["name"] not in text
         assert facts["forecast"]["location"] not in text
-        for driver in facts["main_drivers"]:
+        for driver in facts["main_drivers"] or []:
             if re.search(r"\d", driver["name"]):  # a period: plain input words are in the rules
                 assert driver["name"] not in text
     assert not re.search(r"\b0\.\d{2,}\b", text)  # no R² or weight values
@@ -89,7 +92,8 @@ def test_the_prompt_contains_no_facts_from_a_forecast(audience):
 AUDIENCE_RULES = {
     "Give the number of runs (n_seeds) and the R² exactly as in the facts": {"epidemiologist"},
     "surrogate_fit.r2": {"epidemiologist"},
-    "unreliable_inputs: the names of the inputs": {"epidemiologist"},
+    "unreliable_features: their names": {"epidemiologist"},
+    "n_unreliable: how many inputs, or periods": {"epidemiologist"},
     'Say how many runs were compared, using n_seeds as given': {"district_health_officer"},
     "If the fit is weak, say plainly that the explanation is only partial": {"district_health_officer"},
     "Do not mention R², LIME, surrogate models": {"district_health_officer"},

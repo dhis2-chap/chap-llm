@@ -54,7 +54,8 @@ def damage(example, audience, old, new):
 CAUGHT = {
     "number_not_in_facts": ("multistep", "epidemiologist", "R² of 0.17", "R² of 0.18", "numbers"),
     "r2_as_a_percentage": ("multistep", "epidemiologist", "R² of 0.17", "R² of 17%", "numbers"),
-    "counted_drivers": ("minimalist", "epidemiologist", "these two drivers", "these 2 drivers", "numbers"),
+    # not 2 or 3: n_unreliable_inputs is 2, and 3 is a month in the periods (2012-03)
+    "counted_drivers": ("minimalist", "epidemiologist", "these two drivers", "these 8 drivers", "numbers"),
     "wrong_period": ("multistep", "district_health_officer", "Cases in 2009-04 to 2010-12", "Cases in 2009-04 to 2011-12", "numbers"),
     "r2_for_an_audience_without_it": ("multistep", "district_health_officer", "only partial", "only partial (R² 0.17)", "numbers"),
     "chap_core_feature_name": ("multistep", "epidemiologist", "Cases in 2009-04 to 2010-12 pushed", "disease_cases_lag_0 pushed", "raw_names"),
@@ -158,7 +159,7 @@ def test_drivers_name_the_missing_driver_from_the_facts():
 def test_an_input_in_the_facts_is_not_invented():
     # humidity is in the epidemiologist's facts as a not-reliable input
     text = "Temperature and rainfall pushed it down, and humidity had no reliable effect."
-    assert check_drivers(summary(text), MINI | {"unreliable_inputs": ["humidity"]}) == []
+    assert check_drivers(summary(text), MINI | {"unreliable_features": ["humidity"]}) == []
 
 
 @pytest.mark.parametrize("text", [
@@ -325,7 +326,7 @@ def test_contrast_wording_is_not_a_causal_claim_and_states_non_causality(text):
 QUARTERS = xai_facts("minimalist") | {"main_drivers": [
     {"name": "cases in 2011-07 to 2011-09", "direction": "up"},
     {"name": "cases in 2011-10 to 2011-12", "direction": "down"},
-], "unreliable_inputs": ["cases in 2011-04 to 2011-06", "population"]}
+], "unreliable_features": ["cases in 2011-04 to 2011-06", "population"]}
 
 
 def test_a_driver_is_named_only_with_its_own_months():

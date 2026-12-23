@@ -128,7 +128,7 @@ def _key_words(name: str) -> frozenset[str]:
 
 def _names(facts: dict[str, Any]) -> tuple[str, ...]:
     entries = [e.get("name") for e in facts.get("main_drivers") or [] if isinstance(e, dict)]
-    entries += list(facts.get("unreliable_inputs") or [])
+    entries += list(facts.get("unreliable_features") or [])
     return tuple(name for name in entries if isinstance(name, str))
 
 
@@ -142,10 +142,10 @@ def main_drivers(facts: dict[str, Any]) -> list[Input]:
     return found
 
 
-def unreliable_inputs(facts: dict[str, Any]) -> list[Input]:
+def unreliable_features(facts: dict[str, Any]) -> list[Input]:
     """The not-reliable inputs named in the facts (only the epidemiologist's facts name them)."""
     names = _names(facts)
-    return [Input.from_name(name, None, names) for name in facts.get("unreliable_inputs") or [] if isinstance(name, str)]
+    return [Input.from_name(name, None, names) for name in facts.get("unreliable_features") or [] if isinstance(name, str)]
 
 
 def words_in_facts(facts: Any) -> set[str]:

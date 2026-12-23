@@ -24,6 +24,10 @@ COMMON_RULES = """\
 - Give each main driver the direction in the facts: "up" means it pushed this
   forecast up, "down" means it pushed this forecast down. Never reverse a direction,
   and never give a direction to any other input.
+- A direction compares this forecast with the forecast the model would give with
+  typical values for that input at this place: "up" means the input's actual values
+  pushed the forecast above that. It does not mean that more of the input gives more
+  cases.
 - The direction is about this forecast, not about the input. Do not say whether the
   input itself was high or low, and do not turn it into a general rule (never "more
   rain means fewer cases").
@@ -35,14 +39,20 @@ COMMON_RULES = """\
   shows what the model relied on, not what causes outbreaks." Never write that an
   input causes, leads to or is responsible for outbreaks or cases, and do not use
   "because of" or "due to" for an input.
-- If main_drivers is empty, say that no input stood out: none pushed the forecast the
-  same way in every run. Name no driver and give no direction.
+- If main_drivers is an empty list, say that the explanation could not show that any
+  input clearly drove this forecast: none carried a clear share of the effect with a
+  direction that held up over the runs. Name no driver and give no direction.
+- If main_drivers is null, nothing was judged (too few runs or too few parts; the
+  caveats say which): say that the explanation cannot say which inputs mattered most.
+  Name no driver and give no direction, and do not say that the runs agreed.
+- declared_by_model null means it is not known whether the model uses that input:
+  do not say that the model uses it or that it does not.
 - Refer to the location only by the name given in the facts.
 - The codes in "caveats" are turned into fixed sentences by code and added to your
   reply separately. Do not write a "caveats" field, and do not say anything that
   contradicts them.
 - Write plain, full sentences. Never copy field names, codes or names with
-  underscores (such as main_drivers, n_unreliable or weak_surrogate_fit) into the
+  underscores (such as main_drivers, n_unreliable_inputs or weak_surrogate_fit) into the
   text, and never write lists of "name: value" pairs.
 - Write signal, never "alert" in any form. Write the model, never "system", for what
   made the forecast.
@@ -55,28 +65,31 @@ How to read the facts (these are definitions of the codes, not facts themselves)
 - forecast: the location, and the horizon (how many periods ahead the forecast is).
 - n_seeds: how many times the explanation was repeated, each run with a different
   random draw. Code compared the runs.
-- main_drivers: the inputs whose effect on this forecast was large and pointed the
-  same way in every run, listed with the largest effect first. name is the input in
-  plain words; for past data it gives the period that part of the history covers.
-  direction "up" = it pushed this forecast up; "down" = it pushed it down. The same
-  input can appear more than once, each time for a different period.
-  declared_by_model true = the model lists this input among its inputs; false = it
-  does not, so say that this driver should be treated with caution; null = the model
-  does not list its inputs.
-- n_unreliable: how many other inputs, or periods of an input's history, had an
-  effect that was small or had no consistent direction. Each period of one input
-  counts separately. Their effect is not reliable, so give them no direction.
+- main_drivers: the inputs that carried a clear share of the effect on this forecast
+  and whose direction held up over the runs (the same in every run), listed with the
+  largest effect first. name is the input in plain words; for past data it gives the
+  period that part of the history covers. direction "up" = it pushed this forecast
+  up; "down" = it pushed it down. The same input can appear more than once, each time
+  for a different period. declared_by_model true = the model lists this input among
+  its inputs; false = it does not, so say that this driver should be treated with
+  caution; null = not known (the model lists no inputs, or this is the model's own
+  case history, which models do not list). An empty list = judged, and no input
+  qualified; null = not judged.
+- n_unreliable_inputs: how many inputs had no reliable effect at all: none of their
+  parts or periods is a main driver. Give them no direction. null = not judged.
 - surrogate_fit: how closely a simple straight-line summary matched what the model
   did around this forecast. status "good" = closely; "weak" = only partly, so the
   explanation is partial: the model also reacts to combinations of inputs that a
-  straight-line summary cannot show. The main drivers are still the ones every run
-  agreed on.
+  straight-line summary cannot show. The main drivers still stand: their direction
+  held up over the runs.
 - caveats: single_forecast (this explains one forecast, for one place and one
   horizon, not the model in general); single_run (the explanation was run only once,
-  so it is not known whether it holds when repeated); not_causal (what the model relied on, not what
+  so no main driver is named); too_few_runs (it was run too few times to name a main
+  driver); too_few_features (it has too few parts to name a main driver); not_causal (what the model relied on, not what
   causes outbreaks); thresholds_unvalidated (the rules that pick main drivers and
-  judge the fit are provisional); unreliable_inputs (some inputs had no reliable effect);
-  no_main_driver (no input stood out); weak_surrogate_fit (the explanation is
+  judge the fit are provisional); unreliable_inputs (some inputs, or periods of an input, had no reliable effect);
+  no_main_driver (the explanation could not show that any input clearly drove the
+  forecast); weak_surrogate_fit (the explanation is
   partial); unused_inputs_weighted (an input not listed among the model's inputs
   came out as a main driver, so the explanation is less trustworthy);
   declared_inputs_not_explained (an input the model uses was not covered by the
@@ -84,7 +97,10 @@ How to read the facts (these are definitions of the codes, not facts themselves)
 
 # Only the epidemiologist's facts have these fields.
 EPIDEMIOLOGIST_GLOSSARY = """\
-- unreliable_inputs: the names of the inputs counted in n_unreliable.
+- n_unreliable: how many inputs, or periods of an input's history, are not main
+  drivers: their share of the effect was small, or their direction did not hold up
+  over the runs. Each period counts separately. null = not judged.
+- unreliable_features: their names. Give none of them a direction.
 - surrogate_fit.r2: the median R² of the straight-line summary (the LIME surrogate)
   over the runs. Code has already judged it (surrogate_fit.status); do not state a
   cut-off."""
