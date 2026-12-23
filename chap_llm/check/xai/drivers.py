@@ -11,8 +11,10 @@ The reply must name the main drivers, give them their own direction, and add not
   sentence says so, and the reply need not;
 - an input the facts do not have, given a direction ("humidity pushed the forecast up"
   when humidity is nowhere in the facts). Inputs are recognised from a short list of
-  common inputs (``_INPUT_WORDS``); "cases" is not on it, because "the forecast of
-  dengue cases" is about the forecast, not an input;
+  common inputs (``_INPUT_WORDS``), and only as what moves the forecast ("population
+  pushed it up", "pushed up by wind"), so "for the population of Bokeo" is not one;
+  "cases" is not on the list, because "the forecast of dengue cases" is about the
+  forecast, not an input;
 - a main driver other than the first called the largest ("temperature mattered most"
   when the facts list rainfall first). The facts list the drivers largest first.
 
@@ -20,11 +22,18 @@ The reply must name the main drivers, give them their own direction, and add not
 - a main driver given the opposite direction to the facts;
 - a not-reliable input given a direction (code found its direction not reliable).
 
-To avoid false failures, a clause is only read when it can be read with certainty: it
-must name inputs that all have the same direction in the facts, have direction words of
-one kind only ("up" or "down"), and have no negation ("did not push it up") and no word
-about change between runs ("flipped", "varied"). "Higher" and "lower" are not direction
-words: "temperature was higher" is about the input, not the forecast.
+The rule: the check may miss a problem, but must never reject a correct reply. Free text
+has endless wordings, so a missed wording goes to the list below and to the eval harness
+(LLM judge, then human calibration), not into another pattern. A correct reply that fails
+is always a bug. Each fix gets a row in the sentence table in ``tests/check/xai/test_steps.py``.
+
+A clause is only read when it can be read with certainty: it must name inputs that all
+have the same direction in the facts, have direction words of one kind only ("up" or
+"down"), and have no negation ("did not push it up") and no word about change between
+runs ("flipped", "varied between runs"). "Higher" and "lower" are not direction words:
+"temperature was higher" is about the input, not the forecast. "Up" and "down" in a
+phrasal verb ("showed up as a driver", "broken down by period") and "raise" about the
+signal ("a signal is raised") are not directions either.
 
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,
@@ -32,7 +41,10 @@ What it does not catch:
 - a driver named without its key words or its periods ("recent cases"), whose direction
   is then not checked;
 - a general rule ("more rain means fewer cases"): the prompt forbids it;
-- an invented input that is not on the short list ("soil moisture").
+- an invented input that is not on the short list ("soil moisture"), or that is not the
+  subject of a moving verb ("the forecast rose with wind");
+- a reversed direction written with a phrasal verb not listed in ``_NOT_A_DIRECTION``,
+  or as a word ("rose", "fell") that is not on the direction lists.
 """
 
 from __future__ import annotations
@@ -56,22 +68,39 @@ _DOWN = re.compile(
     r"\b(?:down|downward|downwards|lower(?:s|ed|ing)|reduc(?:e|es|ed|ing)|decreas(?:e|es|ed|ing)|dampen(?:s|ed|ing)?)\b",
     re.IGNORECASE,
 )
-_NOT_A_DIRECTION = re.compile(r"\bup to\b", re.IGNORECASE)
-# "a signal is raised" is about the signal, not the forecast's direction.
-_SIGNAL = re.compile(r"\bsignals?\b", re.IGNORECASE)
-_RAISE = re.compile(r"\brais(?:e|es|ed|ing)\b", re.IGNORECASE)
-# Words about the effect changing between runs: such a clause describes instability.
-_UNSTABLE = re.compile(
-    r"\b(?:flip\w*|switch\w*|chang\w*|vari\w*|inconsistent\w*|either|sometimes|mixed|unstable|unreliabl\w*|both)\b",
+# "up" or "down" that is not a direction: "up to", and phrasal verbs ("showed up as a driver",
+# "picked up", "broken down by period").
+_NOT_A_DIRECTION = re.compile(
+    r"\bup to\b|\b(?:show|pick|set|make|made|end|sum|break|broke|broken|look|come|came|turn)\w*\s+(?:up|down)\b",
     re.IGNORECASE,
 )
+# "raise a signal", "a signal is raised": about the signal, not the forecast's direction.
+_SIGNAL_RAISED = re.compile(
+    r"\brais\w*\s+(?:(?:a|an|the|its|this)\s+)?(?:\w+\s+)?signals?\b"
+    r"|\bsignals?\b(?:\W+(?!rais)\w+){0,5}?\W+rais\w*",
+    re.IGNORECASE,
+)
+# Words about the effect changing between runs: such a clause describes instability.
+# "vary" and "change" count only next to the runs ("varied between runs"), since "changed
+# the forecast" is an ordinary direction.
+_UNSTABLE = re.compile(
+    r"\b(?:flip\w*|switch\w*|inconsistent\w*|either|sometimes|mixed|unstable|unreliabl\w*)\b"
+    r"|\b(?:vari\w*|chang\w*)\b(?=[^.;]*\b(?:runs?|repeat\w*)\b)",
+    re.IGNORECASE,
+)
+# A verb that moves the forecast: an input word counts as given a direction only as its
+# subject ("population pushed it up") or its agent ("pushed up by population").
+_MOVES = r"(?:push|pull|drove|drive|driv|move|rais|lower|increas|decreas|reduc|boost|dampen|lift|cut)\w*"
 _LARGEST = re.compile(
     r"\b(?:strongest|largest|biggest|greatest|most important|most influential|mattered most|the most)\b",
     re.IGNORECASE,
 )
 _MOST_RECENT = re.compile(r"\bmost recent\b", re.IGNORECASE)
-_NONE_STOOD_OUT = re.compile(r"\b(?:no|none|not|cannot)\b", re.IGNORECASE)
-_ABOUT_INPUTS = re.compile(r"\b(?:inputs?|drivers?|factors?|stood out)\b", re.IGNORECASE)
+_NOTHING = re.compile(r"\bnothing\b", re.IGNORECASE)
+_ABOUT_INPUTS = re.compile(
+    r"\b(?:inputs?|drivers?|factors?|variables?|features?|predictors?|stood out|drove|driv\w*|nothing)\b",
+    re.IGNORECASE,
+)
 
 # Common model inputs, in groups of words that mean the same input. An input the reply
 # names is invented when no word of its group is in the facts.
@@ -93,14 +122,21 @@ _INPUT_WORDS: tuple[frozenset[str], ...] = tuple(
 
 def direction_in(clause: str) -> str | None:
     """"up" or "down" when the clause has direction words of one kind only, else None."""
-    text = _NOT_A_DIRECTION.sub(" ", clause)
+    text = _SIGNAL_RAISED.sub(" ", _NOT_A_DIRECTION.sub(" ", clause))
     up = bool(_UP.search(text))
-    if up and _SIGNAL.search(text) and not _UP.search(_RAISE.sub(" ", text)):
-        up = False  # only "raise" next to a signal
     down = bool(_DOWN.search(text))
     if up == down:
         return None
     return "up" if up else "down"
+
+
+def _moved_by(clause: str, group: frozenset[str]) -> bool:
+    """Whether a word of the group is what moves the forecast in this clause: the subject
+    of a moving verb within a few words, or its agent after "by"."""
+    word = r"(?:" + "|".join(re.escape(w) for w in group) + r")s?"
+    subject = rf"\b{word}\b(?:\W+\w+){{0,3}}?\W+{_MOVES}\b"
+    agent = rf"\b{_MOVES}\b(?:\W+\w+){{0,4}}?\W+by\W+(?:the\W+)?(?:\w+\W+(?:and|or)\W+)?{word}\b"
+    return bool(re.search(subject, clause, re.IGNORECASE) or re.search(agent, clause, re.IGNORECASE))
 
 
 def _readable(clause: str) -> bool:
@@ -117,7 +153,8 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         if not any(driver.named_in(sentence) for sentence in every_sentence):
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
     if facts.get("main_drivers") == []:
-        if not any(_NONE_STOOD_OUT.search(s) and _ABOUT_INPUTS.search(s) for s in every_sentence):
+        said = (s for s in every_sentence if (NEGATION.search(s) or _NOTHING.search(s)) and _ABOUT_INPUTS.search(s))
+        if not any(said):
             problems.append("The facts have no main driver, and the reply does not say that no input clearly drove the forecast.")
 
     known = words_in_facts(facts)
@@ -128,7 +165,7 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         for clause in clauses(text):
             if direction_in(clause) and _readable(clause):
                 named = words(clause)
-                if any(group & named and not group & known for group in _INPUT_WORDS):
+                if any(group & named and not group & known and _moved_by(clause, group) for group in _INPUT_WORDS):
                     invented = True
             if drivers and _LARGEST.search(_MOST_RECENT.sub(" ", clause)):
                 named_drivers = [d for d in drivers if d.named_in(clause)]

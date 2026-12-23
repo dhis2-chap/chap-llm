@@ -438,3 +438,79 @@ def test_a_list_of_forecast_periods_names_each():
 def test_sunday_weeks_and_days_are_periods(first, other):
     assert Input.from_name(first).named_in(f"{first.capitalize()} pushed it up.")
     assert not Input.from_name(first).named_in(f"{other.capitalize()} pushed it up.")
+
+
+# ── realistic sentences: correct ones must pass, wrong ones must fail ────────
+# The check may miss a problem, but must never reject a correct reply. Each fix to the
+# reading of free text gets a row here, so a later fix cannot undo an earlier one.
+
+MINI_DHO = xai_facts("minimalist", "district_health_officer")
+MULTI_DHO = xai_facts("multistep", "district_health_officer")
+TWO_TEMPERATURES = xai_facts("minimalist", "district_health_officer") | {"main_drivers": [
+    {"name": "mean temperature", "direction": "up"},
+    {"name": "temperature", "direction": "down"},
+]}
+NUMBERED = xai_facts("minimalist", "district_health_officer") | {"main_drivers": [
+    {"name": "soil moisture", "direction": "up"},
+    {"name": "soil moisture (2)", "direction": "down"},
+]}
+PERIODS_2_TO_4 = xai_facts("minimalist", "district_health_officer") | {
+    "forecast": {"location": "Bokeo", "horizon": 4},
+    "main_drivers": [{"name": f"rainfall in forecast period {i}", "direction": "up"} for i in (2, 3, 4)],
+}
+NO_DRIVER = xai_facts("no_driver", "district_health_officer")
+
+# id: (facts, text)
+CORRECT = {
+    "showed_up_as_a_driver": (MINI_DHO, "Temperature showed up as a driver in every run. Rainfall and temperature pushed it down."),
+    "picked_up": (MINI_DHO, "The model picked up rainfall and temperature; both pushed the forecast down."),
+    "population_of_the_place": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed the forecast up for the population of Bokeo. Rainfall and temperature pushed it down."),
+    "winds_down": (MINI_DHO, "Temperature and rainfall pushed the forecast down as the season winds down."),
+    "signal_raised_elsewhere": (MINI_DHO, "Rainfall and temperature pushed it down, so a signal is less likely to be raised."),
+    "a_longer_name": (TWO_TEMPERATURES, "Mean temperature pushed the forecast up. Temperature pushed it down."),
+    "a_numbered_name": (NUMBERED, "Soil moisture pushed the forecast up. Soil moisture (2) pushed it down."),
+    "a_range_of_forecast_periods": (PERIODS_2_TO_4, "Rainfall in forecast periods 2 to 4 pushed the forecast up."),
+    "could_not_contracted": (NO_DRIVER, "The explanation couldn't show that any input clearly drove this forecast."),
+    "was_not_contracted": (NO_DRIVER, "It wasn't possible to identify any input that clearly drove this forecast."),
+    "nothing": (NO_DRIVER, "Nothing clearly drove this forecast."),
+    "no_variable": (NO_DRIVER, "No single variable stood out."),
+}
+
+# id: (facts, text, the step that must fail)
+WRONG = {
+    "both_reversed": (MINI_DHO, "Temperature and rainfall both pushed the forecast up.", "directions"),
+    "raised_with_a_signal": (MINI_DHO, "Rainfall raised the forecast, making a signal more likely. Temperature pushed it down.", "directions"),
+    "changed_reversed": (MINI_DHO, "Rainfall changed the forecast upward. Temperature pushed it down.", "directions"),
+    "a_longer_name_does_not_name_the_shorter": (TWO_TEMPERATURES, "Mean temperature pushed the forecast up.", "drivers"),
+    "the_shorter_reversed": (TWO_TEMPERATURES, "Mean temperature pushed the forecast up. Temperature pushed it up.", "directions"),
+    "the_number_missing": (NUMBERED, "Soil moisture pushed the forecast up.", "drivers"),
+    "population_given_a_direction": (MINI_DHO, "Rainfall and temperature pushed it down. Population pushed it up.", "drivers"),
+    "pushed_up_by_wind": (MINI_DHO, "Rainfall and temperature pushed it down. The forecast was pushed up by wind.", "drivers"),
+    "a_range_missing_a_period": (PERIODS_2_TO_4, "Rainfall in forecast periods 2 and 4 pushed the forecast up.", "drivers"),
+    "no_driver_not_said": (NO_DRIVER, "The forecast for Bokeo is uncertain.", "drivers"),
+}
+
+
+@pytest.mark.parametrize("case", CORRECT)
+def test_correct_sentences_pass(case):
+    facts, text = CORRECT[case]
+    assert check_drivers(summary(text), facts) == []
+    assert check_directions(summary(text), facts) == []
+
+
+@pytest.mark.parametrize("case", WRONG)
+def test_wrong_sentences_fail(case):
+    facts, text, step = WRONG[case]
+    check = {"drivers": check_drivers, "directions": check_directions}[step]
+    assert check(summary(text), facts) != []
+
+
+@pytest.mark.parametrize("unreliable,driver", [("temperature", "mean temperature"), ("soil moisture", "soil moisture (2)")])
+def test_a_longer_driver_name_is_not_a_not_reliable_input(unreliable, driver):
+    facts = xai_facts("minimalist") | {"main_drivers": [{"name": driver, "direction": "up"}], "unreliable_features": [unreliable]}
+    assert check_directions(summary(f"{driver.capitalize()} pushed the forecast up."), facts) == []
+
+
+def test_a_range_of_forecast_periods_names_every_step():
+    assert Input.from_name("rainfall in forecast period 3").named_in("Rainfall in forecast periods 2 to 4 pushed it up.")
+    assert not Input.from_name("rainfall in forecast period 3").named_in("Rainfall in forecast periods 2 and 4 pushed it up.")

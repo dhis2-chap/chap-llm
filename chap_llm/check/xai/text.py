@@ -40,6 +40,9 @@ _YEAR = re.compile(r"(?<!\d)(1[89]\d\d|2\d\d\d)(?!\d)")
 _PERIOD = re.compile(r"(?<![\d-])(?:1[89]\d\d|2\d\d\d)(?:-(?:[WS]\d{1,2}|\d{2}(?:-\d{2})?))?(?![\d-])", re.IGNORECASE)
 # "forecast period 2", "forecast periods 2 and 3": the step numbers of a split future input
 _FORECAST_PERIODS = re.compile(r"\bforecast\s+periods?\s+(\d+(?:\s*(?:,|and|to|-)\s*\d+)*)", re.IGNORECASE)
+_STEP_RANGE = re.compile(r"(\d+)\s*(?:to|-)\s*(\d+)")
+# "soil moisture (2)": the facts number names whose words collide
+_NUMBER = re.compile(r"\((\d+)\)")
 _MONTHS = {name: i for i, names in enumerate([
     ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"), ("may",),
     ("june", "jun"), ("july", "jul"), ("august", "aug"), ("september", "sep", "sept"),
@@ -81,8 +84,15 @@ def periods(text: str) -> set[str]:
 
 
 def forecast_steps(text: str) -> set[str]:
-    """The forecast periods a text names: "forecast periods 2 and 3" -> {"2", "3"}."""
-    return {n for m in _FORECAST_PERIODS.finditer(text) for n in re.findall(r"\d+", m.group(1))}
+    """The forecast periods a text names: "forecast periods 2 and 3" -> {"2", "3"};
+    a range "forecast periods 2 to 4" -> {"2", "3", "4"}."""
+    steps: set[str] = set()
+    for m in _FORECAST_PERIODS.finditer(text):
+        listed = m.group(1)
+        for a, b in _STEP_RANGE.findall(listed):
+            steps |= {str(n) for n in range(int(a), int(b) + 1)}
+        steps |= set(re.findall(r"\d+", _STEP_RANGE.sub(" ", listed)))
+    return steps
 
 
 def ordinals(text: str) -> set[str]:
@@ -108,22 +118,46 @@ class Input:
     periods: frozenset[str]
     ordinals: frozenset[str]
     steps: frozenset[str]  # forecast periods
+    number: Optional[str] = None  # "2" for "soil moisture (2)"
+    longer: tuple[str, ...] = ()  # other names in the facts that contain this one
 
     @classmethod
     def from_name(cls, name: str, direction: Optional[str] = None, others: tuple[str, ...] = ()) -> Input:
-        """Every word of the name counts (see the module docstring). ``others`` is unused and
-        kept so callers need not change."""
-        return cls(name=name, direction=direction, key_words=_all_words(_PERIOD.sub(" ", _FORECAST_PERIODS.sub(" ", name))),
+        """Every word of the name counts (see the module docstring). ``others``: the other
+        names in the facts; a mention of one that contains this name ("mean temperature"
+        for "temperature", "soil moisture (2)" for "soil moisture") does not name this one."""
+        number = _NUMBER.search(name)
+        longer = tuple(o for o in others if o != name and _contains(o, name))
+        return cls(name=name, direction=direction,
+                   key_words=_all_words(_NUMBER.sub(" ", _PERIOD.sub(" ", _FORECAST_PERIODS.sub(" ", name)))),
                    periods=frozenset(periods(name)), ordinals=frozenset(ordinals(name)),
-                   steps=frozenset(forecast_steps(name)))
+                   steps=frozenset(forecast_steps(name)), number=number.group(1) if number else None,
+                   longer=longer)
 
     def named_in(self, text: str) -> bool:
         if not self.key_words:
             return False
         if not self.ordinals:
             text = _ORDINAL_PHRASE.sub(" ", text)  # "2nd most recent period" is another input
+        for other in self.longer:
+            text = _phrase(other).sub(" ", text)  # "mean temperature" is another input
+        if self.number is not None and f"({self.number})" not in text:
+            return False
         return (self.key_words <= words(text) and self.periods <= periods(text)
                 and self.ordinals <= ordinals(text) and self.steps <= forecast_steps(text))
+
+
+def _phrase(name: str) -> re.Pattern[str]:
+    """A name as it may be written in a reply: its words in order, any spacing or
+    punctuation between them, a plural "s" optional."""
+    parts = [re.escape(p) for p in re.findall(r"\(\d+\)|[^\W_]+(?:-[^\W_]+)*", name)]
+    return re.compile(r"(?<!\w)" + r"\W+".join(p + (r"s?" if p[-1].isalpha() else "") for p in parts) + r"(?!\w)",
+                      re.IGNORECASE)
+
+
+def _contains(longer: str, name: str) -> bool:
+    """Whether a mention of ``longer`` also reads as a mention of ``name``."""
+    return len(longer) > len(name) and bool(_phrase(name).search(longer))
 
 
 def _all_words(name: str) -> frozenset[str]:
