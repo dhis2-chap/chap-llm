@@ -1,25 +1,23 @@
-"""Output check, XAI steps "causal" and "not_causal_stated": reliance, never cause.
+"""Output check, XAI step "causal": reliance, never cause.
 
 LIME shows what the model relied on for one forecast. It does not show what causes
 outbreaks. The prompt asks the reply to say so in one sentence, and never to say that
-an input causes or leads to outbreaks.
+an input causes or leads to outbreaks. That sentence is not required here: the
+``not_causal`` caveat, written by code, is attached to every accepted reply.
 
 ``check_causal`` reports a sentence that
 - has a word for cause ("causes", "caused", "causal", ...) and no negation: "rainfall
   causes outbreaks", but not "this does not show what causes outbreaks", "what the
   model relied on rather than (or: as opposed to, different from, unlike) what causes
   outbreaks", "it says nothing about what causes outbreaks", "a non-causal explanation"
-  or "causal conclusions need other methods";
+  "causal conclusions need other methods" or "establishing causation would require a
+  different study design";
 - links something to the disease in the world ("because of", "due to", "leads to",
   "results in", "triggers", "is responsible for", next to "outbreaks", "transmission",
-  "dengue", ...), with no negation and no word about the model or the forecast:
+  "dengue", ...), with no negation and no word about the model, the forecast or its
+  signal ("an outbreak signal is less likely to be triggered" is about the signal):
   "because of rainfall, outbreaks are less likely". "The model's forecast of dengue is
   lower due to rainfall" is about the model, so it is left to the prompt.
-
-``check_not_causal_stated`` reports a reply with no sentence that has both a word for
-cause and a negation (or "rather than", "instead of", "as opposed to", "different from",
-"unlike", "nothing", "non-causal", or causal conclusions needing other methods), for
-every audience.
 
 What it does not catch: a causal claim in other words ("rain brings dengue"), a
 negation that does not apply to the cause ("rainfall causes outbreaks, not cases"), or
@@ -44,8 +42,9 @@ _CONTRAST = re.compile(
 )
 # A sentence about causal methods denies a cause here: "causal conclusions need other methods".
 _CAUSAL_METHODS = re.compile(
-    r"\bcausal(?:ity)?\s+(?:conclusions?|claims?|inference|analysis|questions?|stud(?:y|ies)|evidence)\b"
-    r"(?=[^.]*\b(?:needs?|requires?|other|separate|further|different)\b)",
+    r"\b(?:causation|causal(?:ity)?\s+(?:conclusions?|claims?|inference|analysis|questions?|stud(?:y|ies)|"
+    r"evidence|effects?|relationships?|links?))\b"
+    r"(?=[^.]*\b(?:needs?|require[sd]?|requiring|other|separate\w*|further|different|test\w*)\b)",
     re.IGNORECASE,
 )
 _LINK = re.compile(
@@ -57,7 +56,7 @@ _WORLD = re.compile(
     r"\b(?:outbreaks?|transmission|disease|dengue|malaria|mosquito(?:es)?|infections?|epidemics?)\b",
     re.IGNORECASE,
 )
-_ABOUT_THE_MODEL = re.compile(r"\b(?:model|forecasts?|predictions?|explanation)\b", re.IGNORECASE)
+_ABOUT_THE_MODEL = re.compile(r"\b(?:model|forecasts?|predictions?|explanation|signals?|alerts?)\b", re.IGNORECASE)
 
 
 def _negated(sentence: str) -> bool:
@@ -77,12 +76,3 @@ def check_causal(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
                 problems.append(f"{where}: a sentence makes a causal claim; the explanation shows only what the model relied on.")
                 break
     return problems
-
-
-def check_not_causal_stated(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
-    for where, text in text_fields(explanation):
-        if where.endswith(".heading"):
-            continue
-        if any(_CAUSE.search(s) and _negated(s) for s in sentences(text)):
-            return []
-    return ["The reply does not say that this shows what the model relied on, not what causes outbreaks."]

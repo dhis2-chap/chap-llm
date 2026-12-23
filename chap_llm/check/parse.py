@@ -49,7 +49,7 @@ class CheckResult(BaseModel):
     # The check steps that found a problem, in check order, each once. Evaluation: "parse",
     # "numbers", "counts", "statuses", "names", "policy". XAI: "parse", "numbers",
     # "raw_names", "statuses", "names", "drivers", "directions", "causal",
-    # "not_causal_stated", "certainty". For counting (the eval harness) without
+    # "certainty". For counting (the eval harness) without
     # reading the messages.
     failed_steps: list[str] = Field(default_factory=list)
     # Kept for debugging. It holds location names, so it is left out of repr and model_dump.

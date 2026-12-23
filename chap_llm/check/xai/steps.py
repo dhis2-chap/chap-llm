@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from chap_llm.check.evaluation.numbers import check_numbers
 from chap_llm.check.names import check_names
 from chap_llm.check.parse import Explanation
 from chap_llm.check.statuses import check_statuses
-from chap_llm.check.xai.causal import check_causal, check_not_causal_stated
+from chap_llm.check.xai.causal import check_causal
 from chap_llm.check.xai.certainty import check_certainty
 from chap_llm.check.xai.drivers import check_directions, check_drivers
 from chap_llm.check.xai.raw_names import check_raw_names
@@ -24,23 +25,23 @@ def xai_check_steps(explanation: Explanation, facts: dict[str, Any], audience: s
       statuses:          every snake_case word is in the facts (catches "mean_temperature")
       names:             no capitalised place-like word that is not in the facts
       drivers:           every main driver is named; no input outside the facts gets a direction;
-                         only the first driver is called the largest; with none (judged), the reply says so
+                         only the first driver is called the largest
       directions:        no main driver with the opposite direction, no direction for an input
                          the facts call not reliable
       causal:            no claim that an input causes outbreaks
-      not_causal_stated: the reply says this is what the model relied on, not what causes outbreaks
-      certainty:         the runs, the R² (epidemiologist) and a weak fit are stated per audience,
-                         and no description of the fit contradicts it
+      certainty:         the R² is given (epidemiologist), and no description of the fit contradicts it
+
+    What the caveats written by code always say (not causal, a weak fit, no main driver,
+    too few runs) is not required from the reply: see ``certainty.py``.
     """
     return {
-        "numbers": check_numbers(explanation, _with_unsigned_r2(facts)),
+        "numbers": check_numbers(_r2_symbol_unified(explanation), _with_unsigned_r2(facts)),
         "raw_names": check_raw_names(explanation, facts),
         "statuses": check_statuses(explanation, facts),
         "names": check_names(explanation, _with_location(facts)),
         "drivers": check_drivers(explanation, facts),
         "directions": check_directions(explanation, facts),
         "causal": check_causal(explanation, facts),
-        "not_causal_stated": check_not_causal_stated(explanation, facts),
         "certainty": check_certainty(explanation, facts, audience),
     }
 
@@ -53,6 +54,19 @@ def _with_unsigned_r2(facts: dict[str, Any]) -> dict[str, Any]:
     as 0.05: allow that too, as the certainty and raw_names steps do."""
     r2 = _r2(facts)
     return facts if r2 is None or r2 >= 0 else {**facts, "_unsigned_r2": abs(r2)}
+
+
+# "R^2", "R2", "r-squared": the 2 is part of the symbol, not a number
+_R2_SYMBOL = re.compile(r"\b[Rr]\s*\^\s*2\b|\b[Rr]2\b|\b[Rr][- ]squared\b")
+
+
+def _r2_symbol_unified(explanation: Explanation) -> Explanation:
+    """The numbers step reads the 2 in "R^2" as a number: write every form as "R²"."""
+    def fix(text: str) -> str:
+        return _R2_SYMBOL.sub("R²", text)
+    return Explanation(summary=fix(explanation.summary),
+                       sections=[s.model_copy(update={"heading": fix(s.heading), "body": fix(s.body)})
+                                 for s in explanation.sections])
 
 
 def _with_location(facts: dict[str, Any]) -> dict[str, Any]:

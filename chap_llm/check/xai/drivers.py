@@ -6,21 +6,23 @@ The reply must name the main drivers, give them their own direction, and add not
 
 ``check_drivers`` reports:
 - a main driver the reply does not name (see ``text.Input`` for how a name is found);
-- with no main driver (judged, ``main_drivers`` is []), a reply that does not say that no
-  input could be shown to drive the forecast. When nothing was judged (None) the caveat
-  sentence says so, and the reply need not;
 - an input the facts do not have, given a direction ("humidity pushed the forecast up"
   when humidity is nowhere in the facts). Inputs are recognised from a short list of
   common inputs (``_INPUT_WORDS``), and only as what moves the forecast ("population
-  pushed it up", "pushed up by wind"), so "for the population of Bokeo" is not one;
+  pushed it up", "pushed up by wind"), and never in "<input> of <Place>" ("the forecast
+  for the population of Bokeo was pushed down" is about the place);
   "cases" is not on the list, because "the forecast of dengue cases" is about the
   forecast, not an input;
 - a main driver other than the first called the largest ("temperature mattered most"
   when the facts list rainfall first). The facts list the drivers largest first.
 
+With no main driver, the reply need not say so: the ``no_main_driver`` caveat, written by
+code, says it (see ``certainty.py`` for the requirements left to the caveats).
+
 ``check_directions`` reports, for one clause (a sentence, split at "while", "but", ";"):
 - a main driver given the opposite direction to the facts;
-- a not-reliable input given a direction (code found its direction not reliable).
+- a not-reliable input given a direction (code found its direction not reliable), not
+  counting "<input> of <Place>" ("for the population of Bokeo").
 
 The rule: the check may miss a problem, but must never reject a correct reply. Free text
 has endless wordings, so a missed wording goes to the list below and to the eval harness
@@ -104,11 +106,8 @@ _LARGEST = re.compile(
     re.IGNORECASE,
 )
 _MOST_RECENT = re.compile(r"\bmost recent\b", re.IGNORECASE)
-_NOTHING = re.compile(r"\bnothing\b", re.IGNORECASE)
-_ABOUT_INPUTS = re.compile(
-    r"\b(?:inputs?|drivers?|factors?|variables?|features?|predictors?|stood out|drove|driv\w*|nothing)\b",
-    re.IGNORECASE,
-)
+# "the population of Bokeo": an input word naming a property of a place, not an input.
+_OF_A_PLACE = re.compile(r"\b[^\W\d_]+\s+of\s+(?:the\s+)?[A-Z][^\W\d_]*")
 
 # Common model inputs, in groups of words that mean the same input. An input the reply
 # names is invented when no word of its group is in the facts.
@@ -160,10 +159,6 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     for driver in drivers:
         if not any(driver.named_in(sentence) for sentence in every_sentence):
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
-    if facts.get("main_drivers") == []:
-        said = (s for s in every_sentence if (NEGATION.search(s) or _NOTHING.search(s)) and _ABOUT_INPUTS.search(s))
-        if not any(said):
-            problems.append("The facts have no main driver, and the reply does not say that no input clearly drove the forecast.")
 
     known = words_in_facts(facts)
     for where, text in fields:
@@ -172,8 +167,9 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         invented = ranked_wrong = False
         for clause in clauses(text):
             if direction_in(clause) and _readable(clause):
-                named = words(clause)
-                if any(group & named and not group & known and _moved_by(clause, group) for group in _INPUT_WORDS):
+                about = _OF_A_PLACE.sub(" ", clause)
+                named = words(about)
+                if any(group & named and not group & known and _moved_by(about, group) for group in _INPUT_WORDS):
                     invented = True
             if drivers and _LARGEST.search(_MOST_RECENT.sub(" ", clause)):
                 named_drivers = [d for d in drivers if d.named_in(clause)]
@@ -205,7 +201,7 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
                     reversed_found = True
             # checked on its own: "rainfall and population pushed it down" gives population
             # a direction even though rainfall's is right
-            if any(u.named_in(clause) for u in unreliable):
+            if any(u.named_in(_OF_A_PLACE.sub(" ", clause)) for u in unreliable):
                 unreliable_found = True
         if reversed_found:
             problems.append(f"{where}: a main driver is given the opposite direction to the facts.")

@@ -11,7 +11,7 @@ import pytest
 from chap_llm.check import check_reply
 from chap_llm.check.checker import CHECK_STEPS
 from chap_llm.check.parse import Explanation
-from chap_llm.check.xai.causal import check_causal, check_not_causal_stated
+from chap_llm.check.xai.causal import check_causal
 from chap_llm.check.xai.certainty import check_certainty
 from chap_llm.check.xai.drivers import check_directions, check_drivers, direction_in
 from chap_llm.check.xai.raw_names import check_raw_names
@@ -20,7 +20,7 @@ from chap_llm.facts.caveats import CAVEAT_MODULES
 from tests.check.xai.replies import GOOD, failed, run_checks
 from tests.check.xai.sample_facts import xai_facts
 
-STEPS = ["numbers", "raw_names", "statuses", "names", "drivers", "directions", "causal", "not_causal_stated", "certainty"]
+STEPS = ["numbers", "raw_names", "statuses", "names", "drivers", "directions", "causal", "certainty"]
 
 
 def summary(text: str) -> Explanation:
@@ -68,17 +68,13 @@ CAUGHT = {
     "period_left_out": ("multistep", "decision_maker", "cases in 2009-04 to 2010-12", "recent cases", "drivers"),
     "invented_input": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Humidity pushed it up.", "drivers"),
     "wrong_driver_called_largest": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast down and mattered most.", "drivers"),
-    "no_driver_not_said": ("no_driver", "decision_maker", "No input stood out for the model's forecast for Bokeo, so it is", "For the model's forecast for Bokeo it is", "drivers"),
     "reversed_direction": ("multistep", "epidemiologist", "Rainfall pushed the forecast down.", "Rainfall pushed the forecast up.", "directions"),
     "reversed_in_a_while_clause": ("multistep", "epidemiologist", "while rainfall and temperature pushed it down", "while rainfall and temperature pushed it up", "directions"),
     "reversed_for_the_decision_maker": ("minimalist", "decision_maker", "was pushed down by", "was pushed up by", "directions"),
     "unreliable_input_given_a_direction": ("multistep", "epidemiologist", "Temperature also pushed the forecast down.", "Temperature also pushed the forecast down. Population pushed it up.", "directions"),
     "causes": ("minimalist", "epidemiologist", "Rainfall also pushed the forecast down.", "Rainfall also pushed the forecast down. Rainfall causes fewer outbreaks.", "causal"),
     "because_of_rainfall_outbreaks": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Because of rainfall, outbreaks are less likely.", "causal"),
-    "not_causal_left_out": ("minimalist", "district_health_officer", " This shows what the model relied on, not what causes outbreaks.", "", "not_causal_stated"),
-    "runs_left_out": ("minimalist", "district_health_officer", "All 5 runs agreed", "The runs agreed", "certainty"),
     "r2_left_out": ("minimalist", "epidemiologist", ", with a median R² of 0.95", "", "certainty"),
-    "weak_fit_not_said": ("multistep", "district_health_officer", ", but the explanation is only partial", "", "certainty"),
     "fit_contradicted": ("multistep", "decision_maker", "but the explanation is only partial", "and it is a good fit", "certainty"),
 }
 
@@ -233,32 +229,35 @@ def test_causal_catches_a_causal_claim(text):
     assert len(check_causal(summary(text), MULTI)) == 1
 
 
-def test_not_causal_stated_needs_a_negated_cause():
-    assert check_not_causal_stated(summary("This is what the model relied on, not what causes outbreaks."), MULTI) == []
-    assert check_not_causal_stated(summary("This is what the model relied on."), MULTI) == [
-        "The reply does not say that this shows what the model relied on, not what causes outbreaks."
-    ]
+# What code's caveats always say is not required from the reply (see certainty.py): a
+# good reply without it passes, and check_reply still attaches the caveat.
+# id: (example, audience, old, new, the caveat that says it)
+NOT_REQUIRED = {
+    "not_causal_left_out": ("minimalist", "district_health_officer", " This shows what the model relied on, not what causes outbreaks.", "", "not_causal"),
+    "runs_left_out": ("minimalist", "district_health_officer", "All 5 runs agreed", "The runs agreed", "not_causal"),
+    "weak_fit_not_said": ("multistep", "district_health_officer", ", but the explanation is only partial", "", "weak_surrogate_fit"),
+    "no_driver_not_said": ("no_driver", "decision_maker", "No input stood out for the model's forecast for Bokeo, so it is", "For the model's forecast for Bokeo it is", "no_main_driver"),
+}
+
+
+@pytest.mark.parametrize("case", NOT_REQUIRED)
+def test_what_the_caveats_say_is_not_required_from_the_reply(case):
+    example, audience, old, new, caveat = NOT_REQUIRED[case]
+    steps = run_checks(damage(example, audience, old, new), audience, xai_facts(example, audience))
+    assert failed(steps) == [], steps
+    assert caveat in xai_facts(example, audience)["caveats"]
 
 
 # ── certainty ─────────────────────────────────────────────────────────────────
-
-def test_runs_may_be_written_as_a_word():
-    facts = xai_facts("minimalist", "district_health_officer")
-    assert check_certainty(summary("All five runs agreed."), facts, "district_health_officer") == []
-
 
 def test_the_decision_maker_need_not_give_runs_or_a_weak_fit():
     facts = xai_facts("multistep", "decision_maker")
     assert check_certainty(summary("Rainfall pushed it down."), facts, "decision_maker") == []
 
 
-def test_the_epidemiologist_must_give_runs_r2_and_a_weak_fit():
+def test_the_epidemiologist_must_give_the_r2():
     problems = check_certainty(summary("Rainfall pushed it down."), MULTI, "epidemiologist")
-    assert problems == [
-        "The reply does not say how many runs were compared (5).",
-        "The reply does not give the R² of the fit (0.17).",
-        "The fit is weak, and the reply does not say the explanation is only partial.",
-    ]
+    assert problems == ["The reply does not give the R² of the fit (0.17)."]
 
 
 @pytest.mark.parametrize("example,text,ok", [
@@ -318,9 +317,8 @@ def test_the_prompt_states_no_weak_fit_cut_off(audience):
     "It shows what the model relied on, which is different from what causes outbreaks.",
     "Unlike a study of causes, this only shows what the model relied on.",
 ])
-def test_contrast_wording_is_not_a_causal_claim_and_states_non_causality(text):
+def test_contrast_wording_is_not_a_causal_claim(text):
     assert check_causal(summary(text), MULTI) == []
-    assert check_not_causal_stated(summary(text), MULTI) == []
 
 
 QUARTERS = xai_facts("minimalist") | {"main_drivers": [
@@ -372,29 +370,6 @@ def test_a_not_reliable_input_next_to_a_main_driver_is_caught():
     assert check_directions(summary(text), MINI) == [
         "summary: an input whose effect the facts call not reliable is given a direction."
     ]
-
-
-@pytest.mark.parametrize("text", [
-    "Cases in 2010-05 to 2010-12 pushed it up.",   # a 5 in a month
-    "The other 5 inputs had no reliable effect.",  # the same number for something else
-])
-def test_the_run_count_must_be_next_to_a_word_for_runs(text):
-    facts = xai_facts("minimalist", "district_health_officer")
-    assert check_certainty(summary(text), facts, "district_health_officer") == [
-        "The reply does not say how many runs were compared (5)."
-    ]
-
-
-@pytest.mark.parametrize("text", ["All 5 runs agreed.", "Five repeated runs agreed.", "LIME was run 5 times."])
-def test_the_run_count_next_to_a_word_for_runs_passes(text):
-    facts = xai_facts("minimalist", "district_health_officer")
-    assert check_certainty(summary(text), facts, "district_health_officer") == []
-
-
-def test_one_run_is_not_said_by_this_one_forecast():
-    facts = xai_facts("minimalist", "district_health_officer") | {"n_seeds": 1}
-    assert check_certainty(summary("This explains this one forecast."), facts, "district_health_officer") != []
-    assert check_certainty(summary("The method was run once."), facts, "district_health_officer") == []
 
 
 @pytest.mark.parametrize("audience", ["epidemiologist", "district_health_officer"])
@@ -487,7 +462,6 @@ WRONG = {
     "population_given_a_direction": (MINI_DHO, "Rainfall and temperature pushed it down. Population pushed it up.", "drivers"),
     "pushed_up_by_wind": (MINI_DHO, "Rainfall and temperature pushed it down. The forecast was pushed up by wind.", "drivers"),
     "a_range_missing_a_period": (PERIODS_2_TO_4, "Rainfall in forecast periods 2 and 4 pushed the forecast up.", "drivers"),
-    "no_driver_not_said": (NO_DRIVER, "The forecast for Bokeo is uncertain.", "drivers"),
 }
 
 
@@ -542,9 +516,8 @@ def test_a_reversed_direction_next_to_trust_wording_is_still_caught():
     "It shows what the model relied on, as opposed to what causes dengue.",
     "Causal conclusions need other methods; this shows only what the model relied on.",
 ])
-def test_natural_not_causal_sentences_pass_both_causal_steps(text):
+def test_natural_not_causal_sentences_pass(text):
     assert check_causal(summary(text), MINI) == []
-    assert check_not_causal_stated(summary(text), MINI) == []
 
 
 @pytest.mark.parametrize("text", [
@@ -555,12 +528,61 @@ def test_a_causal_claim_is_still_caught(text):
     assert check_causal(summary(text), MINI) != []
 
 
-@pytest.mark.parametrize("text", ["A 5-run comparison agreed on these drivers.", "All 5 random draws agreed.", "Five-seed runs agreed."])
-def test_the_run_count_with_a_hyphen_or_draws_passes(text):
-    assert "The reply does not say how many runs were compared (5)." not in check_certainty(summary(text), MINI_DHO, "district_health_officer")
-
-
 def test_a_huge_range_of_forecast_periods_does_not_hang():
     from chap_llm.check.xai.text import forecast_steps
     assert forecast_steps("rainfall in forecast periods 1 to 999999999") == {"1", "999999999"}
     assert not Input.from_name("rainfall in forecast period 3").named_in("Rainfall in forecast periods 1 to 999999999 pushed it up.")
+
+
+# third high review: rows for the nine false failures
+NO_DRIVER_DM = xai_facts("no_driver", "decision_maker")
+NO_DRIVER_EPI = xai_facts("no_driver")
+CORRECT_THIRD = {
+    "population_of_a_place_epidemiologist": (MINI, "For the population of Bokeo, temperature and rainfall pushed the forecast down."),
+    "population_of_a_place_as_subject": (MINI_DHO, "The forecast for the population of Bokeo was pushed down by temperature and rainfall."),
+    "abbreviated_months": (MULTI_DHO, "Cases in Apr. 2009 to Dec. 2010 pushed the forecast up. Rainfall and temperature pushed it down."),
+    "unclear_which_input": (NO_DRIVER_DM, "For Bokeo, it is unclear which input drove the forecast; the explanation is only partial."),
+}
+
+
+@pytest.mark.parametrize("case", CORRECT_THIRD)
+def test_third_review_correct_sentences_pass(case):
+    facts, text = CORRECT_THIRD[case]
+    assert check_drivers(summary(text), facts) == []
+    assert check_directions(summary(text), facts) == []
+
+
+def test_population_given_a_direction_is_still_caught():
+    assert check_directions(summary("Population pushed the forecast up."), MINI) != []
+    assert check_drivers(summary("Rainfall and temperature pushed it down. Population pushed it up."), MINI_DHO) != []
+
+
+@pytest.mark.parametrize("text", [
+    "Establishing causation would require a different study design.",
+    "Any causal effect of rainfall on dengue would have to be tested separately.",
+    "That makes an outbreak signal less likely to be triggered.",
+])
+def test_causal_methods_and_the_signal_are_not_causal_claims(text):
+    assert check_causal(summary(text), MINI) == []
+
+
+@pytest.mark.parametrize("text", ["Rainfall causes outbreaks.", "Causation is clear: rainfall drives dengue.", "Rainfall triggered the outbreak."])
+def test_causal_claims_are_still_caught(text):
+    assert check_causal(summary(text), MINI) != []
+
+
+def test_a_close_match_of_the_runs_is_not_a_good_fit():
+    text = "The 5 runs were a close match on these drivers, but the explanation is only partial."
+    assert check_certainty(summary(text), MULTI_DHO, "district_health_officer") == []
+    assert check_certainty(summary("It is a close fit."), MULTI_DHO, "district_health_officer") != []
+
+
+@pytest.mark.parametrize("symbol", ["R^2", "R2", "r-squared", "R²"])
+def test_the_r2_symbol_is_not_read_as_a_number(symbol):
+    steps = xai_check_steps(summary(f"The median {symbol} of 0.13 is weak."), NO_DRIVER_EPI, "epidemiologist")
+    assert steps["numbers"] == [], steps
+
+
+def test_the_run_count_is_not_required():
+    facts = MINI_DHO | {"n_seeds": 1}
+    assert check_certainty(summary("The explanation was worked out one time only."), facts, "district_health_officer") == []

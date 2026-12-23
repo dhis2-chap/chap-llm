@@ -55,7 +55,13 @@ _MONTH_YEAR = re.compile(r"\b(" + "|".join(sorted(_MONTHS, key=len, reverse=True
 _ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 # an ordinal and the words after it: "2nd most recent period"
 _ORDINAL_PHRASE = re.compile(r"\b\d+(?:st|nd|rd|th)\b(?:\W+[^\W\d_]+){1,3}", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+# Not after a month abbreviation before a year: "Apr. 2009" is one name.
+_SENTENCE_END = re.compile(
+    r"(?<=[.!?;])(?<!\b(?:jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\.)(?<!\bsept\.)\s+"
+    r"|(?<=\b(?:jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\.)\s+(?!\d{4}\b)"
+    r"|(?<=\bsept\.)\s+(?!\d{4}\b)",
+    re.IGNORECASE,
+)
 # Words that join two statements, each with its own subject: "rainfall pushed it down,
 # while recent cases pushed it up". A comma or "and" is not a split: in "rainfall
 # increased, which lowered the forecast" both halves are about the same thing.
