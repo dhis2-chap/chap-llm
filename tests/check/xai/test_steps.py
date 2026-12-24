@@ -736,3 +736,30 @@ def test_a_negated_or_loose_ranking_is_not_a_ranking(text):
 
 def test_a_later_driver_called_the_largest_is_still_caught():
     assert any("called the largest" in p for p in check_drivers(summary("Rainfall had the most weight."), MULTI))
+
+
+# eighth high review
+@pytest.mark.parametrize("text", [
+    "It is unclear whether humidity raised the forecast.",
+    "Population had too small a share to say if it pushed the forecast up.",
+])
+def test_a_hedged_not_reliable_input_is_not_given_a_direction(text):
+    assert check_directions(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Correlated inputs can lead to spurious attributions in dengue models.",
+    "Because of the small sample of perturbations, LIME may misattribute dengue drivers.",
+    "Use this alongside other evidence on dengue, because of the method's limits.",
+])
+def test_the_method_s_limits_are_not_a_causal_claim(text):
+    assert check_causal(summary(text), MINI) == []
+
+
+@pytest.mark.parametrize("text", ["An R² of 0.17 is far from a good fit.", "An R² of 0.17 falls short of a good fit."])
+def test_falling_short_of_a_good_fit_is_not_a_contradiction(text):
+    assert check_certainty(summary(text), MULTI, "epidemiologist") == []
+
+
+def test_a_good_fit_stated_is_still_caught():
+    assert check_certainty(summary("An R² of 0.17 is a good fit."), MULTI, "epidemiologist") != []

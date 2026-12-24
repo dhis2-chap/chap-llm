@@ -422,3 +422,18 @@ def test_none_does_not_read_a_broken_target_in_the_files(tmp_path):
     folder = copy_seeds(tmp_path)
     edit_seed(folder, 0, model_declares={"target": ""})
     assert load_xai(folder, target=None).target is None
+
+
+def test_a_files_target_that_names_no_input_is_not_known(tmp_path, caplog):
+    # chap-core's LIME explains disease_cases, whatever the template's target is
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "incidence"})
+    with caplog.at_level("WARNING"):
+        assert load_xai(folder).target is None
+    assert "'incidence' is not an input of the explanation" in caplog.text
+
+
+def test_a_given_target_that_names_no_input_still_fails():
+    with pytest.raises(ValueError, match="not an input of the explanation"):
+        load_xai(DATA / "minimalist", target="incidence")

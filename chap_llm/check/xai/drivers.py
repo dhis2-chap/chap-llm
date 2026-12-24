@@ -39,8 +39,9 @@ is always a bug. Each fix gets a row in the sentence table in ``tests/check/xai/
 
 A clause is only read when it can be read with certainty: it must name inputs that all
 have the same direction in the facts, have direction words of one kind only ("up" or
-"down"), and have no negation ("did not push it up") and no word about change between
-runs ("flipped", "varied between runs"). "Higher" and "lower" are not direction words:
+"down"), and have no negation ("did not push it up"), no hedge (``text.HEDGE``: "it is
+unclear whether humidity raised it") and no word about change between runs ("flipped",
+"varied between runs"). "Higher" and "lower" are not direction words:
 "temperature was higher" is about the input, not the forecast. "Up" and "down" in a
 phrasal verb ("showed up as a driver", "broken down by period") and "raise" about the
 signal ("a signal is raised") are not directions either, nor is a verb about trust ("the
@@ -182,7 +183,7 @@ def _movers(clause: str) -> list[str]:
 
 
 def _readable(clause: str) -> bool:
-    return not NEGATION.search(clause) and not _UNSTABLE.search(clause)
+    return not NEGATION.search(clause) and not HEDGE.search(clause) and not _UNSTABLE.search(clause)
 
 
 def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:

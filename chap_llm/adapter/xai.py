@@ -89,8 +89,11 @@ def load_xai(
         features_used_by_model: the inputs the model declares it uses, if the caller knows
             them. The seed files cannot say this reliably (see ``scripts/run_lime.py``).
         target: the column the model forecasts. Default: the files' ``model_declares.target``
-            (written by ``scripts/run_lime.py``), else None. Pass None for no target. The facts
-            layer uses it to tell the model's own case history apart from other inputs.
+            (written by ``scripts/run_lime.py``), else None; a files' target that is not an
+            input of the explanation is treated as None, with a warning (chap-core's LIME
+            explains ``disease_cases``, whatever the template's target). Pass None for no
+            target. The facts layer uses it to tell the model's own case history apart from
+            other inputs.
 
     Raises:
         FileNotFoundError: the folder, or a requested seed file, is missing.
@@ -130,7 +133,7 @@ def load_xai(
         settings=settings,
         runs=runs,
         features_used_by_model=features_used_by_model,
-        target=_target(records, target),
+        target=_target(records, target, {w.input for w in runs[0].weights}),
         segment_periods=periods if lag_inputs else None,
     )
 
@@ -188,13 +191,22 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
-def _target(records: list[dict[str, Any]], given: Optional[str] | FromSeedFiles) -> Optional[str]:
+def _target(records: list[dict[str, Any]], given: Optional[str] | FromSeedFiles, inputs: set[str]) -> Optional[str]:
     """The caller's target, or the seed files' one. A given target must match the files';
-    None (no target) does not read the files' target at all."""
+    None (no target) does not read the files' target at all.
+
+    The files' target is dropped (None: not known) when it names no input of the
+    explanation: chap-core's LIME always explains the history of the ``disease_cases``
+    column, so a template whose target is another column ("incidence") has no input for it.
+    A target the caller gives is not dropped: the contract rejects a wrong name."""
     if given is None:
         return None
     declared = _declared_target(records)
     if given is FROM_SEED_FILES:
+        if declared is not None and declared not in inputs:
+            logger.warning("The seed files' target %r is not an input of the explanation %s; "
+                           "it is treated as not known.", declared, sorted(inputs))
+            return None
         return declared
     if declared is not None and given != declared:
         raise ValueError(f"target {given!r} does not match the seed files' target {declared!r}.")

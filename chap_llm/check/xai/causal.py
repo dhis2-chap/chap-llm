@@ -71,7 +71,8 @@ _WORLD = re.compile(
     re.IGNORECASE,
 )
 _ABOUT_THE_MODEL = re.compile(
-    r"\b(?:model|forecasts?|predictions?|predicted|explanation|signals?|alerts?|fit|runs?|summary|weights?)\b",
+    r"\b(?:models?|forecasts?|predictions?|predicted|explanations?|signals?|alerts?|fit|runs?|summary|weights?|"
+    r"lime|methods?|surrogate|perturbations?|attributions?|misattribut\w*)\b",
     re.IGNORECASE,
 )
 
