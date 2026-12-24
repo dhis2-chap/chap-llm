@@ -67,6 +67,23 @@ reviews every non-draft PR when it is opened, with inline comments and a short s
 New pushes do not trigger it, to keep token use down: comment `@claude review` on the PR
 to get a fresh review.
 
+## Reviewing the reply check
+
+The reply check (`chap_llm/check/`) reads text the LLM wrote, using patterns. A new
+wording can always break a pattern, so a review can always find one more. To keep
+review rounds finite, findings in the check are sorted by what they cause:
+
+- **A wrong reply passes the check** (a reversed direction, an invented driver, a wrong
+  number). This is a bug: fix it before merging, as with any critical bug. If a pattern
+  cannot catch it, add it to the `KNOWN_GAPS` table in the step's tests.
+- **A correct reply is rejected** (a wording the patterns misread). This does not block
+  a merge. Add the sentence to the `KNOWN_FALSE_FAILURES` table in the step's tests
+  (strict xfail) and name it in the step's docstring. The eval run on real replies
+  decides which ones are worth fixing.
+
+A rejected reply fails safe: it is flagged, and no wrong information reaches the user.
+A wrong reply that passes does reach the user. That is why the two weigh differently.
+
 ## chap-llm specific checks
 
 These come from `CLAUDE.md` and `ARCHITECTURE.md` and are worth a look in every PR:
