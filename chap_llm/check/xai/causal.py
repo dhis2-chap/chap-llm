@@ -26,10 +26,17 @@ weak fit" are about the model), that
 Whether a claim is about the model is decided per part of the sentence, not for the whole
 sentence: "rainfall causes outbreaks in Bokeo, and temperature pushed the forecast down"
 holds a claim about the world next to one about the forecast. A sentence is split at ";"
-and at a joining word that starts a new statement ("and", "but", "while", ...). A part
-that has no subject of its own ("causing ...", "which ...", "leading to ...") stays with
-the part before it: in "rainfall raised the forecast, causing a higher forecast" the
-cause is in the model.
+and at a joining word that starts a new statement ("and", "but", "while", "causing",
+"which", ...). Each part is then judged on its own:
+- a part with a word about the model or the forecast is not a claim ("causing a higher
+  forecast");
+- a part that names the disease in the world ("outbreaks", "dengue", "cases", ...) can be
+  a claim whatever came before it ("rainfall raised the forecast, causing outbreaks");
+- a part that names neither, after a part about the model, speaks about the model too
+  ("rainfall raised the forecast, but recent cases caused most of the rise", "... while
+  humidity caused it to fall").
+"cases" names the disease unless "past", "recent", "earlier" or "previous" comes before
+it: "recent cases" are an input of the model.
 
 Either way, a sentence with a negation, a contrast ("rather than", "as opposed to",
 "unlike", "nothing", "non-causal") or a hedge (``text.HEDGE``: "would", "whether",
@@ -42,6 +49,10 @@ pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
 - a later part that stands for the forecast with "this", "that" or "it": "the forecast
   went down, and this was due to few outbreaks in past years" reads as a claim. Such a
   word may as well stand for an input, and letting a wrong reply through is worse.
+- a part that points back to the forecast before the forecast is named: "rainfall caused
+  most of the rise, and the forecast went up" (only later parts look back).
+- a word for the forecast that is not in the list of model words, next to the disease:
+  "..., and in turn led to a higher dengue estimate" ("estimate" is not a model word).
 
 What it does not catch: a causal claim in other words ("rain brings dengue", "rainfall
 drives dengue": "drives" is left out, since it is the word for the main drivers), a
@@ -93,32 +104,25 @@ _ABOUT_THE_MODEL = re.compile(
 )
 
 
-# Where a sentence splits into statements: ";" and a joining word after a comma, or "while",
-# "whereas", "but", "although", "though" anywhere.
+# Where a sentence splits into statements: ";", a joining word after a comma, "while",
+# "whereas", "but", "although", "though" anywhere, and a comma before a clause with no
+# subject of its own ("causing ...", "which ..."), which keeps its first word.
 _PART_SPLIT = re.compile(
     r";|,\s*(?:and|but|so|while|whilst|whereas|although|though|yet)\b"
-    r"|\b(?:while|whilst|whereas|but|although|though)\b",
+    r"|\b(?:while|whilst|whereas|but|although|though)\b"
+    r"|,\s*(?=(?:causing|caused|leading|led|resulting|triggering|which|who|thereby|thus|hence)\b)",
     re.IGNORECASE,
 )
-# A part that starts like this has no subject of its own: it belongs to the part before.
-# Not "this", "that" or "it": they may stand for an input ("..., and it causes outbreaks").
-_NO_SUBJECT = re.compile(
-    r"^\s*(?:causing|caused|leading|led|resulting|triggering|which|who|thereby|thus|hence)\b",
-    re.IGNORECASE,
-)
+# "which" at the start of a part joins it to the part before; it does not ask a question
+# ("..., which leads to outbreaks"), so it is dropped before _CLAIM and _LINK look.
+_RELATIVE = re.compile(r"^\s*(?:which|who)\b", re.IGNORECASE)
+# "cases" names the disease, unless they are past cases, an input of the model.
+_CASES = re.compile(r"(?<!\bpast )(?<!\brecent )(?<!\bearlier )(?<!\bprevious )\bcases\b", re.IGNORECASE)
 
 
 def _parts(sentence: str) -> list[str]:
     """The statements in a sentence (see the module docstring)."""
-    parts: list[str] = []
-    for part in _PART_SPLIT.split(sentence):
-        if not part.strip():
-            continue
-        if parts and _NO_SUBJECT.match(part):
-            parts[-1] += " " + part
-        else:
-            parts.append(part)
-    return parts
+    return [_RELATIVE.sub("", part) for part in _PART_SPLIT.split(sentence) if part.strip()]
 
 
 def _negated(sentence: str) -> bool:
@@ -133,15 +137,27 @@ def check_causal(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         for sentence in sentences(text):
             if _negated(sentence):
                 continue
-            if any(_claims_a_cause(part) for part in _parts(sentence)):
+            if _sentence_claims_a_cause(sentence):
                 problems.append(f"{where}: a sentence makes a causal claim; the explanation shows only what the model relied on.")
                 break
     return problems
 
 
-def _claims_a_cause(part: str) -> bool:
+def _sentence_claims_a_cause(sentence: str) -> bool:
+    after_model = False
+    for part in _parts(sentence):
+        if _claims_a_cause(part, after_model):
+            return True
+        after_model = after_model or bool(_ABOUT_THE_MODEL.search(part))
+    return False
+
+
+def _claims_a_cause(part: str, after_model: bool) -> bool:
     """A causal claim about the world in this part. "causing a higher forecast", "the
-    partial explanation is caused by ...": a cause in the model, not in the world."""
+    partial explanation is caused by ...": a cause in the model, not in the world. After a
+    part about the model, a part that does not name the disease speaks about the model too."""
     if _ABOUT_THE_MODEL.search(part):
+        return False
+    if after_model and not (_WORLD.search(part) or _CASES.search(part)):
         return False
     return bool(_CLAIM.search(part) or (_LINK.search(part) and _WORLD.search(part)))

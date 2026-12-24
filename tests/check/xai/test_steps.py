@@ -676,6 +676,11 @@ def test_a_cause_in_the_model_is_not_a_causal_claim(text):
     "The model relied on rainfall; rainfall causes dengue.",
     "Because of rainfall, outbreaks are less likely, while temperature pushed the forecast down.",
     "Rainfall leads to outbreaks in Bokeo, and the model relied on it.",
+    "Rainfall raised the forecast, causing outbreaks in Bokeo.",
+    "Rainfall raised the forecast, and caused dengue outbreaks in Bokeo.",
+    "Rainfall raised the forecast, which leads to more dengue transmission.",
+    "Temperature pushed the forecast down, and rainfall causes more cases.",
+    "Rainfall raised the forecast, and also caused a higher number of cases.",
 ])
 def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
     assert check_causal(summary(text), MINI) != []
@@ -686,6 +691,11 @@ def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
     "Recent cases mattered most, and they caused the higher forecast.",
     "Rainfall pushed the forecast down, which led to a lower predicted number of cases.",
     "Rainfall pushed the forecast down, and this is what the model relied on, not what causes outbreaks.",
+    "Rainfall raised the forecast, but recent cases caused most of the rise.",
+    "Rainfall caused the forecast to rise, while humidity caused it to fall.",
+    "Rainfall pushed the forecast up, though recent cases caused a larger share.",
+    "Rainfall raised the forecast, and also caused most of the rise.",
+    "Rainfall raised the forecast, which leads to a higher outbreak signal.",
 ])
 def test_a_cause_in_the_model_after_a_joining_word_is_not_a_causal_claim(text):
     assert check_causal(summary(text), MINI) == []
@@ -865,6 +875,10 @@ KNOWN_FALSE_FAILURES = {
         "causal", MULTI, "Rainfall pushed the forecast down; what actually causes outbreaks in Bokeo is a separate question."),
     "this_for_the_forecast": (
         "causal", MINI, "The forecast went down, and this was due to few outbreaks in past years."),
+    "forecast_named_after_the_cause": (
+        "causal", MINI, "Rainfall caused most of the rise, and the forecast went up."),
+    "estimate_for_the_forecast": (
+        "causal", MINI, "Rainfall raised the forecast, and in turn led to a higher dengue estimate for Bokeo."),
     "uncertainty_around_a_driver": (
         "directions", MULTI, "The weak fit increases the uncertainty around rainfall and temperature."),
     "doubts_about_a_driver": (
