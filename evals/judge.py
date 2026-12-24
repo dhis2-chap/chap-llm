@@ -1,11 +1,12 @@
-"""Eval harness, layer 2, discovery: an LLM judge reads each reply against its facts (CLIM-2178).
+"""Eval harness, layer 2, discovery: an LLM judge reads each reply against its facts (CLIM-2178, CLIM-2376).
 
     uv run python -m evals.judge evals/runs/layer1 --judge anthropic:claude-sonnet-5-5 --sample 30
 
 The judge splits a reply into statements, one claim each, and gives every statement a
 verdict (supported, contradicted, not_in_facts) and, if it is not supported, a type. The
 type list is open: "other" plus a description, so we can find kinds of error we have not
-defined before we fix the list. Numbers are left to layer 1.
+defined before we fix the list. Numbers are left to layer 1. Each result type has its own
+judge prompt: its fact glossary, error types and prompt version (evals/result_types.py).
 
 Rules: a model never judges its own replies; Claude judges only approved example inputs;
 only replies that parsed are judged, each distinct text once. Writes
@@ -33,24 +34,25 @@ from typing import Any, Callable, ContextManager, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.check.parse import parse_reply
-from chap_llm.facts import build_evaluation_facts
 from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
-from chap_llm.llm.example_data import file_sha256
-from chap_llm.prompt.evaluation.shared import FACT_GLOSSARY
 from evals import header as h
 from evals.inputs import INPUTS
 from evals.report import BY_AUDIENCE, BY_INPUT, LABELS, newest_inputs
-from evals.run import end_with_newline, read_jsonl, read_records, require_approved_for_claude
+from evals.result_types import RESULT_TYPES, Input, as_input, facts_for, result_type_of
+from evals.run import end_with_newline, one_result_type, read_jsonl, read_records, require_approved_for_claude
 from evals.writers import Writer, parse_writers, writer_config
 
 JUDGEMENTS = "judgements.jsonl"
 VERDICTS = ("supported", "contradicted", "not_in_facts")
-TYPES = ("status", "direction", "reason", "unsupported", "judged_unknown", "overgeneralised", "other")
 MAX_TOKENS = 4000  # a reply has 15-30 statements, each with a short explanation
 
-JUDGE_RULES = """\
+
+def judge_rules(result_type: str) -> str:
+    """The rules for the judge. The error types and the example fact path depend on the
+    result type; the rest is the same for all."""
+    kind = RESULT_TYPES[result_type]
+    return f"""\
 Rules:
 - Go through the summary and every section body. Split the text into statements, one claim each.
 - Give each statement a verdict: "supported" (the facts say this), "contradicted" (the facts say
@@ -58,30 +60,27 @@ Rules:
 - Ignore numbers: another check has already verified every number. Judge what the words claim.
 - Ignore style, tone and anything left out.
 - For every statement that is not supported, give a type:
-  "status": a status or level that differs from the facts (for example "low" when the facts say high),
-  "direction": the wrong direction (for example over- instead of underestimates),
-  "reason": a wrong cause or explanation for a fact,
-  "unsupported": a claim the facts do not back up,
-  "judged_unknown": says something could not be judged when the facts judge it,
-  "overgeneralised": true for a part but said of the whole (for example "the intervals are
-    miscalibrated" when only one of the two intervals is),
-  "other": any other kind of problem; then describe the kind of problem in a few words.
+{kind.error_type_rules}\
 - "field" is where the statement is: "summary" or "sections.<n>.body", counting from 0.
-- "fact" is the path of the fact it concerns, such as "outbreak_detection.sensitivity_status", or null.
+- "fact" is the path of the fact it concerns, such as "{kind.fact_example}", or null.
 - For a supported statement, "type" and "explanation" are null. Otherwise "explanation" says
   briefly what the facts say instead.
 """
 
-JUDGE_SYSTEM = f"""\
-You check an explanation of a disease-forecast evaluation against the facts it was written from.
+
+def judge_system(result_type: str) -> str:
+    kind = RESULT_TYPES[result_type]
+    return f"""\
+You check an explanation of {kind.subject} against the facts it was written from.
 The facts were computed by code and are correct. Find every statement in the explanation that the
 facts do not support.
 
-{FACT_GLOSSARY}
-{JUDGE_RULES}
+{kind.fact_glossary}
+{judge_rules(result_type)}
 Return only JSON: {{"statements": [{{"field": ..., "statement": ..., "verdict": ..., "type": ...,
 "fact": ..., "explanation": ...}}]}}
 """
+
 
 MakeJudgeClient = Callable[[Writer], ContextManager[LLMClient]]
 
@@ -91,7 +90,7 @@ class Statement(BaseModel):
     field: str
     statement: str
     verdict: Literal[VERDICTS]
-    type: Literal[TYPES] | None
+    type: str | None  # one of the result type's error types: checked in _one_judgement
     fact: str | None
     explanation: str | None
 
@@ -101,7 +100,7 @@ class JudgeReply(BaseModel):
     statements: list[Statement]
 
 
-def judge_schema() -> dict[str, Any]:
+def judge_schema(result_type: str) -> dict[str, Any]:
     """The JSON schema sent as response_format (strict): every field required, nulls allowed."""
     nullable = {"anyOf": [{"type": "string"}, {"type": "null"}]}
     item = {
@@ -110,7 +109,8 @@ def judge_schema() -> dict[str, Any]:
             "field": {"type": "string"},
             "statement": {"type": "string"},
             "verdict": {"type": "string", "enum": list(VERDICTS)},
-            "type": {"anyOf": [{"type": "string", "enum": list(TYPES)}, {"type": "null"}]},
+            "type": {"anyOf": [{"type": "string", "enum": list(RESULT_TYPES[result_type].error_types)},
+                               {"type": "null"}]},
             "fact": nullable,
             "explanation": nullable,
         },
@@ -125,12 +125,13 @@ def judge_schema() -> dict[str, Any]:
     }
 
 
-def judge_messages(facts: dict[str, Any], explanation: dict[str, Any]) -> tuple[str, str]:
+def judge_messages(facts: dict[str, Any], explanation: dict[str, Any],
+                   result_type: str = "evaluation") -> tuple[str, str]:
     """The facts and the reply (summary and sections; caveats are written by code)."""
     reply = {"summary": explanation.get("summary"), "sections": explanation.get("sections", [])}
     user = ("Facts:\n" + json.dumps(facts, indent=2, ensure_ascii=False)
             + "\n\nExplanation:\n" + json.dumps(reply, indent=2, ensure_ascii=False))
-    return JUDGE_SYSTEM, user
+    return judge_system(result_type), user
 
 
 def prompt_version(system: str, user_example: str, schema: dict[str, Any]) -> str:
@@ -140,13 +141,21 @@ def prompt_version(system: str, user_example: str, schema: dict[str, Any]) -> st
     return hashlib.sha256((system + user_example + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:8]
 
 
-JUDGE_PROMPT_VERSION = prompt_version(JUDGE_SYSTEM, judge_messages({}, {"summary": "", "sections": []})[1],
-                                      judge_schema())
+@cache
+def judge_prompt_version(result_type: str) -> str:
+    """The prompt version for a result type. Each result type has its own prompt, so its own version."""
+    system, user = judge_messages({}, {"summary": "", "sections": []}, result_type)
+    return prompt_version(system, user, judge_schema(result_type))
 
 
-def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_client: MakeJudgeClient,
+def judge(run_dir: Path, inputs: dict[str, Input | Path], judge_writer: Writer, make_client: MakeJudgeClient,
           sample: int | None = None) -> None:
+    """Judge the replies not judged yet. ``inputs`` have one result type (a run folder
+    holds one); a bare path is an evaluation file. ``make_client`` gives a client that
+    sends ``judge_schema`` for that result type."""
     run_dir = Path(run_dir)
+    inputs = {name: as_input(item) for name, item in inputs.items()}
+    result_type = one_result_type(inputs)
     require_approved_for_claude(inputs, [judge_writer])
     path = run_dir / JUDGEMENTS
     done, dropped = read_jsonl(path)
@@ -162,24 +171,25 @@ def judge(run_dir: Path, inputs: dict[str, Path], judge_writer: Writer, make_cli
         return
     with make_client(judge_writer) as client:
         for record in todo:
-            facts = _facts(inputs[record["input"]], record["audience"])
-            outcome = _one_judgement(client, facts, _explanation(record))
+            facts = facts_for(inputs[record["input"]], record["audience"])
+            outcome = _one_judgement(client, facts, _explanation(record), result_type)
             with path.open("a") as f:
                 f.write(json.dumps({
+                    "result_type": result_type,
                     **{k: record[k] for k in ("input", "input_sha256", "audience", "writer", "repeat")},
                     "judge": judge_writer.name, "judge_backend": judge_writer.backend,
-                    "judge_prompt": JUDGE_PROMPT_VERSION, **outcome,
+                    "judge_prompt": judge_prompt_version(result_type), **outcome,
                 }) + "\n")
             print(f"{judge_writer.name} judged {record['writer']} {record['audience']} "
                   f"{record['input']} #{record['repeat']}: {outcome['status']}", flush=True)
 
 
-def _choose(records: list[dict[str, Any]], inputs: dict[str, Path], judge_writer: Writer,
+def _choose(records: list[dict[str, Any]], inputs: dict[str, Input], judge_writer: Writer,
             sample: int | None, distinct: bool = True, warn: bool = True) -> list[dict[str, Any]]:
     """Replies that parsed, by other writers, to the current input files, each distinct
     text once. With a sample,
     take one from each (writer, audience, input) group in turn, so every group is covered."""
-    hashes = {name: file_sha256(path) for name, path in inputs.items()}
+    hashes = {name: item.sha256() for name, item in inputs.items()}
     groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     seen: set[tuple] = set()
     older = 0
@@ -210,16 +220,13 @@ def _text(record: dict[str, Any]) -> tuple:
 
 def _explanation(record: dict[str, Any]) -> dict[str, Any]:
     """The reply as the output check read it (for example without a ```json fence)."""
-    return parse_reply(record["reply"], record["audience"]).explanation.model_dump()
+    return parse_reply(record["reply"], record["audience"],
+                       result_type=result_type_of(record)).explanation.model_dump()
 
 
-@cache
-def _facts(path: Path, audience: str) -> dict[str, Any]:
-    return build_evaluation_facts(load_evaluation(path), audience)
-
-
-def _one_judgement(client: LLMClient, facts: dict[str, Any], explanation: dict[str, Any]) -> dict[str, Any]:
-    system, user = judge_messages(facts, explanation)
+def _one_judgement(client: LLMClient, facts: dict[str, Any], explanation: dict[str, Any],
+                   result_type: str = "evaluation") -> dict[str, Any]:
+    system, user = judge_messages(facts, explanation, result_type)
     outcome: dict[str, Any] = {"statements": None, "error": None, "raw": None}
     started = time.perf_counter()
     try:
@@ -234,7 +241,11 @@ def _one_judgement(client: LLMClient, facts: dict[str, Any], explanation: dict[s
         except ValidationError as exc:
             outcome |= {"status": "invalid", "error": f"{exc.error_count()} schema errors", "raw": answer}
         else:
-            outcome |= {"status": "ok", "statements": [s.model_dump() for s in parsed.statements]}
+            allowed = RESULT_TYPES[result_type].error_types
+            if wrong := sorted({s.type for s in parsed.statements if s.type is not None and s.type not in allowed}):
+                outcome |= {"status": "invalid", "error": f"unknown type(s) {', '.join(wrong)}", "raw": answer}
+            else:
+                outcome |= {"status": "ok", "statements": [s.model_dump() for s in parsed.statements]}
     outcome["duration_ms"] = int((time.perf_counter() - started) * 1000)
     return outcome
 
@@ -262,9 +273,9 @@ def read_judgements(run_dir: Path) -> list[dict[str, Any]]:
 
 
 def current_judgements(judgements: list[dict[str, Any]], judge_writer: Writer) -> list[dict[str, Any]]:
-    """This judge's judgements made with the current prompt version."""
-    return [j for j in judgements
-            if j["judge"] == judge_writer.name and j.get("judge_prompt") == JUDGE_PROMPT_VERSION]
+    """This judge's judgements made with the current prompt version of their result type."""
+    return [j for j in judgements if j["judge"] == judge_writer.name
+            and j.get("judge_prompt") == judge_prompt_version(result_type_of(j))]
 
 
 def counted_judgements(judgements: list[dict[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -316,17 +327,17 @@ check) has already checked every number, so the judge looks only at what the wor
 - **Errors per reply**: errors divided by the replies judged. Each distinct reply text is
   judged once; repeats that copied an earlier text are not judged again. The table by input
   gives each forecast model its own row: compare runs with other inputs on that table.
-- **Types**: status, direction, reason, unsupported, judged_unknown, overgeneralised
-  (true for a part, said of the whole), and other. The types overlap: trust the error
-  count more than the split by type.
+- **Types**: {types}. The judge prompt says what each means. The types overlap: trust
+  the error count more than the split by type.
 - **The judge can be wrong**, and Claude as judge is not fully repeatable (it runs at its
   own temperature). Read the examples before acting on a number.
 """
 
-TYPE_ORDER = {t: i for i, t in enumerate(TYPES)}
+def how_to_read(result_type: str) -> str:
+    return HOW_TO_READ.format(types=", ".join(RESULT_TYPES[result_type].error_types))
 
 
-def _meta(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path], moment) -> dict[str, Any]:
+def _meta(run_dir: Path, judge_writer: Writer, inputs: dict[str, Input], moment) -> dict[str, Any]:
     records = read_records(run_dir)
     judgements = counted_judgements(current_judgements(read_judgements(run_dir), judge_writer), records)
     judged_cases = {_case(j) for j in judgements}
@@ -340,7 +351,8 @@ def _meta(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path], moment) 
         "run": Path(run_dir).resolve().name,
         "date": moment.strftime("%Y-%m-%d %H:%M"),
         "judge": f"{judge_writer.name}" + (" (Claude)" if judge_writer.backend == "claude" else " (local)"),
-        "judge_prompt": JUDGE_PROMPT_VERSION,
+        "result_type": one_result_type(inputs),
+        "judge_prompt": judge_prompt_version(one_result_type(inputs)),
         "code": h.code_version(),
         "replies_from": f"run {Path(run_dir).resolve().name} (replies written up to {h.replies_written(run_dir)}); "
                         f"writers {h.writers_line(judged_records)}; {h.run_settings(run_dir)}",
@@ -354,6 +366,7 @@ def _meta(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path], moment) 
 def _header(meta: dict[str, Any]) -> list[str]:
     return h.header(f"Layer 2 report (LLM judge): {meta['run']}", [
         ("Date", meta["date"]),
+        ("Result type", meta["result_type"]),
         ("Judge", f"{meta['judge']}, prompt version {meta['judge_prompt']}"),
         ("Code", meta["code"]),
         ("Replies from", meta["replies_from"]),
@@ -384,11 +397,12 @@ def _type_counts(summary: dict[str, Any]) -> Counter:
     return total
 
 
-def _types_table(summary: dict[str, Any], examples: dict[str, dict[str, Any]] | None) -> list[str]:
+def _types_table(summary: dict[str, Any], examples: dict[str, dict[str, Any]] | None,
+                 result_type: str = "evaluation") -> list[str]:
     total = _type_counts(summary)
     head = "| Type | Count |" + (" Example (statement → what the facts say) |" if examples is not None else "")
     lines = ["## Errors by type", "", head, "|---|---|" + ("---|" if examples is not None else "")]
-    for t, n in sorted(total.items(), key=lambda item: (-item[1], TYPE_ORDER.get(item[0], 99))):
+    for t, n in sorted(total.items(), key=lambda item: (-item[1], _type_order(result_type).get(item[0], 99))):
         row = f"| {t} | {n} |"
         if examples is not None:
             example = examples.get(t)
@@ -408,9 +422,15 @@ def _examples(judgements: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return found
 
 
-def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, Path]) -> list[Path]:
+def _type_order(result_type: str) -> dict[str, int]:
+    return {t: i for i, t in enumerate(RESULT_TYPES[result_type].error_types)}
+
+
+def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, Input | Path]) -> list[Path]:
     """The full report (holds reply text), a counts-only report, and counts-only JSON."""
     run_dir = Path(run_dir)
+    inputs = {name: as_input(item) for name, item in inputs.items()}
+    result_type = one_result_type(inputs)
     moment = h.now()
     judgements = counted_judgements(current_judgements(read_judgements(run_dir), judge_writer),
                                     read_records(run_dir))
@@ -426,9 +446,9 @@ def write_judge_reports(run_dir: Path, judge_writer: Writer, inputs: dict[str, P
         hand += [f"### {title}", ""]
         hand += [f"- {w} / {a} / {field}: {h.cell(text)}" for w, a, field, text in items] or ["None."]
         hand += [""]
-    full = [*head, *_per_reply_table(summary), *by_input, *_types_table(summary, _examples(judgements)),
-            HOW_TO_READ, "## To read by hand", "", *hand]
-    counts = [*head, *_per_reply_table(summary), *by_input, *_types_table(summary, None), HOW_TO_READ,
+    full = [*head, *_per_reply_table(summary), *by_input, *_types_table(summary, _examples(judgements), result_type),
+            how_to_read(result_type), "## To read by hand", "", *hand]
+    counts = [*head, *_per_reply_table(summary), *by_input, *_types_table(summary, None, result_type), how_to_read(result_type),
               f"The full report lists {len(summary['other'])} statements of type other and "
               f"{len(summary['not_in_facts'])} not in the facts, with their text. It stays in runs/.", ""]
 
@@ -463,9 +483,10 @@ def main(argv: list[str] | None = None) -> None:
     if not records:
         parser.error(f"no replies in {args.run_dir}")
     inputs = {name: INPUTS[name] for name in {r["input"] for r in records} if name in INPUTS}
+    result_type = one_result_type(inputs)
 
     def make_client(writer: Writer) -> OpenAICompatibleClient:
-        return OpenAICompatibleClient(writer_config(writer, 0.0, judge_schema(), max_tokens=MAX_TOKENS))
+        return OpenAICompatibleClient(writer_config(writer, 0.0, judge_schema(result_type), max_tokens=MAX_TOKENS))
 
     if not args.report_only:
         judge(args.run_dir, inputs, judges[0], make_client, sample=args.sample)

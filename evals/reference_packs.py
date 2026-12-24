@@ -29,7 +29,7 @@ from chap_llm.llm.example_data import is_approved_example
 from chap_llm.prompt.evaluation import decision_maker, district_health_officer, epidemiologist
 from chap_llm.prompt.evaluation.shared import OUTPUT_SCHEMA_HEADER
 from evals.edge_cases import make_edge_cases
-from evals.inputs import APPROVED_LIST, INPUTS
+from evals.inputs import APPROVED_LIST, EVALUATION_FILES
 
 PACKS = Path(__file__).resolve().parent / "reference_group" / "packs"
 
@@ -382,14 +382,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=PACKS, help="folder for the packs (default: %(default)s)")
     args = parser.parse_args(argv)
     # The packs go to the reference group and say they hold example data: check that first.
-    for example, path in INPUTS.items():
+    for example, path in EVALUATION_FILES.items():
         if not is_approved_example(path, APPROVED_LIST):
             sys.exit(f"STOPPED: nothing was written. Input '{example}' is not on the approved "
                      f"example list ({APPROVED_LIST.name}).")
     args.out.mkdir(parents=True, exist_ok=True)
     for old in args.out.glob("pack_*.md"):  # a renamed or removed case must not leave a stale pack
         old.unlink()
-    results ={example: load_evaluation(path) for example, path in INPUTS.items()}
+    results ={example: load_evaluation(path) for example, path in EVALUATION_FILES.items()}
     packs = [(example, result, EXAMPLE_DATA) for example, result in results.items()]
     for case, (shows, result) in make_edge_cases(results[EDGE_CASE_BASE]).items():
         source = f"Lao example data, changed by hand to show: {shows}. Not real surveillance results."

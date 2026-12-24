@@ -1,0 +1,136 @@
+"""What the eval harness needs to know per result type (evaluation, xai; alarm later).
+
+The run, check, judge, report and resume code is the same for every result type. What
+differs is here: how an input becomes facts, which files an input reads (for the
+approved list and the input hash), and what the LLM judge looks for (the fact glossary,
+the error types and an example fact path). A new result type adds one entry to
+RESULT_TYPES and its inputs to evals/inputs.py. The pipeline already takes the result
+type (build_prompt, check_reply, explanation_json_schema).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from chap_llm.adapter.evaluation import load_evaluation
+from chap_llm.adapter.xai import load_xai
+from chap_llm.facts import build_evaluation_facts
+from chap_llm.facts.xai import build_xai_facts
+from chap_llm.llm.example_data import file_sha256
+from chap_llm.prompt.evaluation import shared as evaluation_prompt
+from chap_llm.prompt.xai import shared as xai_prompt
+
+
+@dataclass(frozen=True)
+class Input:
+    """One input the harness runs on.
+
+    evaluation: ``path`` is an eval.nc file. xai: ``path`` is a folder of ``seed_<n>.json``
+    files, ``dataset`` the CSV the LIME run used, and ``seeds`` the seeds to read (None =
+    every seed file in the folder; a subset makes an edge case from the same real files).
+    """
+
+    result_type: str
+    path: Path
+    dataset: Optional[Path] = None
+    seeds: Optional[tuple[int, ...]] = None
+
+    def files(self) -> list[Path]:
+        """Every file the input reads. Each must be on the approved list before Claude
+        sees anything made from it."""
+        if not self.path.is_dir():  # a file (a missing one fails when it is read)
+            return [self.path]
+        if self.seeds is None:
+            seed_files = sorted(self.path.glob("seed_*.json"))
+        else:
+            seed_files = [self.path / f"seed_{seed}.json" for seed in self.seeds]
+        return [*seed_files, *([self.dataset] if self.dataset else [])]
+
+    def sha256(self) -> str:
+        """One file: its SHA-256, as before (so earlier runs still match). Several files:
+        the SHA-256 of their names and hashes, so a change to any of them is a new version."""
+        files = self.files()
+        if len(files) == 1:
+            return file_sha256(files[0])
+        listing = "".join(f"{path.name} {file_sha256(path)}\n" for path in files)
+        return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def as_input(value: Input | Path) -> Input:
+    """A bare path is an evaluation file (how the harness took inputs before XAI)."""
+    return value if isinstance(value, Input) else Input("evaluation", Path(value))
+
+
+@dataclass(frozen=True)
+class ResultType:
+    """What the harness needs for one result type."""
+
+    build_facts: Callable[[Input, str], dict[str, Any]]  # input, audience -> facts
+    subject: str  # completes "You check an explanation of ..." in the judge prompt
+    fact_glossary: str  # how to read the facts, from the prompt layer
+    error_types: tuple[str, ...]  # the judge's types, ending with "other"
+    error_type_rules: str  # one rule per type, for the judge prompt
+    fact_example: str  # an example fact path, for the judge prompt
+
+
+def _evaluation_facts(item: Input, audience: str) -> dict[str, Any]:
+    return build_evaluation_facts(load_evaluation(item.path), audience)
+
+
+def _xai_facts(item: Input, audience: str) -> dict[str, Any]:
+    seeds = list(item.seeds) if item.seeds is not None else None
+    return build_xai_facts(load_xai(item.path, seeds=seeds, dataset=item.dataset), audience)
+
+
+RESULT_TYPES: dict[str, ResultType] = {
+    "evaluation": ResultType(
+        build_facts=_evaluation_facts,
+        subject="a disease-forecast evaluation",
+        fact_glossary=evaluation_prompt.FACT_GLOSSARY,
+        error_types=("status", "direction", "reason", "unsupported", "judged_unknown", "overgeneralised", "other"),
+        error_type_rules="""\
+  "status": a status or level that differs from the facts (for example "low" when the facts say high),
+  "direction": the wrong direction (for example over- instead of underestimates),
+  "reason": a wrong cause or explanation for a fact,
+  "unsupported": a claim the facts do not back up,
+  "judged_unknown": says something could not be judged when the facts judge it,
+  "overgeneralised": true for a part but said of the whole (for example "the intervals are
+    miscalibrated" when only one of the two intervals is),
+  "other": any other kind of problem; then describe the kind of problem in a few words.
+""",
+        fact_example="outbreak_detection.sensitivity_status",
+    ),
+    "xai": ResultType(
+        build_facts=_xai_facts,
+        subject="what one disease forecast relied on (a LIME explanation)",
+        fact_glossary=xai_prompt.FACT_GLOSSARY + "\n" + xai_prompt.EPIDEMIOLOGIST_GLOSSARY,
+        error_types=("causal", "driver", "direction", "size", "certainty", "unsupported", "other"),
+        error_type_rules="""\
+  "causal": says an input causes outbreaks or cases, when the facts only say what the model relied on,
+  "driver": calls an input a main driver, or the largest one, when the facts do not,
+  "direction": the wrong direction for an input (for example up when the facts say down), or a
+    direction for an input the facts call not reliable,
+  "size": states or compares the size of an input's effect in a way the facts do not give,
+  "certainty": more or less trust than the facts give (for example "the explanation is reliable"
+    when the fit is weak, or a main driver called doubtful),
+  "unsupported": a claim the facts do not back up,
+  "other": any other kind of problem; then describe the kind of problem in a few words.
+""",
+        fact_example="main_drivers.0.direction",
+    ),
+}
+
+
+def result_type_of(record: dict[str, Any]) -> str:
+    """The result type of a reply or judgement record. Records from before XAI have none:
+    they are evaluation."""
+    return record.get("result_type") or "evaluation"
+
+
+@cache
+def facts_for(item: Input, audience: str) -> dict[str, Any]:
+    return RESULT_TYPES[item.result_type].build_facts(item, audience)

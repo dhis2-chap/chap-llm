@@ -11,7 +11,7 @@ from chap_llm.facts import build_evaluation_facts, evaluation
 from chap_llm.facts.caveats import build_caveats
 from evals.edge_cases import make_edge_cases
 from tests.factories import make_result
-from evals.inputs import INPUTS
+from evals.inputs import EVALUATION_FILES as INPUTS
 from evals.reference_packs import AUDIENCES, main, render_pack
 
 EDGE_CASES = ["no_outbreaks_unrated_accuracy", "few_without_outbreak_worse_ahead", "strong_but_few_outbreaks"]
@@ -198,7 +198,7 @@ def test_main_writes_one_pack_per_example_and_edge_case_and_audience(tmp_path):
 def test_main_stops_on_data_that_is_not_an_approved_example(tmp_path, monkeypatch):
     other = tmp_path / "country.nc"
     other.write_bytes(b"not on the list")
-    monkeypatch.setattr(reference_packs, "INPUTS", {"country": other})
+    monkeypatch.setattr(reference_packs, "EVALUATION_FILES", {"country": other})
     with pytest.raises(SystemExit, match="approved"):
         main(["--out", str(tmp_path / "packs")])
     assert not (tmp_path / "packs").exists()

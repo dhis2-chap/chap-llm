@@ -20,6 +20,7 @@ from evals import header as h
 from evals.inputs import RUNS
 from evals.judge import counted_judgements, read_judgements, summarise_judgements
 from evals.report import BY_AUDIENCE, BY_INPUT, LABELS, percent, newest_inputs, summarise
+from evals.result_types import RESULT_TYPES, result_type_of
 from evals.run import REPLIES, read_records
 
 OVERVIEW = "OVERVIEW.md"
@@ -27,6 +28,7 @@ OVERVIEW = "OVERVIEW.md"
 HOW_TO_READ = """\
 ## How to read this
 
+- **One section per result type** (evaluation, xai): their numbers are never mixed.
 - **One column per run folder**, sorted by name (date first). A dash means the writer,
   audience or input was not in that run.
 - **By input**: each input comes from a different forecast model or dataset, and the main
@@ -47,21 +49,25 @@ def build_overview(runs_dir: Path) -> str:
     runs = sorted(folder for folder in Path(runs_dir).iterdir() if (folder / REPLIES).exists())
     lines = [f"# Eval overview ({h.now().strftime('%Y-%m-%d %H:%M')})", "", "## Runs", "",
              "| Run | Replies written | Writers | Settings | Inputs |", "|---|---|---|---|---|"]
-    # One table per grouping: by audience, and by input (each forecast model its own row, so
-    # runs on other inputs stay comparable input by input).
-    layer1: dict[tuple[str, str], dict[str, dict[tuple[str, str], str]]] = defaultdict(dict)
-    layer2: dict[tuple[str, str, tuple[str, str]], dict[str, dict[tuple[str, str], str]]] = defaultdict(dict)
+    # One table per result type and grouping: by audience, and by input (each forecast model
+    # its own row, so runs on other inputs stay comparable input by input).
+    layer1: dict[tuple[str, tuple[str, str]], dict[str, dict[tuple[str, str], str]]] = defaultdict(dict)
+    layer2: dict[tuple[str, str, str, tuple[str, str]], dict[str, dict[tuple[str, str], str]]] = defaultdict(dict)
     for folder in runs:
-        records = newest_inputs(read_records(folder))
+        all_records = read_records(folder)
+        records = newest_inputs(all_records)
         lines.append(f"| {folder.name} | {h.replies_written(folder)} | {h.cell(h.writers_line(records))} "
                      f"| {h.cell(h.run_settings(folder))} | {h.cell(h.inputs_line(records))} |")
-        for by in (BY_AUDIENCE, BY_INPUT):
-            layer1[by][folder.name] = {key: percent(row["pass_rate"]) for key, row in summarise(records, by).items()}
-        by_judge: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for kind in dict.fromkeys(result_type_of(r) for r in records):
+            of_kind = [r for r in records if result_type_of(r) == kind]
+            for by in (BY_AUDIENCE, BY_INPUT):
+                layer1[(kind, by)][folder.name] = {
+                    key: percent(row["pass_rate"]) for key, row in summarise(of_kind, by).items()}
+        by_judge: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
         for j in read_judgements(folder):
-            by_judge[(j["judge"], j.get("judge_prompt") or "unknown")].append(j)
+            by_judge[(result_type_of(j), j["judge"], j.get("judge_prompt") or "unknown")].append(j)
         for judge_key, judgements in by_judge.items():
-            judgements = counted_judgements(judgements, read_records(folder))
+            judgements = counted_judgements(judgements, all_records)
             for by in (BY_AUDIENCE, BY_INPUT):
                 layer2[(*judge_key, by)][folder.name] = {
                     key: (f"{row['errors'] / row['judged']:.1f} ({row['errors']} errors, {row['judged']} replies)"
@@ -69,14 +75,18 @@ def build_overview(runs_dir: Path) -> str:
                     for key, row in summarise_judgements(judgements, by)["rows"].items()
                 }
 
-    lines += ["", "## Layer 1: pass rate (output check)", "", *_table(layer1[BY_AUDIENCE], BY_AUDIENCE)]
-    lines += ["## Layer 1: pass rate by input", "", *_table(layer1[BY_INPUT], BY_INPUT)]
-    lines += ["## Layer 2: errors per reply (LLM judge)", ""]
-    if not layer2:
-        lines += ["No judge runs yet.", ""]
-    for (judge, prompt, by), columns in sorted(layer2.items(), key=lambda item: (item[0][0], item[0][1], item[0][2] != BY_AUDIENCE)):
-        title = f"### judge {judge}, prompt {prompt}" + (", by input" if by == BY_INPUT else "")
-        lines += [title, "", *_table(columns, by)]
+    order = {kind: i for i, kind in enumerate(RESULT_TYPES)}
+    for kind in sorted({kind for kind, _ in layer1}, key=lambda k: order.get(k, 99)):
+        lines += ["", f"## {kind}", "",
+                  f"### Layer 1: pass rate (output check), {kind}", "", *_table(layer1[(kind, BY_AUDIENCE)], BY_AUDIENCE)]
+        lines += [f"### Layer 1: pass rate by input, {kind}", "", *_table(layer1[(kind, BY_INPUT)], BY_INPUT)]
+        lines += [f"### Layer 2: errors per reply (LLM judge), {kind}", ""]
+        judged = {key: columns for key, columns in layer2.items() if key[0] == kind}
+        if not judged:
+            lines += ["No judge runs yet.", ""]
+        for (_, judge, prompt, by), columns in sorted(judged.items(), key=lambda item: (item[0][1], item[0][2], item[0][3] != BY_AUDIENCE)):
+            title = f"#### judge {judge}, prompt {prompt}" + (", by input" if by == BY_INPUT else "")
+            lines += [title, "", *_table(columns, by)]
     lines.append(HOW_TO_READ)
     return "\n".join(lines)
 

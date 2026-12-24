@@ -91,3 +91,17 @@ def test_layer2_also_has_a_table_by_input(tmp_path):
     text = build_overview(tmp_path)
     assert "| Writer | Input | 2026-12-12_naive_model |" in text
     assert "| qwen2.5:3b | laos_small | 1.0 (1 errors, 1 replies) |" in text
+
+
+def test_each_result_type_has_its_own_section(tmp_path):
+    make_run(tmp_path, "2026-12-12_naive_model", [reply()])
+    make_run(tmp_path, "2026-12-27_xai_first", [reply(status="failed") | {"result_type": "xai"}],
+             [judgement() | {"result_type": "xai"}],
+             settings={"result_type": "xai", "temperature": 0.0, "constrained_json": False})
+    text = build_overview(tmp_path)
+    evaluation, xai = text.index("## evaluation"), text.index("## xai")
+    assert evaluation < xai
+    assert "| qwen2.5:3b | epidemiologist | 100% |" in text[evaluation:xai]
+    assert "| qwen2.5:3b | epidemiologist | 0% |" in text[xai:]
+    assert "2026-12-27_xai_first" not in text[evaluation:xai].split("### Layer 1")[1]
+    assert "No judge runs yet." in text[evaluation:xai] and "#### judge claude-sonnet-5-5" in text[xai:]

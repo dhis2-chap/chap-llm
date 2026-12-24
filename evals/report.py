@@ -6,6 +6,10 @@ Writes reports/layer1_check.md and .json in the run folder (the latest only: reb
 from replies.jsonl at any time; the header says when). The report has
 counts only, never reply text, so it can be shared. Wrong meaning in plain words is not
 counted here: the output check cannot see it. That is layer 2, the LLM judge (judge.py).
+
+It also writes reports/layer1_failed_replies.md: every distinct reply the check failed,
+with its problems, to sort by hand into "check right" and "check wrong" (a correct reply
+the check rejects is a false failure). It holds reply text, so it stays in runs/.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from statistics import mean, median
 from typing import Any
 
 from evals import header as h
+from evals.result_types import result_type_of
 from evals.run import REPLIES, read_records
 
 STATUSES = ("ok", "failed", "cut_off", "empty", "error")
@@ -133,6 +138,7 @@ def render(rows: dict[tuple[str, str], dict[str, Any]], meta: dict[str, Any],
            by_input: dict[tuple[str, str], dict[str, Any]] | None = None) -> str:
     lines = h.header(f"Layer 1 report (output check): {meta['run']}", [
         ("Date", meta["date"]),
+        ("Result type", meta.get("result_type", "evaluation")),
         ("Code", meta["code"]),
         ("Run", f"{meta['run']}, replies written up to {meta['replies_written']}"),
         ("Writers", meta["writers"]),
@@ -145,6 +151,27 @@ def render(rows: dict[tuple[str, str], dict[str, Any]], meta: dict[str, Any],
     if by_input:
         text += "## By input\n\n" + to_markdown(by_input, BY_INPUT) + "\n"
     return text + HOW_TO_READ
+
+
+def failed_replies(records: list[dict[str, Any]]) -> str:
+    """Every distinct failed reply (newest input versions), with its failed steps, problems
+    and text, and two boxes to tick: was the check right or wrong?"""
+    seen: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for record in _without_retried_errors(newest_inputs(records)):
+        if record["status"] == "failed":
+            seen[(record["writer"], record["audience"], record["input"], record["reply"])].append(record)
+    lines = [f"# Failed replies ({len(seen)} distinct)", "",
+             "Holds reply text: keep it in runs/. For each reply, tick one box: the check was right "
+             "(the reply is wrong) or wrong (the reply is correct, a false failure).", ""]
+    for number, ((writer, audience, name, reply), group) in enumerate(seen.items(), start=1):
+        first = group[0]
+        repeats = ", ".join(f"#{r['repeat']}" for r in group)
+        lines += [f"## {number}. {writer} / {audience} / {name} ({result_type_of(first)}), repeats {repeats}", "",
+                  f"Failed steps: {', '.join(first.get('failed_steps', []))}", "",
+                  *[f"- {problem}" for problem in first.get("problems", [])], "",
+                  "```", reply or "", "```", "",
+                  "- [ ] check right", "- [ ] check wrong (false failure), step: ", ""]
+    return "\n".join(lines)
 
 
 def _dash(value: float | None) -> str:
@@ -169,6 +196,7 @@ def main(argv: list[str] | None = None) -> None:
     meta = {
         "run": args.run_dir.resolve().name,
         "date": moment.strftime("%Y-%m-%d %H:%M"),
+        "result_type": ", ".join(dict.fromkeys(result_type_of(r) for r in current)) or "-",
         "code": h.code_version(),
         "replies_written": h.replies_written(args.run_dir),
         "writers": h.writers_line(current),
@@ -186,8 +214,11 @@ def main(argv: list[str] | None = None) -> None:
     ], "rows_by_input": [
         {"writer": writer, "input": name, **row} for (writer, name), row in by_input.items()
     ]}, indent=2))
+    failed = h.reports_dir(args.run_dir) / "layer1_failed_replies.md"
+    failed.write_text(failed_replies(records))
     print(text)
-    print(f"Wrote {stem}.md and .json (counts only: safe to share).")
+    print(f"Wrote {stem}.md and .json (counts only: safe to share), and {failed.name} (holds reply text: "
+          "keep it in runs/).")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,14 @@
-# Eval harness (CLIM-2178)
+# Eval harness (CLIM-2178, CLIM-2376)
 
 Measures how often LLM explanations are wrong, per writer model and audience. It runs
 the real pipeline (adapter, facts, prompt, LLM, output check) on fixed inputs, saves every
 reply, and counts the results. It is a development tool: it is not part of the installed
 `chap_llm` package.
+
+It works for every result type (evaluation, xai; alarm later). The run, check, judge,
+report and resume code is the same for all. What differs per result type is in
+`result_types.py` (how an input becomes facts, which files it reads, and what the judge
+looks for) and in `inputs.py` (its inputs). A new result type adds an entry to each.
 
 ## Run it
 
@@ -12,14 +17,18 @@ From the repo root, with Ollama running for local writers:
 ```
 uv run python -m evals.run --writers qwen2.5:3b,phi4-mini --inputs laos_small,lao_large --repeats 5 --name 2026-12-12_naive_model
 uv run python -m evals.report evals/runs/2026-12-12_naive_model
+uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --name 2026-12-27_xai_first
 ```
 
 - `--writers`: comma-separated model names. Only `anthropic:<model>` (for example
   `anthropic:claude-sonnet-5-5`) goes to Claude and needs `ANTHROPIC_API_KEY`; every
   other name goes to the local Ollama server. The prefix is explicit so that a local
   model's name can never send data off the machine.
-- `--inputs`: comma-separated; the default is all of them (`inputs.py`). Each input is a
-  chap-core evaluation; the name does not always say which forecast model made it:
+- `--result-type`: `evaluation` (default) or `xai`. One run folder holds one result type,
+  so its reports never mix evaluation and XAI numbers.
+- `--inputs`: comma-separated; the default is every input of the result type (`inputs.py`).
+  The evaluation inputs are chap-core evaluations; the name does not always say which
+  forecast model made it:
 
   | Input | Forecast model (Chap) | Data |
   |---|---|---|
@@ -29,6 +38,17 @@ uv run python -m evals.report evals/runs/2026-12-12_naive_model
   | `lao_simple_multistep` | Simple Multistep (rainfall, mean temperature) | same as `lao_large` |
 
   `lao_large` keeps its name, because earlier runs are recorded under it.
+
+  The XAI inputs are LIME results for one forecast (Bokeo, 1 month ahead): a folder of
+  seed files plus the CSV the run used (`tests/data/xai/README.md`). The edge cases read
+  fewer seeds of the same real files:
+
+  | Input | Forecast model (Chap) | What it shows |
+  |---|---|---|
+  | `xai_minimalist` | `minimalist_example_uv` | 5 seeds, good fit, 2 main drivers |
+  | `xai_multistep` | Simple Multistep | 5 seeds, weak fit, 3 main drivers |
+  | `xai_multistep_1seed` | Simple Multistep | 1 seed: no main driver (`single_run`) |
+  | `xai_multistep_2seeds` | Simple Multistep | 2 seeds: no main driver (`too_few_runs`) |
 - `--audiences`: default all three.
 - `--repeats`: replies per case (default 5).
 - `--temperature`: for local writers (default 0, the production setting). Claude rejects
@@ -39,7 +59,7 @@ A stopped run continues where it stopped: run the same command again. Calls that
 in an `error` are tried again, and the report counts only their last result. A half-written last
 line (the run was killed while writing) is dropped with a warning, and a last line without
 its newline gets one before the next record. One run folder takes
-one setting: resuming with another `--temperature` or `--constrained-json` stops, so the
+one setting: resuming with another result type, `--temperature` or `--constrained-json` stops, so the
 report never mixes them (the settings are in `runs/<name>/settings.json`). Running on another
 machine (for example a desktop for a medium model): run there, then copy the run folder
 back and run the report anywhere.
@@ -48,7 +68,8 @@ back and run the report anywhere.
 
 | File | What it does |
 |---|---|
-| `inputs.py` | The input files (chap-core results in `tests/data/`) and the results folder. |
+| `inputs.py` | The inputs (chap-core results in `tests/data/`), each with its result type, and the results folder. |
+| `result_types.py` | Per result type: how an input becomes facts, which files it reads, and the judge's glossary and error types. |
 | `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
 | `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
 | `report.py` | Layer 1 report (output check): counts per writer and audience. |
@@ -79,6 +100,7 @@ runs/2026-12-12_naive_model/
 | `replies.jsonl`, `settings.json` | The replies and the run's settings | No: reply text |
 | `judgements.jsonl` | The judge's verdicts, per statement | No: reply text |
 | `reports/layer1_check.md` / `.json` | Layer 1 report | Yes: counts only |
+| `reports/layer1_failed_replies.md` | Every failed reply, to sort by hand | No: reply text |
 | `reports/layer2_judge_<judge>.md` | Layer 2 report with examples to read by hand | No: reply text |
 | `reports/layer2_judge_<judge>_counts.md` / `.json` | Layer 2 report, counts only | Yes |
 
@@ -87,7 +109,9 @@ meaning. Layer 2 is an LLM judge: it reads meaning, but it can be wrong and can 
 Every report starts with a header (date, code branch and commit, run, writers, settings,
 inputs with their hash) and ends with a "How to read this" section.
 
-Each line of `replies.jsonl` has: the input and its SHA-256, the audience, the writer and
+Each line of `replies.jsonl` has: the result type (lines from before XAI have none: they
+are evaluation), the input and its SHA-256 (for an input of several files, the SHA-256 of
+their names and hashes), the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
 raw reply, the check problems and the failed check steps, the error message, and the
 time taken. The status is one of:
@@ -112,7 +136,13 @@ and how often, distinct replies per case, and the median time.
   version are counted, per writer and audience, and the report says how many were left out.
 - **Median time** is over the calls that did not end in an `error`.
 
-The report has counts only, never reply text. Layer 1 cannot see a wrong meaning in plain
+The report has counts only, never reply text. Next to it, `reports/layer1_failed_replies.md`
+lists every distinct failed reply with its failed steps, problems and text, and two boxes:
+the check was right (the reply is wrong) or wrong (a correct reply rejected, a false
+failure). Sorting it by hand gives the false-failure count per step. It holds reply text,
+so it stays in `runs/`.
+
+Layer 1 cannot see a wrong meaning in plain
 words ("sensitivity is unknown" when the facts say high, see FINDINGS §15): that is
 layer 2, the LLM judge, below.
 
@@ -124,10 +154,13 @@ uv run python -m evals.judge evals/runs/2026-12-12_naive_model --judge anthropic
 
 The judge reads each reply against its facts. It splits the reply into statements, one
 claim each, and gives every statement a verdict: `supported`, `contradicted` or
-`not_in_facts`. A statement that is not supported gets a type: `status`, `direction`,
-`reason`, `unsupported`, `judged_unknown`, `overgeneralised` (true for a part, said of the
-whole; found in the first discovery run), or `other` with a description. The list stays
-open on purpose, to find kinds of error we have not defined. Numbers are left to layer 1, and the audience is not given to
+`not_in_facts`. A statement that is not supported gets a type from its result type's list,
+or `other` with a description. Evaluation: `status`, `direction`, `reason`, `unsupported`,
+`judged_unknown`, `overgeneralised` (true for a part, said of the whole; found in the first
+discovery run). XAI: `causal`, `driver` (a non-driver called a driver), `direction`,
+`size` (an effect size the facts do not give), `certainty` (more or less trust than the
+facts give), `unsupported`. The list stays open on purpose, to find kinds of error we have
+not defined. Each result type has its own judge prompt (its fact glossary and types). Numbers are left to layer 1, and the audience is not given to
 the judge (layer 1 checks the audience rules).
 
 - A model never judges its own replies.
@@ -141,7 +174,7 @@ the judge (layer 1 checks the audience rules).
 - An error is a `contradicted` or a `not_in_facts` statement. The first discovery run
   showed that `not_in_facts` holds wrong and made-up claims, not harmless extras.
 
-Each judgement records the judge prompt version (a hash of the judge's system prompt,
+Each judgement records its result type and the judge prompt version (a hash of the judge's system prompt,
 the format of its user message, and its schema). A judgement made with another version is judged again and left out of the
 report, so a report never mixes two prompts; the header names the version.
 
@@ -155,7 +188,7 @@ hand. `--report-only` rewrites the reports without calling the judge.
 uv run python -m evals.overview
 ```
 
-Writes `runs/OVERVIEW.md`: one column per run folder (sorted by name, so by date), with
+Writes `runs/OVERVIEW.md`: one section per result type, and in it one column per run folder (sorted by name, so by date), with
 the layer 1 pass rate and the layer 2 errors per reply for each writer and audience.
 Layer 2 has one table per judge and judge prompt version, so different judges are never
 mixed in one number. The numbers are rebuilt from each run's data, never read from old
@@ -186,6 +219,7 @@ needs; its packs are named `pack_edge_<case>_<audience>.md` and say so in the he
 
 - `replies.jsonl` holds the replies, which hold location names. `runs/` is gitignored;
   never commit a run on real data.
-- A Claude writer only runs when every input is on `tests/data/example_hashes.txt`. The
+- A Claude writer or judge only runs when every file every input reads (for XAI, each seed
+  file and the CSV) is on `tests/data/example_hashes.txt`. The
   check runs before anything is called or written. Public, published datasets count as
   example data, deployment data never does (ARCHITECTURE.md, Privacy).

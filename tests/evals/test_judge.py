@@ -7,16 +7,21 @@ import pytest
 
 from chap_llm.llm.client import LLMError
 from chap_llm.llm.example_data import file_sha256
-from evals.judge import FACT_GLOSSARY  # the glossary the judge prompt uses
+from chap_llm.prompt.evaluation.shared import FACT_GLOSSARY
 from evals.judge import (
-    JUDGE_PROMPT_VERSION, JUDGE_RULES, current_judgements, judge, judge_messages, judge_schema, read_judgements,
+    current_judgements, judge, judge_messages, judge_prompt_version, judge_rules, judge_schema, read_judgements,
     prompt_version, summarise_judgements, write_judge_reports,
 )
+from chap_llm.prompt.xai.shared import FACT_GLOSSARY as XAI_GLOSSARY
+from evals.inputs import INPUTS as EVAL_INPUTS
 from evals.writers import Writer
+from tests.check.xai.replies import GOOD
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 INPUTS = {"small": DATA / "eval.nc"}
 SMALL_HASH = file_sha256(DATA / "eval.nc")
+JUDGE_PROMPT_VERSION = judge_prompt_version("evaluation")
+JUDGE_RULES = judge_rules("evaluation")
 DM_REPLY = json.dumps({"summary": "Errors were low.", "sections": []})
 
 ONE_STATEMENT = json.dumps({"statements": [{
@@ -78,7 +83,7 @@ def test_the_prompt_has_the_rules_the_glossary_the_facts_and_the_reply():
 
 
 def test_the_schema_asks_for_every_field_of_each_statement():
-    item = judge_schema()["properties"]["statements"]["items"]
+    item = judge_schema("evaluation")["properties"]["statements"]["items"]
     assert set(item["required"]) == {"field", "statement", "verdict", "type", "fact", "explanation"}
     assert item["additionalProperties"] is False
     assert item["properties"]["verdict"]["enum"] == ["supported", "contradicted", "not_in_facts"]
@@ -317,5 +322,42 @@ def test_a_fenced_and_a_plain_copy_of_the_same_reply_are_judged_once(tmp_path):
 
 
 def test_the_prompt_version_changes_with_the_user_message_format():
-    schema = judge_schema()
+    schema = judge_schema("evaluation")
     assert prompt_version("system", "Facts:\n{}", schema) != prompt_version("system", "FACTS {}", schema)
+
+
+# ── result types ──────────────────────────────────────────────────────────────
+
+def test_the_xai_judge_gets_the_xai_glossary_and_error_types():
+    system, _ = judge_messages({}, {"summary": "", "sections": []}, "xai")
+    assert XAI_GLOSSARY in system and FACT_GLOSSARY not in system
+    assert '"causal":' in system and '"overgeneralised":' not in system
+    types = judge_schema("xai")["properties"]["statements"]["items"]["properties"]["type"]["anyOf"][0]["enum"]
+    assert types == ["causal", "driver", "direction", "size", "certainty", "unsupported", "other"]
+
+
+def test_each_result_type_has_its_own_judge_prompt_version():
+    assert judge_prompt_version("xai") != judge_prompt_version("evaluation")
+
+
+def test_a_type_from_another_result_type_makes_the_answer_invalid(tmp_path):
+    wrong = ONE_STATEMENT.replace('"supported", "type": null', '"contradicted", "type": "causal"')
+    assert judge_with(tmp_path, FakeJudge([wrong]), [reply_record()])[0]["status"] == "invalid"
+
+
+XAI_INPUT = {"xai_minimalist": EVAL_INPUTS["xai_minimalist"]}
+
+
+def test_an_xai_reply_is_judged_against_xai_facts_with_the_xai_prompt(tmp_path):
+    record = reply_record(input="xai_minimalist", input_sha256=EVAL_INPUTS["xai_minimalist"].sha256(),
+                          reply=GOOD[("minimalist", "decision_maker")]) | {"result_type": "xai"}
+    write_replies(tmp_path, [record])
+    client = FakeJudge([ONE_STATEMENT.replace("accuracy.error_level", "main_drivers.0.direction")])
+    judge(tmp_path, XAI_INPUT, Writer("claude-sonnet-5-5", "claude"), make_client=lambda writer: client)
+    judgement = read_judgements(tmp_path)[0]
+    assert (judgement["result_type"], judgement["status"]) == ("xai", "ok")
+    assert judgement["judge_prompt"] == judge_prompt_version("xai")
+    system, user = client.seen[0]
+    assert XAI_GLOSSARY in system and '"main_drivers"' in user
+    full = write_judge_reports(tmp_path, Writer("claude-sonnet-5-5", "claude"), XAI_INPUT)[0].read_text()
+    assert "| Result type | xai |" in full and "causal, driver, direction" in full
