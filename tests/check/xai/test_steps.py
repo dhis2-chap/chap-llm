@@ -668,6 +668,29 @@ def test_a_cause_in_the_model_is_not_a_causal_claim(text):
     assert check_causal(summary(text), MULTI) == []
 
 
+# a claim about the world next to a statement about the forecast (found 2026-12-24, CLIM-2376)
+@pytest.mark.parametrize("text", [
+    "Rainfall causes outbreaks in Bokeo, and temperature pushed the forecast down.",
+    "Temperature pushed the forecast down, but rainfall causes outbreaks.",
+    "Rainfall mattered most for the forecast, and that causes outbreaks.",
+    "The model relied on rainfall; rainfall causes dengue.",
+    "Because of rainfall, outbreaks are less likely, while temperature pushed the forecast down.",
+    "Rainfall leads to outbreaks in Bokeo, and the model relied on it.",
+])
+def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
+    assert check_causal(summary(text), MINI) != []
+
+
+@pytest.mark.parametrize("text", [
+    "Temperature pushed the forecast down, causing a lower forecast for Bokeo.",
+    "Recent cases mattered most, and they caused the higher forecast.",
+    "Rainfall pushed the forecast down, which led to a lower predicted number of cases.",
+    "Rainfall pushed the forecast down, and this is what the model relied on, not what causes outbreaks.",
+])
+def test_a_cause_in_the_model_after_a_joining_word_is_not_a_causal_claim(text):
+    assert check_causal(summary(text), MINI) == []
+
+
 @pytest.mark.parametrize("text", [
     "Population carried a small share compared with the main drivers, which pushed the forecast down.",
     "Humidity and population mattered little next to the drivers that lowered it.",
@@ -840,6 +863,8 @@ def test_no_main_driver_wording_passes(example, text):
 KNOWN_FALSE_FAILURES = {
     "a_word_between_what_and_causes": (
         "causal", MULTI, "Rainfall pushed the forecast down; what actually causes outbreaks in Bokeo is a separate question."),
+    "this_for_the_forecast": (
+        "causal", MINI, "The forecast went down, and this was due to few outbreaks in past years."),
     "uncertainty_around_a_driver": (
         "directions", MULTI, "The weak fit increases the uncertainty around rainfall and temperature."),
     "doubts_about_a_driver": (

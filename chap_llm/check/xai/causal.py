@@ -23,6 +23,14 @@ weak fit" are about the model), that
   "because of rainfall, outbreaks are less likely". "The model's forecast of dengue is
   lower due to rainfall" is about the model, so it is left to the prompt.
 
+Whether a claim is about the model is decided per part of the sentence, not for the whole
+sentence: "rainfall causes outbreaks in Bokeo, and temperature pushed the forecast down"
+holds a claim about the world next to one about the forecast. A sentence is split at ";"
+and at a joining word that starts a new statement ("and", "but", "while", ...). A part
+that has no subject of its own ("causing ...", "which ...", "leading to ...") stays with
+the part before it: in "rainfall raised the forecast, causing a higher forecast" the
+cause is in the model.
+
 Either way, a sentence with a negation, a contrast ("rather than", "as opposed to",
 "unlike", "nothing", "non-causal") or a hedge (``text.HEDGE``: "would", "whether",
 "if", "unwarranted", ...) is skipped.
@@ -31,6 +39,9 @@ Known false failures (correct replies still rejected; left to the eval run on re
 pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
 - a word between "what" and "causes": "what actually causes outbreaks is a separate
   question" reads as a claim.
+- a later part that stands for the forecast with "this", "that" or "it": "the forecast
+  went down, and this was due to few outbreaks in past years" reads as a claim. Such a
+  word may as well stand for an input, and letting a wrong reply through is worse.
 
 What it does not catch: a causal claim in other words ("rain brings dengue", "rainfall
 drives dengue": "drives" is left out, since it is the word for the main drivers), a
@@ -82,6 +93,34 @@ _ABOUT_THE_MODEL = re.compile(
 )
 
 
+# Where a sentence splits into statements: ";" and a joining word after a comma, or "while",
+# "whereas", "but", "although", "though" anywhere.
+_PART_SPLIT = re.compile(
+    r";|,\s*(?:and|but|so|while|whilst|whereas|although|though|yet)\b"
+    r"|\b(?:while|whilst|whereas|but|although|though)\b",
+    re.IGNORECASE,
+)
+# A part that starts like this has no subject of its own: it belongs to the part before.
+# Not "this", "that" or "it": they may stand for an input ("..., and it causes outbreaks").
+_NO_SUBJECT = re.compile(
+    r"^\s*(?:causing|caused|leading|led|resulting|triggering|which|who|thereby|thus|hence)\b",
+    re.IGNORECASE,
+)
+
+
+def _parts(sentence: str) -> list[str]:
+    """The statements in a sentence (see the module docstring)."""
+    parts: list[str] = []
+    for part in _PART_SPLIT.split(sentence):
+        if not part.strip():
+            continue
+        if parts and _NO_SUBJECT.match(part):
+            parts[-1] += " " + part
+        else:
+            parts.append(part)
+    return parts
+
+
 def _negated(sentence: str) -> bool:
     return bool(NEGATION.search(sentence) or _CONTRAST.search(sentence) or HEDGE.search(sentence))
 
@@ -94,11 +133,15 @@ def check_causal(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         for sentence in sentences(text):
             if _negated(sentence):
                 continue
-            world_claim = _LINK.search(sentence) and _WORLD.search(sentence) and not _ABOUT_THE_MODEL.search(sentence)
-            # "causing a higher forecast", "the partial explanation is caused by ...": a cause
-            # in the model, not in the world
-            cause_claim = _CLAIM.search(sentence) and not _ABOUT_THE_MODEL.search(sentence)
-            if cause_claim or world_claim:
+            if any(_claims_a_cause(part) for part in _parts(sentence)):
                 problems.append(f"{where}: a sentence makes a causal claim; the explanation shows only what the model relied on.")
                 break
     return problems
+
+
+def _claims_a_cause(part: str) -> bool:
+    """A causal claim about the world in this part. "causing a higher forecast", "the
+    partial explanation is caused by ...": a cause in the model, not in the world."""
+    if _ABOUT_THE_MODEL.search(part):
+        return False
+    return bool(_CLAIM.search(part) or (_LINK.search(part) and _WORLD.search(part)))
