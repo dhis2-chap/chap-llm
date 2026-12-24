@@ -1,0 +1,67 @@
+"""Output check, XAI step "certainty": the reply does not contradict how sure we can be.
+
+The reply must not contradict the fit: no "good fit" or "close fit" when it is weak, no
+"weak fit" or "poor fit" when it is good. A negated or hedged sentence ("not a good fit",
+"a good fit would be needed to show more", see ``text.HEDGE``) is skipped, and so is a
+contrasted fit ("unlike a close fit, this weak fit ...") or one it falls short of ("far
+from a good fit").
+Only "fit" counts, not "match": "the runs were a close match" is about the runs.
+
+For the epidemiologist, the reply must give the R² (``surrogate_fit.r2``), when the facts
+have it: a number, so it is found with certainty.
+
+Not required (the rule: the check may miss a problem, never reject a correct reply): the
+number of runs, a word for a partial explanation, that it is not causal, and that no input
+clearly drove the forecast. The prompts still ask for them, but free text has endless
+wordings for them ("one time", "5-run", "unclear which input"). Code states them anyway:
+the caveats (``not_causal``, ``weak_surrogate_fit``, ``no_main_driver``, ``single_run``,
+``too_few_runs``) are attached to every accepted reply, and the run count is in the
+response's ``source_facts.n_seeds`` for the frontend.
+
+Known false failures (correct replies still rejected; left to the eval run on real replies,
+pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
+- the opposite fit word said in general, not of this fit: "a good fit requires an R² near
+  1", "rules out a poor fit", "compared with a weak fit in other models".
+
+What it does not catch: a fit described in other words ("the summary matched well").
+"""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import Any
+
+from chap_llm.check.evaluation.numbers import numbers_in_text
+from chap_llm.check.parse import Explanation, text_fields
+from chap_llm.check.xai.text import CONTRAST_PHRASE, HEDGE, NEGATION, sentences
+
+_GOOD_FIT = re.compile(r"\b(?:good|strong|close|excellent|high|tight)\s+fit\b", re.IGNORECASE)
+_WEAK_FIT = re.compile(r"\b(?:weak|poor|low|bad|loose)\s+fit\b", re.IGNORECASE)
+# "far from a good fit", "falls short of a good fit": a fit it is not
+_SHORT_OF = re.compile(
+    r"\b(?:far from|short of|less than|below|anything but)\s+(?:(?:a|an|the)\s+)?\w+\s+fit\b", re.IGNORECASE
+)
+
+ASKS_FOR_R2 = {"epidemiologist"}
+
+
+def check_certainty(explanation: Explanation, facts: dict[str, Any], audience: str) -> list[str]:
+    texts = [text for where, text in text_fields(explanation) if not where.endswith(".heading")]
+    numbers = {value for text in texts for value, _ in numbers_in_text(text)}
+    every_sentence = [s for text in texts for s in sentences(text)]
+    fit = facts.get("surrogate_fit") if isinstance(facts.get("surrogate_fit"), dict) else {}
+    status = fit.get("status")
+    problems: list[str] = []
+
+    r2 = fit.get("r2")
+    if audience in ASKS_FOR_R2 and isinstance(r2, (int, float)) and not isinstance(r2, bool):
+        if Decimal(str(r2)) not in numbers and Decimal(str(abs(r2))) not in numbers:
+            problems.append(f"The reply does not give the R² of the fit ({r2}).")
+
+    contradicting = _GOOD_FIT if status == "weak" else _WEAK_FIT if status == "good" else None
+    stated = (_SHORT_OF.sub(" ", CONTRAST_PHRASE.sub(" ", s))
+              for s in every_sentence if not NEGATION.search(s) and not HEDGE.search(s))
+    if contradicting is not None and any(contradicting.search(s) for s in stated):
+        problems.append(f"The reply describes the fit in a way that contradicts the facts (the fit is {status}).")
+    return problems

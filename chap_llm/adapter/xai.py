@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
@@ -50,6 +51,15 @@ _SETTING_NAMES = {
 }
 
 
+class FromSeedFiles(Enum):
+    """load_xai's default for ``target``: read it from the seed files (None means "no target")."""
+
+    TARGET = "the seed files' model_declares.target"
+
+
+FROM_SEED_FILES = FromSeedFiles.TARGET
+
+
 def load_xai(
     results_dir: str | Path,
     *,
@@ -59,6 +69,7 @@ def load_xai(
     model_version: Optional[str] = None,
     training_data: Optional[str] = None,
     features_used_by_model: Optional[list[str]] = None,
+    target: Optional[str] | FromSeedFiles = FROM_SEED_FILES,
 ) -> LimeResult:
     """Read the ``seed_<n>.json`` files in ``results_dir`` (one forecast) into a LimeResult.
 
@@ -77,6 +88,12 @@ def load_xai(
         training_data: what the model was trained on. Default: the files' ``csv`` file name.
         features_used_by_model: the inputs the model declares it uses, if the caller knows
             them. The seed files cannot say this reliably (see ``scripts/run_lime.py``).
+        target: the column the model forecasts. Default: the files' ``model_declares.target``
+            (written by ``scripts/run_lime.py``), else None; a files' target that is not an
+            input of the explanation is treated as None, with a warning (chap-core's LIME
+            explains ``disease_cases``, whatever the template's target). Pass None for no
+            target. The facts layer uses it to tell the model's own case history apart from
+            other inputs.
 
     Raises:
         FileNotFoundError: the folder, or a requested seed file, is missing.
@@ -116,6 +133,7 @@ def load_xai(
         settings=settings,
         runs=runs,
         features_used_by_model=features_used_by_model,
+        target=_target(records, target, {w.input for w in runs[0].weights}),
         segment_periods=periods if lag_inputs else None,
     )
 
@@ -172,6 +190,49 @@ def explained_history(dataset: DataSet, location: str, last_n: Optional[int] = N
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
+
+def _target(records: list[dict[str, Any]], given: Optional[str] | FromSeedFiles, inputs: set[str]) -> Optional[str]:
+    """The caller's target, or the seed files' one. A given target must match the files';
+    None (no target) does not read the files' target at all.
+
+    The files' target is dropped (None: not known) when it names no input of the
+    explanation: chap-core's LIME always explains the history of the ``disease_cases``
+    column, so a template whose target is another column ("incidence") has no input for it.
+    A target the caller gives is not dropped: the contract rejects a wrong name. It must
+    match the files' target, unless that one names no input."""
+    if given is None:
+        return None
+    declared = _declared_target(records)
+    files_target_unusable = declared is not None and declared not in inputs
+    if given is FROM_SEED_FILES:
+        if files_target_unusable:
+            logger.warning("The seed files' target %r is not an input of the explanation %s; "
+                           "it is treated as not known.", declared, sorted(inputs))
+            return None
+        return declared
+    # a files' target that names no input cannot be compared with: the caller's one is used
+    # (the contract still checks that it is an input)
+    if declared is not None and not files_target_unusable and given != declared:
+        raise ValueError(f"target {given!r} does not match the seed files' target {declared!r}.")
+    return given
+
+
+def _declared_target(records: list[dict[str, Any]]) -> Optional[str]:
+    """The target the model template declares, as the run script stores it. Every file must
+    agree, and a file without one disagrees with a file that has one."""
+    targets = set()
+    for r in records:
+        declares = r.get("model_declares")
+        if declares is not None and not isinstance(declares, dict):
+            raise ValueError(f"seed_{r['seed']}.json: model_declares must be an object, not {type(declares).__name__}.")
+        target = (declares or {}).get("target")
+        if target is not None and (not isinstance(target, str) or not target.strip()):
+            raise ValueError(f"seed_{r['seed']}.json: model_declares.target must be a non-empty string.")
+        targets.add(target)
+    if len(targets) > 1:
+        raise ValueError(f"The seed files disagree on the model's target: {sorted(str(t) for t in targets)}.")
+    return next(iter(targets), None)
+
 
 def _explained_periods(dataset: DataSet, location: str, last_n: Optional[int]) -> list[str]:
     if location not in dataset.locations():

@@ -25,8 +25,8 @@ Text = Annotated[str, Field(min_length=1)]
 
 class FeatureWeight(BaseModel):
     """One feature's weight. ``input``, ``lag`` and ``future_step`` say which input and which
-    part of it the feature is. The adapter fills them from chap-core (``build_feature_map``
-    for lags); chap-llm does not guess them from the name."""
+    part of it the feature is. The adapter fills them with chap-core's own name parser
+    (``explainability.plot.parse_coefficients``); chap-llm does not parse names itself."""
 
     model_config = ConfigDict(allow_inf_nan=False, revalidate_instances="always")
 
@@ -73,7 +73,8 @@ class LimeRun(BaseModel):
 
 
 def _shape(period: str) -> str:
-    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024W03" -> "9999W99"."""
+    """A period's format, with digits as 9: "2024-01" -> "9999-99", "2024-W03" -> "9999-W99",
+    "2024-S03" (a Sunday week) -> "9999-S99", "2024-01-05" -> "9999-99-99"."""
     return "".join("9" if ch.isdigit() else ch for ch in period)
 
 
@@ -125,8 +126,15 @@ class LimeResult(BaseModel):
 
     # the inputs the model declares it uses, as data columns (FeatureWeight.input form). None
     # when the model does not declare them. A declared input may have no weight (LIME left it
-    # out); the facts layer handles that.
+    # out); the facts layer flags that (declared_inputs_not_explained).
     features_used_by_model: Optional[list[Text]] = Field(default=None, min_length=1)
+
+    # the column the model forecasts ("disease_cases"), from the model template; None if
+    # unknown. chap-core's template lists covariates only, so unless features_used_by_model
+    # lists it, the facts layer treats the target as "not known" (declared_by_model None).
+    # Required with features_used_by_model: without it the case history cannot be told
+    # apart from an input the model does not use.
+    target: Optional[Text] = None
 
     # per input, the time periods each history segment (``<input>_lag_<k>``) covers. Some
     # chap-core segmenters cut each input's history differently, so each input has its own
@@ -134,6 +142,23 @@ class LimeResult(BaseModel):
     # stored in lag order, so list position = lag (chap-core lists the oldest first). None
     # when unknown; then the facts cannot say how recent "recent" is.
     segment_periods: Optional[dict[Text, list[SegmentSpan]]] = None
+
+    @model_validator(mode="after")
+    def _target_with_declared_inputs(self) -> LimeResult:
+        if self.target is not None:
+            if not self.target.strip():
+                raise ValueError("target is blank; pass None when it is unknown.")
+            inputs = {w.input for w in self.runs[0].weights}
+            if self.target not in inputs:
+                # chap-core's LIME always explains the target's own history, so a target that
+                # names no input is a wrong name, and its history would look undeclared
+                raise ValueError(f"target {self.target!r} is not an input of the explanation: {sorted(inputs)}.")
+        if self.features_used_by_model is not None and self.target is None:
+            raise ValueError(
+                "features_used_by_model needs target too (the column the model forecasts), so the "
+                "model's own case history is not taken for an input the model does not use."
+            )
+        return self
 
     @model_validator(mode="after")
     def _runs_are_comparable(self) -> LimeResult:

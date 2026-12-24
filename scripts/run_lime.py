@@ -40,9 +40,10 @@ recompute or ask for:
   segmenter other than ``uniform``.
 - ``model_declares``: the template's ``target``, ``required_covariates``,
   ``allow_free_additional_continuous_covariates`` and the configured
-  ``additional_continuous_covariates``. Saved for reference only: the adapter does not turn
-  them into ``features_used_by_model``, because a template does not say whether the model
-  reads the target's history (minimalist_example_uv does not; Simple Multistep does).
+  ``additional_continuous_covariates``. The adapter reads ``target`` from it (so the facts can
+  tell the model's own case history apart); it does not turn the rest into
+  ``features_used_by_model``, because a template does not say whether the model reads the
+  target's history (minimalist_example_uv does not; Simple Multistep does).
 - ``chap_core_version``.
 
 ``csv`` is the file name only, so a local user name in a path never reaches the results.

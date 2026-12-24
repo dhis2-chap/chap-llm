@@ -16,10 +16,12 @@ from types import ModuleType
 
 from chap_llm.contracts.result_type import ResultType
 from chap_llm.facts.evaluation import terms as evaluation_terms
+from chap_llm.facts.xai import terms as xai_terms
 
 # Result type -> its terms module. A result type with no entry is not built yet.
 TERM_MODULES: dict[ResultType, ModuleType] = {
     "evaluation": evaluation_terms,
+    "xai": xai_terms,
 }
 
 # The evaluation tables, under the names other code already imports.

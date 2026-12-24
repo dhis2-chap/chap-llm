@@ -204,3 +204,9 @@ def test_empty_text_is_rejected(field):
 def test_an_empty_feature_name_is_rejected():
     with pytest.raises(ValidationError):
         FeatureWeight(feature="", input="", coefficient=0.1)
+
+
+@pytest.mark.parametrize("target,match", [(" ", "target is blank"), ("cases", "not an input of the explanation")])
+def test_a_target_must_name_an_input_of_the_explanation(target, match):
+    with pytest.raises(ValueError, match=match):
+        make_lime_result(target=target)

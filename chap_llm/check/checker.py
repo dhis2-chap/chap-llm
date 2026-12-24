@@ -7,6 +7,7 @@ from typing import Any
 
 from chap_llm.check.evaluation.steps import evaluation_check_steps
 from chap_llm.check.parse import CheckResult, Explanation, parse_reply
+from chap_llm.check.xai.steps import xai_check_steps
 from chap_llm.contracts.result_type import ResultType, for_result_type
 from chap_llm.facts.caveats import build_caveats
 
@@ -15,6 +16,7 @@ CheckSteps = Callable[[Explanation, dict[str, Any], str], dict[str, list[str]]]
 # Result type -> its check steps (after the parse step). A result type with no entry is not built yet.
 CHECK_STEPS: dict[ResultType, CheckSteps] = {
     "evaluation": evaluation_check_steps,
+    "xai": xai_check_steps,
 }
 
 
@@ -24,7 +26,8 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any], *, result_type
     Step 1 (always): valid JSON in the agreed shape. If this fails, nothing else runs.
     Then the check steps for the result type (``facts`` is required, so none is skipped),
     all run so the reader sees every problem at once. For evaluation: numbers, counts,
-    statuses, names and policy (see ``chap_llm/check/evaluation/steps.py``).
+    statuses, names and policy (see ``chap_llm/check/evaluation/steps.py``); for xai, see
+    ``chap_llm/check/xai/steps.py``.
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
     codes in ``facts["caveats"]`` (in the audience's wording) are attached to the result.
     Bad caveat codes in the facts are a bug and raise ValueError, whatever the reply is.

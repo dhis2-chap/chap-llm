@@ -18,7 +18,7 @@ MULTISTEP_CSV = DATA / "lao_admin1_monthly_names_bokeo.csv"
 def load_example(example: str, **kw):
     if example == "minimalist":
         return load_xai(DATA / "minimalist", dataset=MINIMALIST_CSV, **kw)
-    return load_xai(DATA / "multistep", dataset=MULTISTEP_CSV, model_name="chapkit_simple_multistep_model", **kw)
+    return load_xai(DATA / "multistep", dataset=MULTISTEP_CSV, **kw)
 
 
 def copy_seeds(tmp_path: Path, example: str = "minimalist") -> Path:
@@ -99,7 +99,7 @@ def test_model_name_and_training_data_come_from_the_files():
 def test_caller_metadata_overrides_the_files():
     result = load_example(
         "minimalist", model_version="5cd8a12", training_data="chap-core example_data/laos_subset.csv",
-        features_used_by_model=["rainfall", "mean_temperature"],
+        features_used_by_model=["rainfall", "mean_temperature"], target="disease_cases",
     )
     assert result.model_version == "5cd8a12"
     assert result.training_data == "chap-core example_data/laos_subset.csv"
@@ -250,9 +250,13 @@ def test_invalid_json_fails(tmp_path):
         load_xai(folder)
 
 
-def test_service_address_as_model_name_fails():
+def test_service_address_as_model_name_fails(tmp_path):
+    """The spike script stored the chapkit service address as the model; it must not reach the LLM."""
+    folder = copy_seeds(tmp_path, "multistep")
+    for number in range(5):
+        edit_seed(folder, number, model="http://127.0.0.1:8765")
     with pytest.raises(ValueError, match="model_name"):
-        load_xai(DATA / "multistep")
+        load_xai(folder)
 
 
 def test_location_not_in_dataset_fails(tmp_path):
@@ -343,3 +347,103 @@ def test_a_feature_name_chap_core_cannot_split_names_the_file(tmp_path):
     edit_seed(folder, 2, coefficients=record["coefficients"] + [["cases_lag_mean", 0.01]])
     with pytest.raises(ValueError, match="seed_2.json: feature 'cases_lag_mean'"):
         load_xai(folder, seeds=[2])
+
+
+# ── the model's target (PR 21) ────────────────────────────────────────────────
+
+def test_the_target_comes_from_the_run_script_record(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases", "required_covariates": []})
+    assert load_xai(folder).target == "disease_cases"
+
+
+def test_the_target_can_be_passed_and_is_none_when_unknown():
+    assert load_xai(DATA / "minimalist").target is None
+    assert load_xai(DATA / "minimalist", target="disease_cases").target == "disease_cases"
+
+
+def test_seed_files_that_disagree_on_the_target_fail(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases" if number else "other"})
+    with pytest.raises(ValueError, match="disagree on the model's target"):
+        load_xai(folder)
+
+
+def test_none_switches_the_target_off_even_when_the_files_declare_one(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    assert load_xai(folder, target=None).target is None
+
+
+@pytest.mark.parametrize("declares,match", [
+    (["disease_cases"], "model_declares must be an object"),
+    ({"target": 3}, "model_declares.target must be a non-empty string"),
+])
+def test_a_malformed_model_declares_names_the_file(tmp_path, declares, match):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares=declares)
+    with pytest.raises(ValueError, match=f"seed_0.json: {match}"):
+        load_xai(folder)
+
+
+def test_files_with_and_without_a_target_disagree(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(1, 5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    with pytest.raises(ValueError, match="disagree on the model's target"):
+        load_xai(folder)
+
+
+def test_an_empty_target_names_the_file(tmp_path):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares={"target": " "})
+    with pytest.raises(ValueError, match="seed_0.json: model_declares.target must be a non-empty string"):
+        load_xai(folder)
+
+
+def test_a_declared_list_without_a_target_fails():
+    """Old seed files hold no target: the caller must pass it with the model's inputs."""
+    with pytest.raises(ValueError, match="needs target too"):
+        load_example("minimalist", features_used_by_model=["rainfall", "mean_temperature"])
+
+
+def test_a_given_target_must_match_the_seed_files(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "disease_cases"})
+    with pytest.raises(ValueError, match="does not match the seed files' target"):
+        load_xai(folder, target="rainfall")
+
+
+def test_none_does_not_read_a_broken_target_in_the_files(tmp_path):
+    folder = copy_seeds(tmp_path)
+    edit_seed(folder, 0, model_declares={"target": ""})
+    assert load_xai(folder, target=None).target is None
+
+
+def test_a_files_target_that_names_no_input_is_not_known(tmp_path, caplog):
+    # chap-core's LIME explains disease_cases, whatever the template's target is
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "incidence"})
+    with caplog.at_level("WARNING"):
+        assert load_xai(folder).target is None
+    assert "'incidence' is not an input of the explanation" in caplog.text
+
+
+def test_a_given_target_that_names_no_input_still_fails():
+    with pytest.raises(ValueError, match="not an input of the explanation"):
+        load_xai(DATA / "minimalist", target="incidence")
+
+
+def test_a_given_target_is_used_when_the_files_target_names_no_input(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "incidence"})
+    result = load_xai(folder, features_used_by_model=["rainfall"], target="disease_cases")
+    assert result.target == "disease_cases"
+    with pytest.raises(ValueError, match="needs target too"):
+        load_xai(folder, features_used_by_model=["rainfall"])
