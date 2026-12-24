@@ -28,19 +28,10 @@ TERM_MODULES: dict[ResultType, ModuleType] = {
 TERM_FOR_FIELD = evaluation_terms.TERM_FOR_FIELD
 TERM_FOR_CAVEAT = evaluation_terms.TERM_FOR_CAVEAT
 
-# Terms merged in dhis2-chap/user-stories#54 (2026-12-16) that chap-core's synced copy
-# does not have yet. Remove an id here once chap-core's terminology sync pull request
-# with it is merged and the local chap-core is updated; a test says when.
-WAITING_FOR_CHAP_CORE_SYNC: frozenset[str] = frozenset({
-    "outbreak",
-    "outbreak-threshold",
-    "signal",
-    "signal-policy",
-    "false-alarm",
-    "missed-outbreak",
-    "sensitivity",
-    "specificity",
-})
+# Terms merged in dhis2-chap/user-stories that chap-core's synced copy does not have
+# yet. Add an id here while chap-core's terminology sync pull request is open; remove it
+# once that is merged and the local chap-core is updated; a test says when.
+WAITING_FOR_CHAP_CORE_SYNC: frozenset[str] = frozenset()
 
 
 def term_ids() -> set[str]:
