@@ -18,6 +18,11 @@ the caveats (``not_causal``, ``weak_surrogate_fit``, ``no_main_driver``, ``singl
 ``too_few_runs``) are attached to every accepted reply, and the run count is in the
 response's ``source_facts.n_seeds`` for the frontend.
 
+Known false failures (correct replies still rejected; left to the eval run on real replies,
+pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
+- the opposite fit word said in general, not of this fit: "a good fit requires an R² near
+  1", "rules out a poor fit", "compared with a weak fit in other models".
+
 What it does not catch: a fit described in other words ("the summary matched well").
 """
 

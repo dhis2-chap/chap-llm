@@ -27,6 +27,11 @@ Either way, a sentence with a negation, a contrast ("rather than", "as opposed t
 "unlike", "nothing", "non-causal") or a hedge (``text.HEDGE``: "would", "whether",
 "if", "unwarranted", ...) is skipped.
 
+Known false failures (correct replies still rejected; left to the eval run on real replies,
+pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
+- a word between "what" and "causes": "what actually causes outbreaks is a separate
+  question" reads as a claim.
+
 What it does not catch: a causal claim in other words ("rain brings dengue", "rainfall
 drives dengue": "drives" is left out, since it is the word for the main drivers), a
 negation or hedge that does not apply to the cause ("rainfall causes outbreaks, not

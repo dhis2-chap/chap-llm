@@ -796,3 +796,63 @@ def test_an_input_column_ending_in_a_code_is_not_a_raw_name():
     facts = xai_facts("minimalist") | {"main_drivers": [{"name": "rainfall lag1", "direction": "up"}], "unreliable_features": []}
     assert check_raw_names(summary("Rainfall lag1 pushed the forecast up."), facts) == []
     assert check_raw_names(summary("Rainfall lag 2 pushed the forecast up."), facts) != []
+
+
+# tenth review: two gaps that let a wrong reply through
+def test_every_direction_reversed_in_the_down_by_and_up_by_shape_is_caught():
+    facts = xai_facts("multistep", "decision_maker")
+    text = ("The model's forecast for Bokeo was pushed down by cases in 2009-04 to 2010-12 "
+            "and pushed up by rainfall and temperature.")
+    assert check_directions(summary(text), facts) == ["summary: a main driver is given the opposite direction to the facts."]
+
+
+def test_the_good_down_by_and_up_by_shape_passes():
+    facts = xai_facts("multistep", "decision_maker")
+    text = ("The model's forecast for Bokeo was pushed up by cases in 2009-04 to 2010-12 "
+            "and pushed down by rainfall and temperature.")
+    assert check_directions(summary(text), facts) == []
+
+
+@pytest.mark.parametrize("example", ["no_driver", "not_judged"])
+@pytest.mark.parametrize("text", [
+    "Recent cases in Bokeo clearly pushed the forecast up, and every run agreed on this.",
+    "The forecast was pushed down by rainfall.",
+])
+def test_a_direction_with_no_main_driver_is_caught(example, text):
+    problems = check_drivers(summary(text), xai_facts(example, "decision_maker"))
+    assert "summary: an input is given a direction, but the facts name no main driver." in problems
+
+
+@pytest.mark.parametrize("example", ["no_driver", "not_judged"])
+@pytest.mark.parametrize("text", [
+    "No input clearly pushed the forecast up or down.",
+    "The forecast of dengue cases for Bokeo went up.",
+    "It is unclear whether cases pushed the forecast up.",
+])
+def test_no_main_driver_wording_passes(example, text):
+    assert check_drivers(summary(text), xai_facts(example, "decision_maker")) == []
+
+
+# Known weaknesses: correct replies the check still rejects (tenth review). Left to the eval
+# run on real replies, which shows whether the local model writes like this; see the
+# "Known false failures" in the step's docstring. The day one passes, strict xfail fails
+# this test, and the row moves to the passing table.
+KNOWN_FALSE_FAILURES = {
+    "a_word_between_what_and_causes": (
+        "causal", MULTI, "Rainfall pushed the forecast down; what actually causes outbreaks in Bokeo is a separate question."),
+    "uncertainty_around_a_driver": (
+        "directions", MULTI, "The weak fit increases the uncertainty around rainfall and temperature."),
+    "doubts_about_a_driver": (
+        "directions", MULTI, "The weak fit raises doubts about how rainfall and temperature behave."),
+    "a_good_fit_in_general": (
+        "certainty", MULTI, "The surrogate fit was weak, with a median R² of 0.17; a good fit requires an R² much closer to 1."),
+    "a_poor_fit_ruled_out": (
+        "certainty", MINI, "The surrogate fit was good (median R² 0.95), which rules out a poor fit as the reason."),
+}
+
+
+@pytest.mark.xfail(strict=True, reason="known false failure, left to the eval run")
+@pytest.mark.parametrize("case", KNOWN_FALSE_FAILURES)
+def test_known_false_failures(case):
+    step, facts, text = KNOWN_FALSE_FAILURES[case]
+    assert xai_check_steps(summary(text), facts, "epidemiologist")[step] == []

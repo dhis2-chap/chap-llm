@@ -13,6 +13,9 @@ The reply must name the main drivers, give them their own direction, and add not
   for the population of Bokeo was pushed down" is about the place);
   "cases" is not on the list, because "the forecast of dengue cases" is about the
   forecast, not an input;
+- with no main driver (``main_drivers`` is [] or None), an input given a direction as
+  what moves the forecast ("recent cases pushed the forecast up"): the caveat attached
+  to the reply says no driver can be named;
 - a main driver other than the first called the largest ("temperature mattered most"
   when the facts list rainfall first), not in a negated or hedged clause ("rainfall was
   not the largest driver"), and not for "the most" alone ("for the most part"). The facts
@@ -25,7 +28,9 @@ about humidity).
 With no main driver, the reply need not say so: the ``no_main_driver`` caveat, written by
 code, says it (see ``certainty.py`` for the requirements left to the caveats).
 
-``check_directions`` reports, for one clause (a sentence, split at "while", "but", ";"):
+``check_directions`` reports, for one clause (a sentence, split at "while", "but", ";",
+and, when the clause has both directions, at "and" before a new moving verb: "pushed
+down by cases and pushed up by rainfall" is two statements):
 - a main driver given the opposite direction to the facts;
 - a not-reliable input given a direction (code found its direction not reliable): only as
   what moves the forecast ("population pushed it up", "pushed up by population"), so
@@ -46,6 +51,11 @@ unclear whether humidity raised it") and no word about change between runs ("fli
 phrasal verb ("showed up as a driver", "broken down by period") and "raise" about the
 signal ("a signal is raised") are not directions either, nor is a verb about trust ("the
 weak fit reduces how far rainfall can be trusted", "direction held up over the runs").
+
+Known false failures (correct replies still rejected; left to the eval run on real replies,
+pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
+- trust wording not in ``_ABOUT_TRUST`` read as a direction: "increases the uncertainty
+  around rainfall", "raises doubts about rainfall", "confidence in rainfall is reduced".
 
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,
@@ -160,6 +170,22 @@ def _moved_by(clause: str, group: frozenset[str]) -> bool:
 
 
 _RELATIVE = re.compile(r"\b(?:which|that|who)\b", re.IGNORECASE)
+# "pushed down by cases and pushed up by rainfall": "and" before a new moving verb (with up
+# to three words between) starts a new statement with its own direction
+_AND_NEW_STATEMENT = re.compile(rf",?\s+and\s+(?=(?:[^\W\d_]+\s+){{0,3}}{_MOVES}\b)", re.IGNORECASE)
+# what a reply may give a direction to when no main driver was found: an input word, or
+# the case history ("cases", "case counts")
+_CASES = re.compile(r"\bcases?\b", re.IGNORECASE)
+_THE_FORECAST = re.compile(r"\b(?:forecasts?|predictions?)\b", re.IGNORECASE)
+
+
+def _statements(clause: str) -> list[str]:
+    """The clause, or, when it has both directions, its parts split at "and" before a new
+    moving verb: "the forecast was pushed down by cases and pushed up by rainfall" reads
+    as two statements, each with one direction."""
+    if direction_in(clause) is not None:
+        return [clause]
+    return [part for part in _AND_NEW_STATEMENT.split(clause) if part.strip()]
 
 
 def _movers(clause: str) -> list[str]:
@@ -197,16 +223,19 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
 
     known = words_in_facts(facts)
+    no_driver = "main_drivers" in facts and not facts["main_drivers"]
     for where, text in fields:
         if where.endswith(".heading"):
             continue
-        invented = ranked_wrong = False
+        invented = ranked_wrong = driver_without_one = False
         for clause in (CONTRAST_PHRASE.sub(" ", c) for c in clauses(text)):
             if direction_in(clause) and _readable(clause):
                 about = _OF_A_PLACE.sub(" ", clause)
                 named = words(about)
                 if any(group & named and not group & known and _moved_by(about, group) for group in _INPUT_WORDS):
                     invented = True
+                if no_driver and any(_gives_an_input_a_direction(part) for part in _movers(about)):
+                    driver_without_one = True
             ranking = _LARGEST.search(_MOST_RECENT.sub(" ", clause))
             if drivers and ranking and not NEGATION.search(clause) and not HEDGE.search(clause):
                 named_drivers = [d for d in drivers if d.named_in(clause)]
@@ -216,7 +245,18 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
             problems.append(f"{where}: an input that is not in the facts is given a direction.")
         if ranked_wrong:
             problems.append(f"{where}: a main driver other than the first in the facts is called the largest.")
+        if driver_without_one:
+            problems.append(f"{where}: an input is given a direction, but the facts name no main driver.")
     return problems
+
+
+def _gives_an_input_a_direction(mover: str) -> bool:
+    """Whether what moves the forecast here is an input (an input word or the case
+    history), not the forecast itself ("the forecast of dengue cases was pushed up")."""
+    if _THE_FORECAST.search(mover):
+        return False
+    named = words(mover)
+    return bool(_CASES.search(mover)) or any(group & named for group in _INPUT_WORDS)
 
 
 def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
@@ -227,7 +267,8 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
         if where.endswith(".heading"):
             continue
         reversed_found = unreliable_found = False
-        for clause in (CONTRAST_PHRASE.sub(" ", c) for c in clauses(text)):
+        statements = (s for c in clauses(text) for s in _statements(CONTRAST_PHRASE.sub(" ", c)))
+        for clause in statements:
             claimed = direction_in(clause)
             if claimed is None or not _readable(clause):
                 continue
