@@ -198,17 +198,21 @@ def _target(records: list[dict[str, Any]], given: Optional[str] | FromSeedFiles,
     The files' target is dropped (None: not known) when it names no input of the
     explanation: chap-core's LIME always explains the history of the ``disease_cases``
     column, so a template whose target is another column ("incidence") has no input for it.
-    A target the caller gives is not dropped: the contract rejects a wrong name."""
+    A target the caller gives is not dropped: the contract rejects a wrong name. It must
+    match the files' target, unless that one names no input."""
     if given is None:
         return None
     declared = _declared_target(records)
+    files_target_unusable = declared is not None and declared not in inputs
     if given is FROM_SEED_FILES:
-        if declared is not None and declared not in inputs:
+        if files_target_unusable:
             logger.warning("The seed files' target %r is not an input of the explanation %s; "
                            "it is treated as not known.", declared, sorted(inputs))
             return None
         return declared
-    if declared is not None and given != declared:
+    # a files' target that names no input cannot be compared with: the caller's one is used
+    # (the contract still checks that it is an input)
+    if declared is not None and not files_target_unusable and given != declared:
         raise ValueError(f"target {given!r} does not match the seed files' target {declared!r}.")
     return given
 

@@ -239,7 +239,7 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
             # checked on its own: "rainfall and population pushed it down" gives population
             # a direction even though rainfall's is right
             movers = _movers(_OF_A_PLACE.sub(" ", clause))
-            if any(u.named_in(part) for u in unreliable for part in movers):
+            if any(u.named_closely_in(part) for u in unreliable for part in movers):
                 unreliable_found = True
         if reversed_found:
             problems.append(f"{where}: a main driver is given the opposite direction to the facts.")

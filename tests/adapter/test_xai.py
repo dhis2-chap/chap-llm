@@ -437,3 +437,13 @@ def test_a_files_target_that_names_no_input_is_not_known(tmp_path, caplog):
 def test_a_given_target_that_names_no_input_still_fails():
     with pytest.raises(ValueError, match="not an input of the explanation"):
         load_xai(DATA / "minimalist", target="incidence")
+
+
+def test_a_given_target_is_used_when_the_files_target_names_no_input(tmp_path):
+    folder = copy_seeds(tmp_path)
+    for number in range(5):
+        edit_seed(folder, number, model_declares={"target": "incidence"})
+    result = load_xai(folder, features_used_by_model=["rainfall"], target="disease_cases")
+    assert result.target == "disease_cases"
+    with pytest.raises(ValueError, match="needs target too"):
+        load_xai(folder, features_used_by_model=["rainfall"])

@@ -30,6 +30,7 @@ facts do not list a "total rainfall" input.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -178,6 +179,20 @@ class Input:
         return (self.key_words <= words(text) and self.periods <= periods(text)
                 and self.ordinals <= ordinals(text) and self.steps <= forecast_steps(text))
 
+    def named_closely_in(self, text: str) -> bool:
+        """``named_in``, and a name with a period, forecast period, ordinal or more than one
+        word must also be written as one phrase, so another name cannot lend it its period: "rainfall in
+        forecast period 2 and temperature in forecast period 3" does not name "rainfall in
+        forecast period 3". Stricter, so it may miss a wording: used where a match fails a
+        reply (a not-reliable input given a direction)."""
+        if not self.named_in(text):
+            return False
+        if not (self.periods or self.steps or self.ordinals or len(self.key_words) > 1):
+            return True
+        if not self.ordinals:
+            text = _ORDINAL_PHRASE.sub(" ", text)  # "2nd most recent period" is another input
+        return bool(_loose_phrase(self.name).search(_month_years_as_periods(text)))
+
 
 def _phrase(name: str) -> re.Pattern[str]:
     """A name as it may be written in a reply: its words in order, any spacing or
@@ -185,6 +200,18 @@ def _phrase(name: str) -> re.Pattern[str]:
     parts = [re.escape(p) for p in re.findall(r"\(\d+\)|[^\W_]+(?:-[^\W_]+)*", name)]
     return re.compile(r"(?<!\w)" + r"\W+".join(p + (r"s?" if p[-1].isalpha() else "") for p in parts) + r"(?!\w)",
                       re.IGNORECASE)
+
+
+def without_names(text: str, names: Iterable[str]) -> str:
+    """The text with these names (as ``_phrase`` reads them) removed."""
+    for name in names:
+        text = _phrase(name).sub(" ", text)
+    return text
+
+
+def input_names(facts: dict[str, Any]) -> tuple[str, ...]:
+    """Every input name in the facts: the main drivers and the not-reliable inputs."""
+    return _names(facts)
 
 
 def _loose_phrase(name: str) -> re.Pattern[str]:

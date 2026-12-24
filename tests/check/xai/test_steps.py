@@ -763,3 +763,36 @@ def test_falling_short_of_a_good_fit_is_not_a_contradiction(text):
 
 def test_a_good_fit_stated_is_still_caught():
     assert check_certainty(summary("An R² of 0.17 is a good fit."), MULTI, "epidemiologist") != []
+
+
+# ninth high review
+@pytest.mark.parametrize("drivers,unreliable,text", [
+    ([("rainfall in forecast period 2", "up"), ("temperature in forecast period 3", "up")], "rainfall in forecast period 3",
+     "Rainfall in forecast period 2 and temperature in forecast period 3 pushed the forecast up."),
+    ([("cases in 2007-01 to 2009-03", "up"), ("rainfall in 2009-04 to 2010-12", "up")], "rainfall in 2007-01 to 2009-03",
+     "Cases in 2007-01 to 2009-03 and rainfall in 2009-04 to 2010-12 both pushed it up."),
+    ([("cases, most recent period", "up"), ("rainfall, 2nd most recent period", "up")], "rainfall, most recent period",
+     "Cases, most recent period, and rainfall, 2nd most recent period, pushed it up."),
+])
+def test_a_not_reliable_input_does_not_borrow_another_name_s_period(drivers, unreliable, text):
+    facts = xai_facts("minimalist") | {
+        "forecast": {"location": "Bokeo", "horizon": 3},
+        "main_drivers": [{"name": n, "direction": d} for n, d in drivers],
+        "unreliable_features": [unreliable],
+    }
+    assert check_directions(summary(text), facts) == []
+
+
+def test_a_not_reliable_period_named_itself_is_still_caught():
+    facts = xai_facts("minimalist") | {
+        "forecast": {"location": "Bokeo", "horizon": 3},
+        "main_drivers": [{"name": "rainfall in forecast period 2", "direction": "up"}],
+        "unreliable_features": ["rainfall in forecast period 3"],
+    }
+    assert check_directions(summary("Rainfall in forecast period 3 pushed the forecast up."), facts) != []
+
+
+def test_an_input_column_ending_in_a_code_is_not_a_raw_name():
+    facts = xai_facts("minimalist") | {"main_drivers": [{"name": "rainfall lag1", "direction": "up"}], "unreliable_features": []}
+    assert check_raw_names(summary("Rainfall lag1 pushed the forecast up."), facts) == []
+    assert check_raw_names(summary("Rainfall lag 2 pushed the forecast up."), facts) != []
