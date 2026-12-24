@@ -12,7 +12,8 @@ looks for the claim, not for the denial. A claim is a sentence about the world, 
 model, the forecast, the explanation or the fit ("causing a higher forecast", "due to the
 weak fit" are about the model), that
 - uses a cause verb with a subject ("rainfall causes outbreaks", "low temperature caused
-  fewer cases"; not "what causes outbreaks" or "the causes of dengue"), calls something a
+  fewer cases"; not "what causes outbreaks", "the causes of dengue" or "possible causes of
+  outbreaks need separate study"), calls something a
   cause ("rainfall is a cause of outbreaks"), or gives it a causal effect ("rainfall has a
   causal effect on dengue", "is causally linked to");
 - links something to the disease in the world ("because of", "due to", "leads to",
@@ -45,7 +46,8 @@ from chap_llm.check.xai.text import HEDGE, NEGATION, sentences
 # of"), "is a cause of", or a causal effect given to something.
 _CLAIM = re.compile(
     r"(?<!\bwhat )(?<!\bwhich )(?<!\bthe )(?<!\bits )(?<!\btheir )(?<!\bany )(?<!\bof )"
-    r"\b(?:causes|caused|causing)\b"
+    r"(?<!\bthese )(?<!\bother )(?<!\bpossible )(?<!\bunderlying )"
+    r"\b(?:causes|caused|causing)\b(?!\s+of\b)"
     r"|\b(?:is|are|was|were)\s+(?:a|the|one)\s+(?:\w+\s+)?cause\s+of\b"
     r"|\b(?:has|have|had)\s+(?:a\s+|an\s+)?(?:\w+\s+)?causal\s+(?:effect|impact|role|link|influence)"
     r"|\bcausally\s+(?:linked|related|connected|tied|drives?|drove|affects?|affected)\b",

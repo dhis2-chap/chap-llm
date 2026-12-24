@@ -14,7 +14,13 @@ The reply must name the main drivers, give them their own direction, and add not
   "cases" is not on the list, because "the forecast of dengue cases" is about the
   forecast, not an input;
 - a main driver other than the first called the largest ("temperature mattered most"
-  when the facts list rainfall first). The facts list the drivers largest first.
+  when the facts list rainfall first), not in a negated or hedged clause ("rainfall was
+  not the largest driver"), and not for "the most" alone ("for the most part"). The facts
+  list the drivers largest first.
+
+Both steps remove a contrast and what it contrasts before reading a clause
+(``text.CONTRAST_PHRASE``: "rainfall, unlike humidity, pushed it down" says nothing
+about humidity).
 
 With no main driver, the reply need not say so: the ``no_main_driver`` caveat, written by
 code, says it (see ``certainty.py`` for the requirements left to the caveats).
@@ -59,6 +65,8 @@ from typing import Any
 
 from chap_llm.check.parse import Explanation, text_fields
 from chap_llm.check.xai.text import (
+    CONTRAST_PHRASE,
+    HEDGE,
     NEGATION,
     clauses,
     main_drivers,
@@ -105,7 +113,8 @@ _UNSTABLE = re.compile(
 # Verb forms only: "drivers" is a noun ("compared with the main drivers").
 _MOVES = r"(?:(?:push|pull|move|rais|lower|increas|decreas|reduc|boost|dampen|lift|cut)\w*|drive[sn]?|drove|driving)"
 _LARGEST = re.compile(
-    r"\b(?:strongest|largest|biggest|greatest|most important|most influential|mattered most|the most)\b",
+    r"\b(?:strongest|largest|biggest|greatest|most important|most influential|mattered most|mattered the most|"
+    r"the most (?:weight|influence|impact|effect|share))\b",
     re.IGNORECASE,
 )
 _MOST_RECENT = re.compile(r"\bmost recent\b", re.IGNORECASE)
@@ -191,13 +200,14 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         if where.endswith(".heading"):
             continue
         invented = ranked_wrong = False
-        for clause in clauses(text):
+        for clause in (CONTRAST_PHRASE.sub(" ", c) for c in clauses(text)):
             if direction_in(clause) and _readable(clause):
                 about = _OF_A_PLACE.sub(" ", clause)
                 named = words(about)
                 if any(group & named and not group & known and _moved_by(about, group) for group in _INPUT_WORDS):
                     invented = True
-            if drivers and _LARGEST.search(_MOST_RECENT.sub(" ", clause)):
+            ranking = _LARGEST.search(_MOST_RECENT.sub(" ", clause))
+            if drivers and ranking and not NEGATION.search(clause) and not HEDGE.search(clause):
                 named_drivers = [d for d in drivers if d.named_in(clause)]
                 if len(named_drivers) == 1 and named_drivers[0] is not drivers[0]:
                     ranked_wrong = True
@@ -216,7 +226,7 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
         if where.endswith(".heading"):
             continue
         reversed_found = unreliable_found = False
-        for clause in clauses(text):
+        for clause in (CONTRAST_PHRASE.sub(" ", c) for c in clauses(text)):
             claimed = direction_in(clause)
             if claimed is None or not _readable(clause):
                 continue

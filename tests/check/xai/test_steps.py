@@ -679,3 +679,60 @@ def test_the_noun_drivers_is_not_a_moving_verb(text):
 def test_a_name_after_an_ordinal_is_named():
     text = "The 1st, cases in 2009-04 to 2010-12, pushed the forecast up. Rainfall and temperature pushed it down."
     assert check_drivers(summary(text), xai_facts("multistep", "decision_maker")) == []
+
+
+# seventh high review
+SEGMENT_AND_WHOLE = xai_facts("minimalist") | {
+    "main_drivers": [{"name": "rainfall in 2009-04 to 2010-12", "direction": "up"}],
+    "unreliable_features": ["rainfall"],
+}
+RECENT_AND_WHOLE = xai_facts("minimalist") | {
+    "main_drivers": [{"name": "temperature, most recent period", "direction": "down"}],
+    "unreliable_features": ["temperature"],
+}
+
+
+@pytest.mark.parametrize("facts,text", [
+    (SEGMENT_AND_WHOLE, "Rainfall from 2009-04 to 2010-12 pushed the forecast up."),
+    (SEGMENT_AND_WHOLE, "Rainfall from April 2009 to December 2010 pushed the forecast up."),
+    (RECENT_AND_WHOLE, "Temperature in the most recent period pushed the forecast down."),
+])
+def test_a_longer_name_in_other_words_is_not_its_shorter_input(facts, text):
+    assert check_directions(summary(text), facts) == []
+    assert check_drivers(summary(text), facts) == []
+
+
+def test_the_shorter_input_given_a_direction_is_still_caught():
+    text = "Rainfall from 2009-04 to 2010-12 pushed the forecast up. Rainfall pushed it up overall."
+    assert check_directions(summary(text), SEGMENT_AND_WHOLE) != []
+
+
+@pytest.mark.parametrize("text", ["Possible causes of outbreaks need separate study.", "Causes of dengue are outside its scope."])
+def test_causes_as_a_noun_is_not_a_causal_claim(text):
+    assert check_causal(summary(text), MULTI) == []
+
+
+@pytest.mark.parametrize("text", ["Rainfall, unlike humidity, pushed the forecast down.", "Rainfall pushed it down rather than humidity."])
+def test_a_contrasted_input_is_not_given_a_direction(text):
+    assert check_directions(summary(text), MULTI) == []
+
+
+def test_a_contrast_does_not_hide_a_reversed_driver():
+    assert check_directions(summary("Rainfall, unlike humidity, pushed the forecast up."), MULTI) != []
+
+
+def test_a_contrasted_fit_is_not_a_contradiction():
+    text = "Unlike a close fit, this weak fit means the explanation is partial."
+    assert check_certainty(summary(text), MULTI_DHO, "district_health_officer") == []
+
+
+@pytest.mark.parametrize("text", [
+    "Rainfall was not the largest driver.",
+    "Rainfall also pushed the forecast down, and for the most part the runs agreed.",
+])
+def test_a_negated_or_loose_ranking_is_not_a_ranking(text):
+    assert not any("called the largest" in p for p in check_drivers(summary(text), MULTI))
+
+
+def test_a_later_driver_called_the_largest_is_still_caught():
+    assert any("called the largest" in p for p in check_drivers(summary("Rainfall had the most weight."), MULTI))

@@ -72,6 +72,13 @@ _CLAUSE_SPLIT = re.compile(r";|\b(?:while|whilst|whereas|but|although|though)\b"
 
 _SMALL_WORDS = {"in", "to", "the", "of", "from", "and", "for", "on", "at", "a", "an", "over", "during"}
 
+# A contrast and what it contrasts, up to the next comma: "rainfall, unlike humidity,
+# pushed it down", "unlike a close fit, this weak fit ...". The contrasted part makes no
+# statement, so the checks for wrong statements remove it before reading.
+CONTRAST_PHRASE = re.compile(
+    r"\b(?:unlike|rather than|as opposed to|instead of|different from|not the same as)\b[^,.;]*", re.IGNORECASE
+)
+
 # Words that make a sentence hypothetical or deny it in other words: "a good fit would be
 # needed", "whether rainfall leads to outbreaks is a separate question", "a causal reading
 # is unwarranted". A check for a wrong claim skips such a sentence (it may miss, never reject).
@@ -99,8 +106,7 @@ def years(text: str) -> set[str]:
 
 def periods(text: str) -> set[str]:
     """The chap periods in a text, with "April 2009" read as "2009-04"."""
-    text = _MONTH_YEAR.sub(lambda m: f"{m.group(2)}-{_MONTHS[m.group(1).lower()]:02d}", text)
-    return {p.upper() for p in _PERIOD.findall(text)}  # "2024-w03" is "2024-W03"
+    return {p.upper() for p in _PERIOD.findall(_month_years_as_periods(text))}  # "2024-w03" is "2024-W03"
 
 
 def forecast_steps(text: str) -> set[str]:
@@ -163,8 +169,10 @@ class Input:
             return False
         if not self.ordinals:
             text = _ORDINAL_PHRASE.sub(" ", text)  # "2nd most recent period" is another input
-        for other in self.longer:
-            text = _phrase(other).sub(" ", text)  # "mean temperature" is another input
+        if self.longer:
+            text = _month_years_as_periods(text)
+            for other in self.longer:
+                text = _loose_phrase(other).sub(" ", text)  # "mean temperature" is another input
         if self.number is not None and f"({self.number})" not in text:
             return False
         return (self.key_words <= words(text) and self.periods <= periods(text)
@@ -177,6 +185,21 @@ def _phrase(name: str) -> re.Pattern[str]:
     parts = [re.escape(p) for p in re.findall(r"\(\d+\)|[^\W_]+(?:-[^\W_]+)*", name)]
     return re.compile(r"(?<!\w)" + r"\W+".join(p + (r"s?" if p[-1].isalpha() else "") for p in parts) + r"(?!\w)",
                       re.IGNORECASE)
+
+
+def _loose_phrase(name: str) -> re.Pattern[str]:
+    """A longer name as a reply may word it: its words other than small words, in order,
+    with up to two other words between ("rainfall from 2009-04 to 2010-12" for "rainfall
+    in 2009-04 to 2010-12", "temperature in the most recent period" for "temperature,
+    most recent period")."""
+    parts = [p for p in re.findall(r"\(\d+\)|[^\W_]+(?:-[^\W_]+)*", name) if p.lower() not in _SMALL_WORDS]
+    pieces = [re.escape(p) + (r"s?" if p[-1].isalpha() else "") for p in parts]
+    return re.compile(r"(?<!\w)" + r"(?:\W+[^\W_]+){0,2}?\W+".join(pieces) + r"(?!\w)", re.IGNORECASE)
+
+
+def _month_years_as_periods(text: str) -> str:
+    """ "April 2009" -> "2009-04", as in ``periods``."""
+    return _MONTH_YEAR.sub(lambda m: f"{m.group(2)}-{_MONTHS[m.group(1).lower()]:02d}", text)
 
 
 def _contains(longer: str, name: str) -> bool:
