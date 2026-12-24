@@ -2,7 +2,7 @@
 
 import pytest
 
-from evals.report import main, summarise, to_markdown
+from evals.report import main, summarise, to_markdown, failed_replies
 
 
 def record(writer="a", audience="epidemiologist", status="ok", failed_steps=(), reply="R", repeat=1,
@@ -151,7 +151,8 @@ def test_a_new_report_replaces_the_last_one(tmp_path):
     (tmp_path / "replies.jsonl").write_text(json.dumps(record(input="laos_small")) + "\n")
     main([str(tmp_path)])
     main([str(tmp_path)])
-    assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["layer1_check.json", "layer1_check.md"]
+    assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == [
+        "layer1_check.json", "layer1_check.md", "layer1_failed_replies.md"]
 
 
 def test_rows_can_be_grouped_by_writer_and_input():
@@ -182,3 +183,26 @@ def test_distinct_replies_count_each_input_and_audience_as_its_own_case():
                for audience in ("epidemiologist", "decision_maker") for repeat in (1, 2)]
     rows = summarise(records, by=("writer", "input"))
     assert rows[("a", "small")]["distinct_replies_per_case"] == 1.0
+
+
+# ── the failed replies, to sort by hand ───────────────────────────────────────
+
+def test_each_distinct_failed_reply_is_listed_once_with_its_problems_and_text():
+    failed = dict(status="failed", failed_steps=["causal"], reply="SECRET REPLY")
+    text = failed_replies([
+        record(repeat=1, **failed) | {"problems": ["causal: a claim that an input causes outbreaks."]},
+        record(repeat=2, **failed) | {"problems": ["causal: a claim that an input causes outbreaks."]},
+        record(repeat=3),
+    ])
+    assert "# Failed replies (1 distinct)" in text
+    assert "repeats #1, #2" in text and "Failed steps: causal" in text
+    assert "- causal: a claim that an input causes outbreaks." in text and "SECRET REPLY" in text
+    assert "- [ ] check right" in text and "- [ ] check wrong (false failure)" in text
+
+
+def test_the_report_names_the_result_type(tmp_path):
+    import json
+
+    (tmp_path / "replies.jsonl").write_text(json.dumps(record(input="xai_minimalist") | {"result_type": "xai"}) + "\n")
+    main([str(tmp_path)])
+    assert "| Result type | xai |" in (tmp_path / "reports" / "layer1_check.md").read_text()

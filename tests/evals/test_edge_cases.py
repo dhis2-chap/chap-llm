@@ -5,7 +5,7 @@ import pytest
 from chap_llm.adapter.evaluation import load_evaluation
 from chap_llm.facts import build_evaluation_facts
 from evals.edge_cases import make_edge_cases
-from evals.inputs import INPUTS
+from evals.inputs import EVALUATION_FILES as INPUTS
 
 # What each case must show in the epidemiologist's facts (the audience with every fact).
 EXPECTED = {

@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from chap_llm.llm.client import EmptyReply, LLMError, ReplyCutOff
+from evals.inputs import INPUTS
+from evals.result_types import Input
 from evals.run import main, read_records, run
+from tests.check.xai.replies import GOOD
 from evals.writers import Writer, parse_writers, writer_config
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -97,9 +100,9 @@ def test_the_time_is_the_model_call_only_not_the_check(tmp_path, monkeypatch):
 
     real_check = evals.run.check_reply
 
-    def slow_check(*args):
+    def slow_check(*args, **kwargs):
         time.sleep(0.3)
-        return real_check(*args)
+        return real_check(*args, **kwargs)
 
     monkeypatch.setattr(evals.run, "check_reply", slow_check)
     record = run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))[0]
@@ -237,3 +240,50 @@ def test_a_claude_writer_needs_an_api_key_and_sends_no_temperature(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     config = writer_config(Writer("claude-sonnet-5-5", "claude"), temperature=0.0)
     assert config.temperature is None  # this Claude model rejects the parameter
+
+
+# ── result types ──────────────────────────────────────────────────────────────
+
+XAI_MINIMALIST = {"xai_minimalist": INPUTS["xai_minimalist"]}
+CAUSAL_DECISION_MAKER = json.dumps({"summary": "Rainfall causes outbreaks in Bokeo.", "sections": []})
+
+
+def test_an_xai_reply_is_checked_with_the_xai_steps_and_records_its_result_type(tmp_path):
+    good, causal = run_with(tmp_path, FakeClient([GOOD[("minimalist", "decision_maker")], CAUSAL_DECISION_MAKER]),
+                            inputs=XAI_MINIMALIST, repeats=2)
+    assert (good["result_type"], good["status"]) == ("xai", "ok")
+    assert causal["status"] == "failed" and "causal" in causal["failed_steps"]
+
+
+def test_an_evaluation_record_says_so(tmp_path):
+    assert run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))[0]["result_type"] == "evaluation"
+
+
+def test_one_run_takes_one_result_type(tmp_path):
+    with pytest.raises(ValueError, match="one result type"):
+        run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), inputs={**SMALL, **XAI_MINIMALIST})
+
+
+def test_an_old_evaluation_run_without_a_result_type_resumes_but_takes_no_xai(tmp_path):
+    (tmp_path / "settings.json").write_text(json.dumps({"temperature": 0.0, "constrained_json": False}))
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))  # no "other settings" stop
+    with pytest.raises(SystemExit, match="other settings"):
+        run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), inputs=XAI_MINIMALIST)
+
+
+def test_a_claude_writer_stops_when_one_file_of_an_xai_input_is_not_approved(tmp_path):
+    folder = tmp_path / "minimalist"
+    shutil.copytree(INPUTS["xai_minimalist"].path, folder)
+    (folder / "seed_4.json").write_text((folder / "seed_4.json").read_text() + " ")
+    item = Input("xai", folder, dataset=INPUTS["xai_minimalist"].dataset)
+    client = FakeClient([OK_DECISION_MAKER])
+    with pytest.raises(SystemExit, match="reads seed_4.json, which is not on the approved example list"):
+        run(tmp_path / "out", {"copy": item}, ["decision_maker"], [Writer("claude-sonnet-5-5", "claude")], 1,
+            make_client=lambda writer, audience: client)
+    assert client.calls == 0
+
+
+def test_the_inputs_must_be_of_the_chosen_result_type(capsys):
+    with pytest.raises(SystemExit):
+        main(["--writers", "phi4-mini", "--name", "x", "--result-type", "xai", "--inputs", "laos_small"])
+    assert "unknown input(s) for xai" in capsys.readouterr().err
