@@ -111,9 +111,9 @@ sequenceDiagram
 
 ```
 chap_llm/adapter/
-    evaluation.py    load_evaluation(nc_path) → EvaluationResult    ✅ done
+    evaluation.py    load_evaluation(nc_path) → EvaluationResult    done
     alarm.py         load_alarm(...)           → AlarmResult         (after evaluation slice)
-    xai.py           load_xai(results_dir, …)  → LimeResult          ✅ done (see "XAI (LIME)")
+    xai.py           load_xai(results_dir, …)  → LimeResult          done (see "XAI (LIME)")
                      segment_periods(dataset, location, inputs, settings) → per-input spans
 ```
 
