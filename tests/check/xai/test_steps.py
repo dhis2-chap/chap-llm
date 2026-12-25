@@ -681,6 +681,12 @@ def test_a_cause_in_the_model_is_not_a_causal_claim(text):
     "Rainfall raised the forecast, which leads to more dengue transmission.",
     "Temperature pushed the forecast down, and rainfall causes more cases.",
     "Rainfall raised the forecast, and also caused a higher number of cases.",
+    "Rainfall raised the forecast and rainfall causes outbreaks.",
+    "Rainfall raised the forecast, then rainfall causes outbreaks.",
+    "Rainfall raised the forecast, and rainfall causes illness.",
+    "Rainfall raised the forecast, and rainfall is a cause of fever.",
+    "Rainfall raised the forecast, and rainfall caused the rise in dengue.",
+    "Rainfall is high in Bokeo, which causes outbreaks.",
 ])
 def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
     assert check_causal(summary(text), MINI) != []
@@ -696,6 +702,9 @@ def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
     "Rainfall pushed the forecast up, though recent cases caused a larger share.",
     "Rainfall raised the forecast, and also caused most of the rise.",
     "Rainfall raised the forecast, which leads to a higher outbreak signal.",
+    "Rainfall raised the forecast, but cases in 2009-04 to 2010-12 caused most of the rise.",
+    "Rainfall raised the forecast, and lagged cases caused most of the rise.",
+    "The forecast rose, caused mainly by rainfall.",
 ])
 def test_a_cause_in_the_model_after_a_joining_word_is_not_a_causal_claim(text):
     assert check_causal(summary(text), MINI) == []
@@ -877,6 +886,8 @@ KNOWN_FALSE_FAILURES = {
         "causal", MINI, "The forecast went down, and this was due to few outbreaks in past years."),
     "forecast_named_after_the_cause": (
         "causal", MINI, "Rainfall caused most of the rise, and the forecast went up."),
+    "disease_word_pointing_back": (
+        "causal", MINI, "Rainfall raised the forecast, but recent dengue cases caused most of the rise."),
     "estimate_for_the_forecast": (
         "causal", MINI, "Rainfall raised the forecast, and in turn led to a higher dengue estimate for Bokeo."),
     "uncertainty_around_a_driver": (
