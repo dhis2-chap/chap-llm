@@ -71,14 +71,18 @@ The facts layer filters which facts are included per audience. The prompt templa
 
 ## Response contract
 
-Every LLM endpoint returns an `ExplanationResponse` (`chap_llm/contracts/response.py`; the model exists, nothing builds it yet):
+Every LLM endpoint returns an `ExplanationResponse` (`chap_llm/contracts/response.py`), built by `chap_llm.explain.explain(facts, audience, client, result_type=...)`, which runs prompt → LLM → output check:
 
 ```python
 class ExplanationResponse(BaseModel):
-    schema_version: Literal["0.1"]  # 0.1: caveats are a list of {code, text} written by code
+    schema_version: Literal["0.2"]  # 0.1: caveats are a list of {code, text} written by code
+                                   # 0.2: status, problems, failed_steps; explanation only when ok
     audience: Audience             # contracts/audience.py
     result_type: ResultType        # contracts/result_type.py: "evaluation", "xai" or "alarm"
-    explanation: dict              # structured JSON produced by the LLM (see Prompt section)
+    status: "ok" | "failed" | "llm_error"  # failed: the output check found problems
+    explanation: Optional[dict]    # structured JSON produced by the LLM (see Prompt section); None unless ok
+    problems: list[str]            # why it is not ok; never quotes the reply
+    failed_steps: list[str]        # the check steps that found a problem
     chart_data: Optional[dict]     # structured JSON for the frontend to render
     source_facts: dict             # the facts dict passed to the LLM — for audit and output check
 ```
@@ -397,7 +401,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [X] Provider-agnostic LLM client
 - [X] Output check (`check_reply`)
 - [X] Result type as a parameter: registries per result type, so XAI and alarm are added as new files
-- [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
+- [x] `ExplanationResponse` built and returned (`chap_llm/explain.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
 - [ ] `load_alarm()` + alarm facts + alarm prompt
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
