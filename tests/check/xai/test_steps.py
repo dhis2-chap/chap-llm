@@ -97,6 +97,12 @@ KNOWN_GAPS = {
     "general_rule": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. More rain means fewer cases."),
     # a causal claim with "drives", the word for the main drivers
     "drives_dengue": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Rainfall drives dengue."),
+    # a causal claim joined to a part about the forecast without a comma
+    "claim_without_a_comma": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too and rainfall causes outbreaks."),
+    # a part that points back to the forecast, with the disease in words not in the list
+    "share_of_fever_cases": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and flooding caused a larger share of fever cases."),
+    "illness_caused_by": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and illness caused by rainfall rose."),
+    "the_drop_caused_cases": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and the drop caused fewer cases in Bokeo."),
     # a number written as a word
     "number_in_words": ("multistep", "epidemiologist", "The other 11 inputs", "The other twelve inputs"),
 }
@@ -681,7 +687,6 @@ def test_a_cause_in_the_model_is_not_a_causal_claim(text):
     "Rainfall raised the forecast, which leads to more dengue transmission.",
     "Temperature pushed the forecast down, and rainfall causes more cases.",
     "Rainfall raised the forecast, and also caused a higher number of cases.",
-    "Rainfall raised the forecast and rainfall causes outbreaks.",
     "Rainfall raised the forecast, then rainfall causes outbreaks.",
     "Rainfall raised the forecast, and rainfall causes illness.",
     "Rainfall raised the forecast, and rainfall is a cause of fever.",
@@ -705,6 +710,10 @@ def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
     "Rainfall raised the forecast, but cases in 2009-04 to 2010-12 caused most of the rise.",
     "Rainfall raised the forecast, and lagged cases caused most of the rise.",
     "The forecast rose, caused mainly by rainfall.",
+    "Because of past dengue outbreaks and heavy rainfall, the model forecasts more cases.",
+    "Due to dengue outbreaks in 2009 and 2010, the forecast is high.",
+    "Rainfall caused both the rise and the fall of the forecast.",
+    "Recent cases caused so much of the forecast that rainfall mattered little.",
 ])
 def test_a_cause_in_the_model_after_a_joining_word_is_not_a_causal_claim(text):
     assert check_causal(summary(text), MINI) == []
@@ -888,6 +897,10 @@ KNOWN_FALSE_FAILURES = {
         "causal", MINI, "Rainfall caused most of the rise, and the forecast went up."),
     "disease_word_pointing_back": (
         "causal", MINI, "Rainfall raised the forecast, but recent dengue cases caused most of the rise."),
+    "this_for_the_change": (
+        "causal", MINI, "The forecast for Bokeo dropped, and lower rainfall caused this."),
+    "adjective_before_the_drop": (
+        "causal", MINI, "Temperature lowered the forecast, and rainfall caused the remaining drop."),
     "estimate_for_the_forecast": (
         "causal", MINI, "Rainfall raised the forecast, and in turn led to a higher dengue estimate for Bokeo."),
     "uncertainty_around_a_driver": (

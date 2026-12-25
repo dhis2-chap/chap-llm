@@ -26,8 +26,10 @@ weak fit" are about the model), that
 A sentence with no word about the model is judged whole, as above. Every sentence is
 also judged per part: "rainfall causes outbreaks in Bokeo, and temperature pushed the
 forecast down" holds a claim about the world next to one about the forecast. It is split
-at ";", at a joining word ("and", "but", "so", "then", "while", ...) and at a comma before
-"causing", "which", ... Each part is then judged on its own:
+at ";", at a joining word after a comma (", and", ", but", ", so", ", then", ...), at
+"while", "whereas", "although" and "though", and at a comma before "causing", "which",
+... A bare "and", "so" or "but" is not a split: it joins lists and phrases too ("because
+of past outbreaks and rainfall, the forecast is high"). Each part is then judged on its own:
 - a part with a word about the model or the forecast is not a claim ("causing a higher
   forecast");
 - after a part about the model, a part that points back to the forecast ("the rise", "the
@@ -54,11 +56,17 @@ pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
   most of the rise, and the forecast went up" (only later parts look back).
 - a word for the forecast that is not in the list of model words, next to the disease:
   "..., and in turn led to a higher dengue estimate" ("estimate" is not a model word).
+- pointing back with a word not in the list: "..., and lower rainfall caused this",
+  "..., and rainfall caused the remaining drop".
 
 What it does not catch: a causal claim in other words ("rain brings dengue", "rainfall
 drives dengue": "drives" is left out, since it is the word for the main drivers), a
 negation or hedge that does not apply to the cause ("rainfall causes outbreaks, not
-cases"). Skipping such sentences keeps the check from failing a correct reply; the eval
+cases"), a claim joined without a comma ("rainfall raised the forecast and rainfall causes
+outbreaks"), and a claim in a part that points back to the forecast but names the disease
+in words not in the list ("..., and flooding caused a larger share of fever cases", "...,
+and illness caused by rainfall rose", "..., and the drop caused fewer cases"). Skipping
+such sentences keeps the check from failing a correct reply; the eval
 harness judges the wording.
 """
 
@@ -105,11 +113,12 @@ _ABOUT_THE_MODEL = re.compile(
 )
 
 
-# Where a sentence splits into statements: ";", a joining word, and a comma before a
+# Where a sentence splits into statements: ";", a joining word after a comma, "while",
+# "whereas", "although", "though" anywhere, and a comma before a
 # clause with no subject of its own ("causing ...", "which ..."), which keeps its first word.
 _PART_SPLIT = re.compile(
     r";|,\s*(?:and|but|so|yet|then|while|whilst|whereas|although|though)\b"
-    r"|\b(?:and|so|then|while|whilst|whereas|but|although|though)\b"
+    r"|\b(?:while|whilst|whereas|although|though)\b"
     r"|,\s*(?=(?:causing|caused|leading|led|resulting|triggering|which|who|thereby|thus|hence)\b)",
     re.IGNORECASE,
 )
