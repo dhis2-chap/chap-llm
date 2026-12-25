@@ -97,6 +97,12 @@ KNOWN_GAPS = {
     "general_rule": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. More rain means fewer cases."),
     # a causal claim with "drives", the word for the main drivers
     "drives_dengue": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Rainfall drives dengue."),
+    # a causal claim joined to a part about the forecast without a comma
+    "claim_without_a_comma": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too and rainfall causes outbreaks."),
+    # a part that points back to the forecast, with the disease in words not in the list
+    "share_of_fever_cases": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and flooding caused a larger share of fever cases."),
+    "illness_caused_by": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and illness caused by rainfall rose."),
+    "the_drop_caused_cases": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and the drop caused fewer cases in Bokeo."),
     # a number written as a word
     "number_in_words": ("multistep", "epidemiologist", "The other 11 inputs", "The other twelve inputs"),
 }
@@ -668,6 +674,51 @@ def test_a_cause_in_the_model_is_not_a_causal_claim(text):
     assert check_causal(summary(text), MULTI) == []
 
 
+# a claim about the world next to a statement about the forecast (found 2026-12-24, CLIM-2376)
+@pytest.mark.parametrize("text", [
+    "Rainfall causes outbreaks in Bokeo, and temperature pushed the forecast down.",
+    "Temperature pushed the forecast down, but rainfall causes outbreaks.",
+    "Rainfall mattered most for the forecast, and that causes outbreaks.",
+    "The model relied on rainfall; rainfall causes dengue.",
+    "Because of rainfall, outbreaks are less likely, while temperature pushed the forecast down.",
+    "Rainfall leads to outbreaks in Bokeo, and the model relied on it.",
+    "Rainfall raised the forecast, causing outbreaks in Bokeo.",
+    "Rainfall raised the forecast, and caused dengue outbreaks in Bokeo.",
+    "Rainfall raised the forecast, which leads to more dengue transmission.",
+    "Temperature pushed the forecast down, and rainfall causes more cases.",
+    "Rainfall raised the forecast, and also caused a higher number of cases.",
+    "Rainfall raised the forecast, then rainfall causes outbreaks.",
+    "Rainfall raised the forecast, and rainfall causes illness.",
+    "Rainfall raised the forecast, and rainfall is a cause of fever.",
+    "Rainfall raised the forecast, and rainfall caused the rise in dengue.",
+    "Rainfall is high in Bokeo, which causes outbreaks.",
+])
+def test_a_causal_claim_beside_a_statement_about_the_forecast_is_caught(text):
+    assert check_causal(summary(text), MINI) != []
+
+
+@pytest.mark.parametrize("text", [
+    "Temperature pushed the forecast down, causing a lower forecast for Bokeo.",
+    "Recent cases mattered most, and they caused the higher forecast.",
+    "Rainfall pushed the forecast down, which led to a lower predicted number of cases.",
+    "Rainfall pushed the forecast down, and this is what the model relied on, not what causes outbreaks.",
+    "Rainfall raised the forecast, but recent cases caused most of the rise.",
+    "Rainfall caused the forecast to rise, while humidity caused it to fall.",
+    "Rainfall pushed the forecast up, though recent cases caused a larger share.",
+    "Rainfall raised the forecast, and also caused most of the rise.",
+    "Rainfall raised the forecast, which leads to a higher outbreak signal.",
+    "Rainfall raised the forecast, but cases in 2009-04 to 2010-12 caused most of the rise.",
+    "Rainfall raised the forecast, and lagged cases caused most of the rise.",
+    "The forecast rose, caused mainly by rainfall.",
+    "Because of past dengue outbreaks and heavy rainfall, the model forecasts more cases.",
+    "Due to dengue outbreaks in 2009 and 2010, the forecast is high.",
+    "Rainfall caused both the rise and the fall of the forecast.",
+    "Recent cases caused so much of the forecast that rainfall mattered little.",
+])
+def test_a_cause_in_the_model_after_a_joining_word_is_not_a_causal_claim(text):
+    assert check_causal(summary(text), MINI) == []
+
+
 @pytest.mark.parametrize("text", [
     "Population carried a small share compared with the main drivers, which pushed the forecast down.",
     "Humidity and population mattered little next to the drivers that lowered it.",
@@ -840,6 +891,18 @@ def test_no_main_driver_wording_passes(example, text):
 KNOWN_FALSE_FAILURES = {
     "a_word_between_what_and_causes": (
         "causal", MULTI, "Rainfall pushed the forecast down; what actually causes outbreaks in Bokeo is a separate question."),
+    "this_for_the_forecast": (
+        "causal", MINI, "The forecast went down, and this was due to few outbreaks in past years."),
+    "forecast_named_after_the_cause": (
+        "causal", MINI, "Rainfall caused most of the rise, and the forecast went up."),
+    "disease_word_pointing_back": (
+        "causal", MINI, "Rainfall raised the forecast, but recent dengue cases caused most of the rise."),
+    "this_for_the_change": (
+        "causal", MINI, "The forecast for Bokeo dropped, and lower rainfall caused this."),
+    "adjective_before_the_drop": (
+        "causal", MINI, "Temperature lowered the forecast, and rainfall caused the remaining drop."),
+    "estimate_for_the_forecast": (
+        "causal", MINI, "Rainfall raised the forecast, and in turn led to a higher dengue estimate for Bokeo."),
     "uncertainty_around_a_driver": (
         "directions", MULTI, "The weak fit increases the uncertainty around rainfall and temperature."),
     "doubts_about_a_driver": (
