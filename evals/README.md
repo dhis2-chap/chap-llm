@@ -59,8 +59,9 @@ A stopped run continues where it stopped: run the same command again. Calls that
 in an `error` are tried again, and the report counts only their last result. A half-written last
 line (the run was killed while writing) is dropped with a warning, and a last line without
 its newline gets one before the next record. One run folder takes
-one setting: resuming with another result type, `--temperature` or `--constrained-json` stops, so the
-report never mixes them (the settings are in `runs/<name>/settings.json`). Running on another
+one setting: resuming with another result type, `--temperature`, `--constrained-json` or a changed
+writer prompt stops, so the report never mixes them (the settings, with the writer prompt version,
+are in `runs/<name>/settings.json`; runs before 2026-12-26 have no prompt version). Running on another
 machine (for example a desktop for a medium model): run there, then copy the run folder
 back and run the report anywhere.
 

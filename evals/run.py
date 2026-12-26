@@ -6,13 +6,14 @@
 For every input x audience x writer x repeat it builds the prompt, calls the writer, runs
 the output check, and appends one JSON line to evals/runs/<name>/replies.jsonl. A
 stopped run continues where it stopped: what is already saved is not called again, and
-a run folder only takes one setting (result type, temperature, schema): resuming with
-others stops. Then run evals/report.py on the folder. See evals/README.md.
+a run folder only takes one setting (result type, temperature, schema, writer prompt):
+resuming with others stops. Then run evals/report.py on the folder. See evals/README.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import sys
@@ -28,6 +29,7 @@ from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.llm.client import EmptyReply, LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
 from chap_llm.llm.example_data import is_approved_example
 from chap_llm.prompt import build_prompt
+from chap_llm.prompt.builder import SYSTEM_PROMPTS
 from evals.inputs import APPROVED_LIST, RUNS, inputs_of
 from evals.result_types import RESULT_TYPES, Input, as_input, facts_for
 from evals.writers import Writer, parse_writers, writer_config
@@ -56,7 +58,8 @@ def run(
     result_type = one_result_type(inputs)
     require_approved_for_claude(inputs, writers)
     _require_same_settings(out_dir, {"result_type": result_type, "temperature": temperature,
-                                     "constrained_json": constrained_json})
+                                     "constrained_json": constrained_json,
+                                     "writer_prompt": writer_prompt_version(result_type)})
     hashes = {name: item.sha256() for name, item in inputs.items()}
     records, dropped = read_jsonl(out_dir / REPLIES)
     if dropped:  # rewrite without the broken line, so the next record starts on a new line
@@ -119,11 +122,21 @@ def end_with_newline(path: Path) -> None:
             f.write("\n")
 
 
+def writer_prompt_version(result_type: str) -> str:
+    """A short hash of the writers' system prompts for this result type, all audiences.
+    It is saved in settings.json, so one run folder holds one prompt version and the
+    overview shows which prompt a run used."""
+    text = "".join(SYSTEM_PROMPTS[(result_type, audience)] for audience in AUDIENCES)
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
 def _require_same_settings(out_dir: Path, settings: dict[str, Any]) -> None:
     """One run folder, one setting: otherwise the report mixes, say, temperature 0 and 0.7."""
     path = out_dir / SETTINGS
     if path.exists():
         saved = {"result_type": "evaluation", **json.loads(path.read_text())}  # runs before XAI have none
+        if "writer_prompt" not in saved:  # runs before 2026-12-26 did not record it
+            settings = {key: value for key, value in settings.items() if key != "writer_prompt"}
         if saved != settings:
             sys.exit(f"STOPPED: {out_dir} was made with other settings ({saved}). Use a new --name.")
         return
