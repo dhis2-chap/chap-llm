@@ -30,9 +30,9 @@ Rules:
 
 {OUTPUT_SCHEMA_HEADER}
 {{
-  "summary": "One or two plain sentences: which inputs the model leaned on for this forecast, and which way; if main_drivers is null or empty, say instead that the explanation cannot say which inputs mattered most.",
+  "summary": "One or two plain sentences: which inputs the model leaned on for this forecast, and which way; if main_drivers is empty, say instead that no input clearly drove this forecast; if it is null, that the explanation cannot say which inputs mattered most.",
   "sections": [
-    {{"heading": "What drove this forecast", "body": "Every main driver by its name, in the order given, and whether it pushed the forecast up or down; if main_drivers is null or empty, say instead that the explanation cannot say which inputs mattered most."}},
+    {{"heading": "What drove this forecast", "body": "Every main driver by its name, in the order given, and whether it pushed the forecast up or down; if main_drivers is empty, say instead that no input clearly drove this forecast; if it is null, that the explanation cannot say which inputs mattered most."}},
     {{"heading": "How sure we can be", "body": "How many runs were compared, and, if there are main drivers and more than one run, that every run agreed on them (otherwise do not say the runs agreed); the surrogate fit (good or weak) and its R²; only if n_unreliable is a number, how many inputs or periods had no reliable effect, and which."}},
     {{"heading": "What this does not show", "body": "That this is what the model relied on for this one forecast, not what causes outbreaks; only if there are main drivers, that it gives their directions, not their sizes; and only if the fit is weak, that the explanation is partial."}}
   ]

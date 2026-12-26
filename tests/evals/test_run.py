@@ -126,6 +126,9 @@ def test_resuming_with_other_settings_stops_before_any_call(tmp_path):
         with pytest.raises(SystemExit, match="other settings"):
             run(tmp_path, SMALL, ["decision_maker"], [Writer("fake")], 2,
                 make_client=lambda writer, audience: client, **settings)
+    with pytest.raises(SystemExit, match="other settings"):  # another result type
+        run(tmp_path, XAI_MINIMALIST, ["decision_maker"], [Writer("fake")], 1,
+            make_client=lambda writer, audience: client)
     assert client.calls == 0
     assert len(read_records(tmp_path)) == 1
 
@@ -281,11 +284,13 @@ def test_resuming_after_a_writer_prompt_changed_stops_before_any_call(tmp_path, 
     assert client.calls == 0
 
 
-def test_an_old_evaluation_run_without_a_result_type_resumes_but_takes_no_xai(tmp_path):
-    (tmp_path / "settings.json").write_text(json.dumps({"temperature": 0.0, "constrained_json": False}))
-    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))  # no "other settings" stop
-    with pytest.raises(SystemExit, match="other settings"):
-        run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), inputs=XAI_MINIMALIST)
+def test_an_old_run_without_a_writer_prompt_version_stops_before_any_call(tmp_path):
+    (tmp_path / "settings.json").write_text(json.dumps({"result_type": "xai", "temperature": 0.0,
+                                                        "constrained_json": False}))
+    client = FakeClient([OK_DECISION_MAKER])
+    with pytest.raises(SystemExit, match="no writer prompt version"):
+        run(tmp_path, XAI_MINIMALIST, ["decision_maker"], [Writer("fake")], 1, make_client=lambda writer, audience: client)
+    assert client.calls == 0
 
 
 def test_a_claude_writer_stops_when_one_file_of_an_xai_input_is_not_approved(tmp_path):

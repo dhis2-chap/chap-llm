@@ -67,13 +67,14 @@ def test_the_prompt_states_the_core_rules(audience):
 
 # The first XAI run (2026-12-25) found writers copying prompt text where it did not apply.
 COPY_ERROR_RULES = [
-    "null means not judged, never zero or none",
-    "If n_unreliable_inputs or n_unreliable is null, do not mention inputs without a reliable effect at all",
+    "A count (n_unreliable_inputs, n_unreliable) that is null means not judged, never zero or none",
+    "do not mention inputs without a reliable effect at all",
     "Do not say that the model relied on no input, or on several inputs",
     "Call the explanation partial only when surrogate_fit.status is weak, never for another reason",
     "Never call it full or complete",
     "Do not say whether the forecast is an increase or a decrease",
-    "if main_drivers is null or empty, say instead that the explanation cannot say which inputs mattered most",
+    "if main_drivers is empty, say instead that no input clearly drove this forecast",
+    "if it is null, that the explanation cannot say which inputs mattered most",
 ]
 
 
@@ -93,6 +94,7 @@ def test_the_prompt_holds_no_example_period(audience):
 def test_the_prompt_asks_for_partial_and_directions_only_when_they_apply(audience):
     text = flat(system(audience))
     assert "full or only partial" not in text
+    assert "null or empty" not in text  # an empty list was judged, null was not: never one wording for both
     for match in re.finditer(r"[^;]*explanation is (?:only )?partial", text):
         assert re.search(r"weak", match.group(0)), match.group(0)
     for match in re.finditer(r"[^;]*directions, not (?:their )?sizes", text):

@@ -47,8 +47,8 @@ COMMON_RULES = """\
   caveats say which): say that the explanation cannot say which inputs mattered most.
   Name no driver and give no direction, and do not say that the runs agreed. Do not
   say that the model relied on no input, or on several inputs.
-- null means not judged, never zero or none. If n_unreliable_inputs or n_unreliable
-  is null, do not mention inputs without a reliable effect at all.
+- A count (n_unreliable_inputs, n_unreliable) that is null means not judged, never
+  zero or none: do not mention inputs without a reliable effect at all.
 - Call the explanation partial only when surrogate_fit.status is weak, never for
   another reason. Never call it full or complete.
 - declared_by_model null means it is not known whether the model uses that input:

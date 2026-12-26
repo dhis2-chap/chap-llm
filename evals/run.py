@@ -134,9 +134,10 @@ def _require_same_settings(out_dir: Path, settings: dict[str, Any]) -> None:
     """One run folder, one setting: otherwise the report mixes, say, temperature 0 and 0.7."""
     path = out_dir / SETTINGS
     if path.exists():
-        saved = {"result_type": "evaluation", **json.loads(path.read_text())}  # runs before XAI have none
-        if "writer_prompt" not in saved:  # runs before 2026-12-26 did not record it
-            settings = {key: value for key, value in settings.items() if key != "writer_prompt"}
+        saved = json.loads(path.read_text())
+        if "writer_prompt" not in saved:  # runs before 2026-12-26: the prompt they used is unknown
+            sys.exit(f"STOPPED: {out_dir} has no writer prompt version, so new replies could mix two "
+                     "prompts. Use a new --name.")
         if saved != settings:
             sys.exit(f"STOPPED: {out_dir} was made with other settings ({saved}). Use a new --name.")
         return
