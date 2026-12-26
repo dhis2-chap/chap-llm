@@ -9,7 +9,8 @@ import pytest
 from chap_llm.llm.client import EmptyReply, LLMError, ReplyCutOff
 from evals.inputs import INPUTS
 from evals.result_types import Input
-from evals.run import main, read_records, run
+from chap_llm.prompt.builder import SYSTEM_PROMPTS
+from evals.run import main, read_records, run, writer_prompt_version
 from tests.check.xai.replies import GOOD
 from evals.writers import Writer, parse_writers, writer_config
 
@@ -262,6 +263,22 @@ def test_an_evaluation_record_says_so(tmp_path):
 def test_one_run_takes_one_result_type(tmp_path):
     with pytest.raises(ValueError, match="one result type"):
         run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), inputs={**SMALL, **XAI_MINIMALIST})
+
+
+def test_the_settings_record_the_writer_prompt_version(tmp_path):
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))
+    saved = json.loads((tmp_path / "settings.json").read_text())
+    assert saved["writer_prompt"] == writer_prompt_version("evaluation")
+    assert writer_prompt_version("evaluation") != writer_prompt_version("xai")
+
+
+def test_resuming_after_a_writer_prompt_changed_stops_before_any_call(tmp_path, monkeypatch):
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))
+    monkeypatch.setitem(SYSTEM_PROMPTS, ("evaluation", "epidemiologist"), "another prompt")
+    client = FakeClient([OK_DECISION_MAKER])
+    with pytest.raises(SystemExit, match="other settings"):
+        run(tmp_path, SMALL, ["decision_maker"], [Writer("fake")], 2, make_client=lambda writer, audience: client)
+    assert client.calls == 0
 
 
 def test_an_old_evaluation_run_without_a_result_type_resumes_but_takes_no_xai(tmp_path):
