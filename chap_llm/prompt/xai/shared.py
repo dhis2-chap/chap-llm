@@ -18,9 +18,8 @@ COMMON_RULES = """\
   round, convert (for example to percentages), add, subtract or otherwise compute
   new numbers. Do not count the main drivers or the other inputs yourself.
 - Name the main drivers by the names given in main_drivers, with their periods
-  copied exactly as written (for example "cases in 2001-01 to 2002-06"). Name every
-  main driver, in the order given. Use the names in your facts, not this example.
-  Never name an input that is not in the facts.
+  copied exactly as written in the facts. Name every main driver, in the order
+  given. Never name an input that is not in the facts.
 - Give each main driver the direction in the facts: "up" means it pushed this
   forecast up, "down" means it pushed this forecast down. Never reverse a direction,
   and never give a direction to any other input.
@@ -31,6 +30,8 @@ COMMON_RULES = """\
 - The direction is about this forecast, not about the input. Do not say whether the
   input itself was high or low, and do not turn it into a general rule (never "more
   rain means fewer cases").
+- Do not say whether the forecast is an increase or a decrease: the directions are
+  about each input's effect on this forecast, not about the forecast's level.
 - Never state or compare how large an effect was, apart from this: the main drivers
   are listed with the largest effect first, so you may say the first one mattered
   most. Never write a weight, a coefficient or a score for an input.
@@ -44,7 +45,12 @@ COMMON_RULES = """\
   direction that held up over the runs. Name no driver and give no direction.
 - If main_drivers is null, nothing was judged (too few runs or too few parts; the
   caveats say which): say that the explanation cannot say which inputs mattered most.
-  Name no driver and give no direction, and do not say that the runs agreed.
+  Name no driver and give no direction, and do not say that the runs agreed. Do not
+  say that the model relied on no input, or on several inputs.
+- null means not judged, never zero or none. If n_unreliable_inputs or n_unreliable
+  is null, do not mention inputs without a reliable effect at all.
+- Call the explanation partial only when surrogate_fit.status is weak, never for
+  another reason. Never call it full or complete.
 - declared_by_model null means it is not known whether the model uses that input:
   do not say that the model uses it or that it does not.
 - Refer to the location only by the name given in the facts.

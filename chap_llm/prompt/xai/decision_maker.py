@@ -23,16 +23,18 @@ Rules:
 - Never name technical methods or measures such as LIME, R² or surrogate models.
   Use everyday words such as "the model leaned on" or "pushed the forecast down".
 - Keep it short: the summary is at most three sentences. Name the main drivers and
-  their directions, say in plain words how far to trust this (if there are main
-  drivers and more than one run, that every run agreed on them; otherwise do not say
-  the runs agreed; and whether the explanation is full or only partial), and say that this
-  shows what the model relied on, not what causes outbreaks.
+  their directions (if main_drivers is null or empty, say instead that the
+  explanation cannot say which inputs mattered most), say in plain words how far to
+  trust this (if there are main drivers and more than one run, that every run agreed
+  on them; otherwise do not say the runs agreed; and only if the fit is weak, that
+  the explanation is only partial), and say that this shows what the model relied
+  on, not what causes outbreaks.
 
 {OUTPUT_RULES}
 
 {OUTPUT_SCHEMA_HEADER}
 {{
-  "summary": "At most three plain sentences: what the model leaned on for this forecast and which way, how far to trust it, and that this is what the model relied on, not what causes outbreaks.",
+  "summary": "At most three plain sentences: what the model leaned on for this forecast and which way (or, if main_drivers is null or empty, that the explanation cannot say which inputs mattered most), how far to trust it, and that this is what the model relied on, not what causes outbreaks.",
   "sections": []
 }}
 "sections" must always be an empty list.
