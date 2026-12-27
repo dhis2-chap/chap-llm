@@ -189,6 +189,7 @@ Caveats are written by code, not by the LLM (decision 2026-12-07). The facts lay
 
 - The same code and audience always give the same text. An empty list means no caveats apply.
 - The decision maker reply is a two-sentence summary, so code also writes how outbreaks were defined as its first caveat (code `alert_policy`, with the baseline years from the facts), and the output check does not ask the reply to state it. This sentence is computed, so it is not in `CAVEAT_TEXTS`, and it replaces `short_baseline` for that audience.
+- A code whose sentence tells something the LLM must not know goes in `facts["caveats_code_only"]` instead (first used for signals: `zero_threshold`). The reader gets its sentence, but `facts_for_llm` leaves the key out of the prompt. Anything else that sends facts to an LLM, such as the eval judge, must call `facts_for_llm` too.
 - Every code the facts layer can emit needs a sentence for every audience. A test enforces it.
 - The sentences for each result type are in their own module (`facts/evaluation/caveats.py`, `facts/xai/caveats.py`), registered in `CAVEAT_MODULES` in `facts/caveats.py`.
 - This replaces the earlier `caveats` string written by the LLM and the output check step that looked for words about each code. The shape of `caveats` changed from a string to a list, so `ExplanationResponse` starts at `schema_version` 0.1.
@@ -296,7 +297,7 @@ Explains one forecast for one place and period: did it raise a signal, at which 
 
 **Contract** (`contracts/signal.py`, factory `tests/factories_signal.py`): `SignalResult` holds the forecast (model, place, period, horizon, number of samples), where it comes from (`backtest` or `live`) and one `LevelResult` per level of the signal policy: the threshold rule (percentile, seasonal or C-SUM), the past years used, the threshold, the chance and the chance needed. `reached`, `level_reached` and `raised` follow chap-core's rule (`signal_service.raise_signals_for_prediction`). `raised` is `None` when no level has a threshold: not judged, which is not "no signal".
 
-- **The threshold never goes to the LLM.** It is a number of cases, and can equal one past year's reported count (the 75th percentile of five values is the fourth of them).
+- **The threshold never goes to the LLM.** It is a number of cases, and can equal one past year's reported count (the 75th percentile of five values is the fourth of them). That a threshold is 0 is a case count too, so `zero_threshold` goes in `caveats_code_only`.
 - **The outcome is not in the contract,** also for a backtest: the explanation must not know more than the forecast did.
 - The first version reads backtest `.nc` files, using only the cases reported before the forecast was made. Live signals from the REST API come later and fill the same contract.
 
@@ -307,14 +308,18 @@ Explains one forecast for one place and period: did it raise a signal, at which 
 | `result_type`, `audience`, `model` | as for XAI | all |
 | `forecast` | `{location, period, horizon}` | all |
 | `signal` | `{raised, level}`: `raised` is `true`, `false` or `None` (not judged); `level` is the level's name, `None` without a signal or when the policy has one level | all |
-| `chance` | `{percent, needed_percent, margin}` for the level the signal carries, or without a signal the judged level closest to being reached. `margin` is `"clearly_reached"`, `"just_reached"`, `"just_below"` or `"clearly_below"`: "just" means less than 10 percentage points from the chance needed. `None` when not judged | all |
+| `chance` | `{percent, needed_percent, margin}` for the level the signal carries, or without a signal the judged level closest to being reached. `margin` is `"clearly_reached"`, `"just_reached"`, `"just_below"` or `"clearly_below"`: "just" means close to the chance needed, see "Margin" below. `None` when not judged | all |
 | `levels` | every level as `{name, reached, percent, needed_percent, margin}`, only when the policy has more than one | epidemiologist |
-| `threshold_rule` | `{strategy, percentile or std_multiplier, baseline_years_requested, baseline_years_used}` for the level in `chance` (when not judged, the first level) | epidemiologist, district health officer (without `percentile` and `std_multiplier`) |
+| `threshold_rule` | `{strategy, percentile or std_multiplier, baseline_years_requested, baseline_years_used}` for the level in `chance` (when not judged, the first level) | all (`percentile` and `std_multiplier` only for the epidemiologist) |
 | `caveats` | caveat codes, below | all |
 
-Percentages are whole numbers, unless rounding would hide which side of the limit the chance is on (50 of 101 samples is 49.5%, not 50%); then they have one decimal, or more if one is not enough. The 10 points are about two standard errors of a chance near 50% from 100 samples. They are provisional (`TODO(expert group)`).
+Percentages are whole numbers, unless rounding would hide which side of the limit the chance is on (50 of 101 samples is 49.5%, not 50%); then they have one decimal, or more if one is not enough.
 
-Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested; for seasonal, fewer than 5), `zero_threshold` (the threshold is 0, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the 10 points).
+**Margin:** the chance is "just" reached or missed when it is less than 10 percentage points, or less than two standard errors if that is more, from the chance needed. The standard error is `sqrt(needed * (1 - needed) / n_samples)`. So with 100 samples and 50% needed the limit is 10 points, and with 10 samples 32 points. A distance of exactly the limit is "clearly" (allow for floating-point error: `0.6 - 0.5 < 0.1`). Both numbers are provisional (`TODO(expert group)`).
+
+**The threshold rule for the decision maker:** the reply is a two-sentence summary, so code writes how an outbreak was defined as the first caveat (code `threshold_rule`, from the facts key), as evaluation does with `alert_policy`. It replaces `short_baseline` for that audience, so it must carry that warning whenever `short_baseline` applies.
+
+Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years), `zero_threshold` (in `caveats_code_only`: the threshold is 0 or lower, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just").
 
 ## Decisions
 

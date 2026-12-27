@@ -19,14 +19,48 @@ explanation must not know more than the forecast did.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 # text that must not be empty: a missing value is None, never "" (CLAUDE.md)
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def _calendar(period: str) -> str:
+    """"W" or "S" for a week starting on Monday or Sunday, "" for a month."""
+    return period[5] if period[5].isalpha() else ""
+
+
+def _period_number(period: str) -> int:
+    """Numbers the periods of one calendar in time order, so the next period is always 1 more.
+    Raises ValueError for a week the year does not have. Week 1 is the week with 4 January."""
+    year, calendar = int(period[:4]), _calendar(period)
+    if not calendar:
+        return year * 12 + int(period[5:])
+    first_weekday = 0 if calendar == "W" else 6  # as in date.weekday()
+
+    def week_one(of_year: int) -> int:
+        fourth = date(of_year, 1, 4)
+        return fourth.toordinal() - (fourth.weekday() - first_weekday) % 7
+
+    week = int(period[6:])
+    start = week_one(year) + 7 * (week - 1)
+    if week < 1 or start >= week_one(year + 1):
+        raise ValueError(f"{year} has no week {week}.")
+    return start // 7
+
+
+def _exists(period: str) -> str:
+    _period_number(period)
+    return period
+
+
 # "2010-12", or "2024-W03" / "2024-S03" for a week starting on Monday / Sunday
-Period = Annotated[str, StringConstraints(pattern=r"^\d{4}-(0[1-9]|1[0-2]|[WS]\d{2})$")]
+Period = Annotated[
+    str, StringConstraints(pattern=r"^\d{4}-(0[1-9]|1[0-2]|[WS]\d{2})$"), AfterValidator(_exists)
+]
 Share = Annotated[float, Field(ge=0, le=1)]
 
 _STRICT = ConfigDict(allow_inf_nan=False, revalidate_instances="always", extra="forbid")
@@ -72,8 +106,10 @@ class LevelResult(BaseModel):
 
     name: Text
     rule: ThresholdRule
-    # past years with a reported value for this place and calendar month or week, within the
-    # years the rule looks at
+    # past years the threshold is computed from: within the years the rule looks at, those with
+    # a reported value for this place and calendar month or week. For C-SUM, only the years where
+    # the period before and after it have one too: chap-core drops the others (always the first
+    # year for January and the last for December).
     baseline_years_used: int = Field(ge=0)
     threshold: Optional[float] = None  # in cases; None if it could not be computed
     chance: Optional[Share] = None   # share of forecast samples above the threshold; None without one
@@ -124,11 +160,14 @@ class SignalResult(BaseModel):
         if len(set(names)) != len(names):
             raise ValueError(f"Each level needs its own name, got {names}.")
         if self.last_data_period is not None:
-            if self.last_data_period[5:6].isalpha() != self.period[5:6].isalpha():
-                raise ValueError(f"Periods mix months and weeks: {self.last_data_period}, {self.period}.")
-            # periods of one format compare as text in time order ("2009-04" < "2010-12")
-            if self.last_data_period >= self.period:
-                raise ValueError(f"The data ({self.last_data_period}) must end before the forecast period ({self.period}).")
+            if _calendar(self.last_data_period) != _calendar(self.period):
+                raise ValueError(f"Periods from different calendars: {self.last_data_period}, {self.period}.")
+            # more than horizon periods apart is fine: the last reports before a forecast can be missing
+            if _period_number(self.period) - _period_number(self.last_data_period) < self.horizon:
+                raise ValueError(
+                    f"The data ({self.last_data_period}) must end before the forecast starts "
+                    f"({self.period} is period {self.horizon} of it)."
+                )
         return self
 
     @property

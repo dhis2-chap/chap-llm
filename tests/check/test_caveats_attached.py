@@ -7,6 +7,7 @@ import pytest
 
 from chap_llm.check import check_reply
 from chap_llm.facts.caveats import CAVEAT_TEXTS, Caveat
+from chap_llm.prompt import build_prompt
 from tests.check.helpers import epidemiologist_sections
 
 DATA = Path(__file__).parent / "data"
@@ -50,6 +51,20 @@ def test_a_reply_that_still_writes_caveats_fails():
 def test_a_failed_reply_has_no_caveats():
     result = check_reply("not json", "epidemiologist", FACTS)
     assert result.status == "failed" and result.caveats == []
+
+
+def test_a_code_only_caveat_reaches_the_reader_but_not_the_llm():
+    facts = {**FACTS, "result_type": "evaluation", "caveats_code_only": ["short_baseline"]}
+    result = check_reply(good_reply(), "epidemiologist", facts)
+    assert [c.code for c in result.caveats] == ["backtest_only", "few_splits", "short_baseline"]
+    without = {key: value for key, value in facts.items() if key != "caveats_code_only"}
+    assert build_prompt(facts, "epidemiologist") == build_prompt(without, "epidemiologist")
+
+
+def test_a_bad_code_only_caveat_stops_the_run_before_the_llm_call():
+    facts = {**FACTS, "result_type": "evaluation", "caveats_code_only": ["no_such_code"]}
+    with pytest.raises(ValueError, match="no_such_code"):
+        build_prompt(facts, "epidemiologist")
 
 
 @pytest.mark.parametrize("codes", [["no_such_code"], "backtest_only", [{"code": "backtest_only"}]])

@@ -73,8 +73,12 @@ def test_a_bad_level_is_rejected(change, message):
     ({"levels": [make_level("a"), make_level("a")]}, "its own name"),
     ({"period": "201008"}, "match pattern"),
     ({"period": "2010-13"}, "match pattern"),
+    ({"period": "2024-W53"}, "2024 has no week 53"),
+    ({"period": "2024-W00"}, "2024 has no week 0"),
     ({"last_data_period": "2010-08"}, "must end before"),
-    ({"last_data_period": "2010-W20"}, "mix months and weeks"),
+    ({"last_data_period": "2010-07"}, "must end before"),  # the forecast starts in 2010-07 (horizon 2)
+    ({"last_data_period": "2010-W20"}, "different calendars"),
+    ({"period": "2024-W03", "last_data_period": "2023-S50"}, "different calendars"),
     ({"horizon": 0}, "greater than or equal to 1"),
     ({"location": ""}, "at least 1 character"),
     ({"observed_cases": 12}, "Extra inputs are not permitted"),
@@ -84,5 +88,15 @@ def test_a_bad_result_is_rejected(change, message):
         make_signal(**change)
 
 
-def test_weekly_periods_are_accepted():
-    assert make_signal(period="2024-W03", last_data_period="2023-W52").period == "2024-W03"
+@pytest.mark.parametrize("last_data_period, period, horizon", [
+    ("2009-12", "2010-01", 1),
+    ("2010-03", "2010-08", 2),     # the last reports before the forecast are missing
+    ("2023-W52", "2024-W03", 3),
+    ("2020-W53", "2021-W01", 1),   # 2020 has 53 weeks, from Monday or from Sunday
+    ("2020-S53", "2021-S01", 1),
+])
+def test_the_data_may_end_right_before_the_forecast_or_earlier(last_data_period, period, horizon):
+    make_signal(last_data_period=last_data_period, period=period, horizon=horizon)
+    if last_data_period != "2010-03":
+        with pytest.raises(ValidationError, match="must end before"):
+            make_signal(last_data_period=last_data_period, period=period, horizon=horizon + 1)
