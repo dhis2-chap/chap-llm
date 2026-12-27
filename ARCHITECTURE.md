@@ -77,7 +77,7 @@ Every LLM endpoint returns an `ExplanationResponse` (`chap_llm/contracts/respons
 class ExplanationResponse(BaseModel):
     schema_version: Literal["0.1"]  # 0.1: caveats are a list of {code, text} written by code
     audience: Audience             # contracts/audience.py
-    result_type: ResultType        # contracts/result_type.py: "evaluation", "xai" or "alarm"
+    result_type: ResultType        # contracts/result_type.py: "evaluation", "xai" or "signal"
     explanation: dict              # structured JSON produced by the LLM (see Prompt section)
     chart_data: Optional[dict]     # structured JSON for the frontend to render
     source_facts: dict             # the facts dict passed to the LLM — for audit and output check
@@ -112,7 +112,7 @@ sequenceDiagram
 ```
 chap_llm/adapter/
     evaluation.py    load_evaluation(nc_path) → EvaluationResult    done
-    alarm.py         load_alarm(...)           → AlarmResult         (after evaluation slice)
+    signal.py        load_signal(nc_path, …)   → SignalResult        (contract agreed, see "Signals")
     xai.py           load_xai(results_dir, …)  → LimeResult          done (see "XAI (LIME)")
                      segment_periods(dataset, location, inputs, settings) → per-input spans
 ```
@@ -237,7 +237,7 @@ The team's terms have one source: `terminology.yaml` in [dhis2-chap/user-stories
 
 ## Parallel work
 
-Evaluation, XAI and alarm can be built at the same time, each by its own person or agent.
+Evaluation, XAI and signals can be built at the same time, each by its own person or agent.
 
 - A new result type is added as new files only. A layer with one file per result type stays flat; a layer with several gets a folder per type. Shared code (registries, parsing, steps that work for any result type) stays at the layer root.
 - A lane owns `contracts/<type>.py`, `adapter/<type>.py`, `facts/<type>/` (facts, `terms.py`, `caveats.py`), `prompt/<type>/`, `check/<type>/`, and the same folders under `tests/`.
@@ -289,6 +289,32 @@ The 10% share, the test level 0.05 and whether to adjust it, the minimums of 5 f
 The LLM never sees chap-core's raw feature names or a coefficient.
 
 Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecast` (always), `not_causal` (always: the model's reliance, not a cause of outbreaks; the prompts also ask the reply to say it; the check does not require it, since this caveat says it. The same holds for the run count, a weak fit and no main driver: the check only rejects a reply that contradicts them, and never one that words them in a way it cannot read), `thresholds_unvalidated` (while `facts/xai/_thresholds.py` has `THRESHOLDS_VALIDATED = False`, as for the evaluation bands), `single_run` (one seed only: the direction cannot be tested, so no main driver is named), `too_few_runs` (more than one seed but fewer than 3: the same, the test is too weak), `too_few_features` (fewer than 5 features with weight: no main driver is named; like `single_run` and `too_few_runs`, it replaces `unreliable_inputs` and `no_main_driver`, since nothing was judged), `unreliable_inputs` (epidemiologist: when any feature is not a main driver; other audiences: when `n_unreliable_inputs` > 0), `no_main_driver` (when `main_drivers` is empty; the sentence says the explanation could not show a driver, not that the model has none), `weak_surrogate_fit` (when the fit is weak: main drivers are still named, because their direction holds over the seeds, but the caveat says the explanation is only partial, since the model also reacts to combinations of inputs a straight-line summary cannot show; the sentence does not mention main drivers, since there may be none), `unused_inputs_weighted` (when the model declares its inputs and one it does not list, matched by `input`, is a main driver; its unlisted target does not count, since that is not known; LIME gives every input some weight, so small weight on an unused input is normal and is not flagged), `declared_inputs_not_explained` (when the model declares an input that has no feature, or only zero weight, in the explanation). When the caller knows that the model reads its own case history, it lists the target in `features_used_by_model`; then the target counts as declared.
+
+## Signals
+
+Explains one forecast for one place and period: did it raise a signal, at which level, and how close was it? A forecast that raised no signal is explained too.
+
+**Contract** (`contracts/signal.py`, factory `tests/factories_signal.py`): `SignalResult` holds the forecast (model, place, period, horizon, number of samples), where it comes from (`backtest` or `live`) and one `LevelResult` per level of the signal policy: the threshold rule (percentile, seasonal or C-SUM), the past years used, the threshold, the chance and the chance needed. `reached`, `level_reached` and `raised` follow chap-core's rule (`signal_service.raise_signals_for_prediction`). `raised` is `None` when no level has a threshold: not judged, which is not "no signal".
+
+- **The threshold never goes to the LLM.** It is a number of cases, and can equal one past year's reported count (the 75th percentile of five values is the fourth of them).
+- **The outcome is not in the contract,** also for a backtest: the explanation must not know more than the forecast did.
+- The first version reads backtest `.nc` files, using only the cases reported before the forecast was made. Live signals from the REST API come later and fill the same contract.
+
+**Facts keys** (what `build_signal_facts(result, audience)` returns; the prompt and check are built against this list):
+
+| Key | Content | Audiences |
+| --- | --- | --- |
+| `result_type`, `audience`, `model` | as for XAI | all |
+| `forecast` | `{location, period, horizon}` | all |
+| `signal` | `{raised, level}`: `raised` is `true`, `false` or `None` (not judged); `level` is the level's name, `None` without a signal or when the policy has one level | all |
+| `chance` | `{percent, needed_percent, margin}` for the level the signal carries, or without a signal the judged level closest to being reached. `margin` is `"clearly_reached"`, `"just_reached"`, `"just_below"` or `"clearly_below"`: "just" means less than 10 percentage points from the chance needed. `None` when not judged | all |
+| `levels` | every level as `{name, reached, percent, needed_percent, margin}`, only when the policy has more than one | epidemiologist |
+| `threshold_rule` | `{strategy, percentile or std_multiplier, baseline_years_requested, baseline_years_used}` for the level in `chance` (when not judged, the first level) | epidemiologist, district health officer (without `percentile` and `std_multiplier`) |
+| `caveats` | caveat codes, below | all |
+
+Percentages are whole numbers, unless rounding would hide which side of the limit the chance is on (50 of 101 samples is 49.5%, not 50%); then they have one decimal, or more if one is not enough. The 10 points are about two standard errors of a chance near 50% from 100 samples. They are provisional (`TODO(expert group)`).
+
+Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested; for seasonal, fewer than 5), `zero_threshold` (the threshold is 0, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the 10 points).
 
 ## Decisions
 
@@ -396,9 +422,9 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [X] Prompt templates (all three audiences) — `chap_llm/prompt/`
 - [X] Provider-agnostic LLM client
 - [X] Output check (`check_reply`)
-- [X] Result type as a parameter: registries per result type, so XAI and alarm are added as new files
+- [X] Result type as a parameter: registries per result type, so XAI and signals are added as new files
 - [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
-- [ ] `load_alarm()` + alarm facts + alarm prompt
+- [ ] `load_signal()` + signal facts + signal prompt and check (contract: `contracts/signal.py`)
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
 - [X] `load_xai()`, XAI facts, prompts and check steps (adapter merged in #20; facts in #21; prompts and check in #22; integration in #23)
