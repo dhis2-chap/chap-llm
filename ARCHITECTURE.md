@@ -119,7 +119,7 @@ chap_llm/adapter/
 
 Both a CLI adapter (reads `.nc` files) and an API adapter (reads live `AlertPolicy` from chap-core REST API) share the same contracts. API adapter is deferred until the CLI slice works end to end.
 
-`load_evaluation()` steps: open and validate the `.nc` file → `calculate_metrics()` (global, per location, per horizon) → thresholds and alerts via `label_cells()` / `score()` with an in-memory `AlertLevel` → metadata → contract.
+`load_evaluation()` steps: open and validate the `.nc` file → `calculate_metrics()` (global, per location, per horizon) → thresholds and signals via `label_cells()` / `score()` with an in-memory `SignalLevel` → metadata → contract.
 
 Chap imports used:
 
@@ -127,7 +127,7 @@ Chap imports used:
 from chap_core.assessment.evaluation import Evaluation
 from chap_core.assessment.metrics import available_metrics, calculate_metrics
 from chap_core.assessment.outbreak_metrics.scoring import label_cells, score, binary_confusion
-from chap_core.database.alert_tables import AlertLevel
+from chap_core.database.signal_tables import SignalLevel
 from chap_core.assessment.thresholds.params import PercentileParams
 from chap_core.assessment.thresholds.percentile import filter_to_baseline
 ```
@@ -221,7 +221,7 @@ chap_llm/check/
 - `.nc` contents: `forecast` [location × time_period × horizon_distance × sample], `observed` [location × time_period], `historical_observed`
 - **Outbreak** = observed cases > threshold. Threshold: 75th percentile of same month over baseline window (default).
 - **Exceeds** = share of forecast samples above the threshold (a probability).
-- **Signal** (an alert in chap-core's code) = exceeds ≥ `exceedance_threshold` (0.5 default).
+- **Signal** = exceeds ≥ `alarm_threshold` (0.5 default; `exceedance_threshold` in chap-llm's contract, and in chap-core before v2.10.0).
 - **Short baseline:** `filter_to_baseline()` uses whatever years are available; silently truncates.
 - **`ratio_above_truth`** = share of samples above the observed value. 0.5 = unbiased.
 - **`crps_norm`** = CRPS / (max − min) of all observed values in the dataset. Not comparable per location.
@@ -232,7 +232,7 @@ chap_llm/check/
 The team's terms have one source: `terminology.yaml` in [dhis2-chap/user-stories](https://github.com/dhis2-chap/user-stories). chap-core keeps a synced copy (`chap_core.terminology`, updated by a daily sync pull request in chap-core), and chap-llm reads that copy. chap-llm never syncs the file itself. To change or add a term, open a pull request to user-stories.
 
 - **What the reader sees uses the terms.** Prompts, the glossary for the LLM and the caveat sentences say "signal" and "signal policy" (not alert), "the model" (not the system), "the 80% band" and "the 50% band" (not 10-90 and 25-75), and "years of past data" (baseline means a baseline model).
-- **Field names may follow chap-core's code**, where chap-core still says alert: `alert_policy`, `n_alerts`. If chap-core renames them (CLIM-1560), chap-llm follows.
+- **Some field names still say alert** (`alert_policy`, `n_alerts`, `exceedance_threshold`), from before chap-core renamed them in v2.10.0 (CLIM-1560). Renaming them changes the prompts, so it waits for a planned new eval baseline.
 - **`chap_llm/facts/<result type>/terms.py`** (`facts/evaluation/terms.py`, `facts/xai/terms.py`) maps every field in the facts and every caveat code to a term id, or to `None` when no team term applies. `facts/terms.py` collects these modules in `TERM_MODULES`. `tests/facts/test_terms.py` checks, for every registered result type, that every field and code has an entry, that every id is in `chap_core.terminology`, and that the prompts and caveat sentences use the terms and never a name the terms avoid.
 - Ids merged in user-stories but not yet synced to chap-core wait in `WAITING_FOR_CHAP_CORE_SYNC`. A test fails once they arrive, so the list is emptied.
 

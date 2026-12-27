@@ -339,7 +339,7 @@ wheels = [
 
 [[package]]
 name = "chap-core"
-version = "2.10.0.dev0"
+version = "2.11.0.dev0"
 source = { editable = "../chap-core" }
 dependencies = [
     { name = "alembic" },
