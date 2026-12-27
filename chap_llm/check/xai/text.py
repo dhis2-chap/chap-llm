@@ -88,6 +88,10 @@ HEDGE = re.compile(
     r"unproven|speculative|cannot)\b",
     re.IGNORECASE,
 )
+# The prompt's own "..., not what causes outbreaks" at the end of a sentence: it denies a
+# cause, not the rest of the sentence ("the explanation is full, and it shows what the model
+# relied on, not what causes outbreaks"). Removed before a sentence is tested for NEGATION.
+NOT_WHAT_CAUSES = re.compile(r",?\s*(?:and\s+)?not\s+what\s+caus\w*\b[^.;]*", re.IGNORECASE)
 NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|none)\b|n't\b", re.IGNORECASE)
 
 

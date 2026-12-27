@@ -76,6 +76,8 @@ CAUGHT = {
     "because_of_rainfall_outbreaks": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Because of rainfall, outbreaks are less likely.", "causal"),
     "r2_left_out": ("minimalist", "epidemiologist", ", with a median R² of 0.95", "", "certainty"),
     "fit_contradicted": ("multistep", "decision_maker", "but the explanation is only partial", "and it is a good fit", "certainty"),
+    # a general rule in the world: "more rain" is the input's level, which the facts do not give
+    "general_rule": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. More rain means fewer cases.", "directions"),
 }
 
 
@@ -93,8 +95,6 @@ KNOWN_GAPS = {
     "reversed_without_the_period": ("multistep", "district_health_officer", "Cases in 2009-04 to 2010-12 pushed the forecast up.", "Cases in 2009-04 to 2010-12 were a driver. Recent cases pushed the forecast down."),
     # a reversed direction in a clause with mixed direction words is skipped
     "reversed_with_mixed_words": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall increased the forecast, lowering the chance of none."),
-    # a general rule in the world, without a causal word
-    "general_rule": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. More rain means fewer cases."),
     # a causal claim with "drives", the word for the main drivers
     "drives_dengue": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed it down too. Rainfall drives dengue."),
     # a causal claim joined to a part about the forecast without a comma
@@ -919,3 +919,102 @@ KNOWN_FALSE_FAILURES = {
 def test_known_false_failures(case):
     step, facts, text = KNOWN_FALSE_FAILURES[case]
     assert xai_check_steps(summary(text), facts, "epidemiologist")[step] == []
+
+
+# ── the bigger eval, step 1 (2026-12-27): wrong sentences the writers wrote that passed ──
+# The wrong rows are from the XAI runs of 2026-12-25 and 2026-12-27 (FINDINGS §25, §26).
+
+# id: (facts, text)
+COMPLETENESS_CORRECT = {
+    "partial_with_a_weak_fit": (MULTI, "The fit is weak, so the explanation is only partial."),
+    "not_partial_with_a_good_fit": (MINI, "The fit is good, so the explanation is not partial."),
+    "partial_hypothetical": (MINI, "The fit is good; a weak fit would have meant the explanation is only partial."),
+    "not_a_full_explanation": (MULTI, "This is not a full explanation of the model."),
+    "not_full_beside_not_causal": (MINI, "The explanation is not full: it shows what the model relied on, not what causes outbreaks."),
+    "drivers_reliable": (MINI, "The direction of both main drivers is reliable: it held up in every run."),
+}
+# id: (facts, text)
+COMPLETENESS_WRONG = {
+    "partial_with_a_good_fit": (MINI, "The explanation is only partial because the fit is weak."),
+    "fit_only_partial": (MINI, "However, the fit is only partial due to unreliable inputs and unvalidated thresholds."),
+    "partial_for_another_reason": (MINI, "The explanation is partial due to the presence of unreliable inputs."),
+    "full": (MINI, "The explanation is full."),
+    "full_with_a_good_fit": (MINI, "The fit is good, so the explanation is full."),
+    "reliable": (MINI, "The explanation is reliable."),
+    "complete_explanation": (MULTI, "This gives a complete explanation of the forecast."),
+    # 14b, both runs: the prompt's "not what causes outbreaks" is not a negation of "full"
+    "full_beside_not_causal": (MINI, "The explanation is full, and it shows what the model relied on, not what causes outbreaks."),
+}
+
+
+@pytest.mark.parametrize("case", COMPLETENESS_CORRECT)
+def test_completeness_said_rightly_passes(case):
+    facts, text = COMPLETENESS_CORRECT[case]
+    assert [p for p in check_certainty(summary(text), facts, "decision_maker") if "R²" not in p] == []
+
+
+@pytest.mark.parametrize("case", COMPLETENESS_WRONG)
+def test_completeness_said_wrongly_is_caught(case):
+    facts, text = COMPLETENESS_WRONG[case]
+    assert check_certainty(summary(text), facts, "decision_maker") != []
+
+
+NAMED = "Temperature and rainfall pushed the forecast down. "
+# id: text after the drivers are named (MINI_DHO: temperature and rainfall, both down)
+NO_DRIVER_CLAIM_CORRECT = {
+    "no_other_input": "No other input clearly drove this forecast.",
+    "apart_from_these": "Apart from these, no input clearly drove the forecast.",
+    "besides_the_drivers": "No input besides temperature and rainfall clearly drove it.",
+    "cannot_say_sizes": "The explanation cannot say how large each effect was.",
+    "hypothetical": "If no input had qualified, no main driver would be named.",
+    # 7b, 2026-12-27: true when declared_by_model is null
+    "which_inputs_the_model_uses": "However, the explanation cannot say which inputs the model uses.",
+}
+NO_DRIVER_CLAIM_WRONG = {
+    "no_input_clearly_drove": "No input clearly drove this forecast, as judged by the runs.",
+    "cannot_say_which_inputs": "The explanation cannot say which inputs mattered most.",
+    "no_main_driver": "There is no main driver for this forecast.",
+    "could_not_show_any": "The explanation could not show that any input clearly drove this forecast.",
+}
+
+
+@pytest.mark.parametrize("case", NO_DRIVER_CLAIM_CORRECT)
+def test_room_for_the_drivers_passes(case):
+    assert check_drivers(summary(NAMED + NO_DRIVER_CLAIM_CORRECT[case]), MINI_DHO) == []
+
+
+@pytest.mark.parametrize("case", NO_DRIVER_CLAIM_WRONG)
+def test_no_driver_wording_with_drivers_is_caught(case):
+    problems = check_drivers(summary(NAMED + NO_DRIVER_CLAIM_WRONG[case]), MINI_DHO)
+    assert problems == ["The reply says no input clearly drove the forecast, but the facts name main drivers."]
+
+
+@pytest.mark.parametrize("example", ["no_driver", "not_judged"])
+def test_no_driver_wording_passes_when_there_is_none(example):
+    text = "No input clearly drove this forecast; the explanation cannot say which inputs mattered most."
+    assert check_drivers(summary(text), xai_facts(example, "decision_maker")) == []
+
+
+INPUT_LEVEL_CORRECT = {
+    "not_about_the_level": "This does not mean that more rain gives fewer cases.",
+    "whether_higher": "It does not say whether rainfall was higher or lower than usual.",
+    "lowered_the_forecast": "Rainfall and temperature lowered the forecast.",
+    "fewer_cases": "Rainfall pushed the forecast toward fewer cases.",
+    "more_weight": "The model gave more weight to temperature than to rainfall.",
+}
+INPUT_LEVEL_WRONG = {
+    "higher_rainfall": "The model leaned on higher rainfall and higher temperatures for this forecast.",
+    "lower_temperature": "Lower temperature pushed the forecast down.",
+    "more_rain": "More rain pushed the forecast down.",
+}
+
+
+@pytest.mark.parametrize("case", INPUT_LEVEL_CORRECT)
+def test_an_input_without_a_level_passes(case):
+    assert check_directions(summary(INPUT_LEVEL_CORRECT[case]), MINI_DHO) == []
+
+
+@pytest.mark.parametrize("case", INPUT_LEVEL_WRONG)
+def test_an_input_said_to_be_high_or_low_is_caught(case):
+    problems = check_directions(summary(INPUT_LEVEL_WRONG[case]), MINI_DHO)
+    assert any("said to be high or low" in p for p in problems), problems

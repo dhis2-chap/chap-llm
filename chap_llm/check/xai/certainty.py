@@ -7,6 +7,16 @@ contrasted fit ("unlike a close fit, this weak fit ...") or one it falls short o
 from a good fit").
 Only "fit" counts, not "match": "the runs were a close match" is about the runs.
 
+The reply must not misstate how complete the explanation is:
+- "partial" (the explanation, the fit or "it" is partial, a partial explanation, it only
+  partly captures ...) only with a weak fit: with a good fit nothing makes it partial;
+- never "full", "complete" or "reliable" for the explanation itself: the caveats written
+  by code always limit it (one forecast, provisional rules). "The drivers are reliable"
+  is not about the explanation and is left alone.
+A negated, hedged or contrasted sentence is skipped, as above ("not a full explanation",
+"a weak fit would have meant the explanation is only partial"); the prompt's own "..., not
+what causes outbreaks" does not make a sentence negated (``text.NOT_WHAT_CAUSES``).
+
 For the epidemiologist, the reply must give the R² (``surrogate_fit.r2``), when the facts
 have it: a number, so it is found with certainty.
 
@@ -23,7 +33,8 @@ pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
 - the opposite fit word said in general, not of this fit: "a good fit requires an R² near
   1", "rules out a poor fit", "compared with a weak fit in other models".
 
-What it does not catch: a fit described in other words ("the summary matched well").
+What it does not catch: a fit described in other words ("the summary matched well"), and
+completeness in other words ("tells the whole story", "covers everything").
 """
 
 from __future__ import annotations
@@ -34,13 +45,28 @@ from typing import Any
 
 from chap_llm.check.evaluation.numbers import numbers_in_text
 from chap_llm.check.parse import Explanation, text_fields
-from chap_llm.check.xai.text import CONTRAST_PHRASE, HEDGE, NEGATION, sentences
+from chap_llm.check.xai.text import CONTRAST_PHRASE, HEDGE, NEGATION, NOT_WHAT_CAUSES, sentences
 
 _GOOD_FIT = re.compile(r"\b(?:good|strong|close|excellent|high|tight)\s+fit\b", re.IGNORECASE)
 _WEAK_FIT = re.compile(r"\b(?:weak|poor|low|bad|loose)\s+fit\b", re.IGNORECASE)
 # "far from a good fit", "falls short of a good fit": a fit it is not
 _SHORT_OF = re.compile(
     r"\b(?:far from|short of|less than|below|anything but)\s+(?:(?:a|an|the)\s+)?\w+\s+fit\b", re.IGNORECASE
+)
+
+# "the explanation is only partial", "the fit is partial", "a partial explanation", "only partly captures"
+_PARTIAL = re.compile(
+    r"\b(?:explanation|fit|it|this)\s+(?:is|was)\s+(?:(?:only|therefore|thus|also|still|so)\s+)?partial(?:ly)?\b"
+    r"|\bpartial(?:ly)?\s+(?:explanation|picture|view)\b"
+    r"|\bonly\s+partly\s+(?:captures?|explains?|shows?)\b",
+    re.IGNORECASE,
+)
+# "the explanation is full", "a complete explanation", "the explanation is reliable"
+_WHOLE = re.compile(
+    r"\bexplanation\s+(?:is|was)\s+(?:(?:fully|completely|entirely|therefore|thus|also|so)\s+)?"
+    r"(?:full|complete|reliable|trustworthy)\b"
+    r"|\b(?:full|complete)\s+explanation\b",
+    re.IGNORECASE,
 )
 
 ASKS_FOR_R2 = {"epidemiologist"}
@@ -61,7 +87,13 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any], audience: s
 
     contradicting = _GOOD_FIT if status == "weak" else _WEAK_FIT if status == "good" else None
     stated = (_SHORT_OF.sub(" ", CONTRAST_PHRASE.sub(" ", s))
-              for s in every_sentence if not NEGATION.search(s) and not HEDGE.search(s))
+              for s in (NOT_WHAT_CAUSES.sub(" ", s) for s in every_sentence)
+              if not NEGATION.search(s) and not HEDGE.search(s))
+    stated = list(stated)
     if contradicting is not None and any(contradicting.search(s) for s in stated):
         problems.append(f"The reply describes the fit in a way that contradicts the facts (the fit is {status}).")
+    if status == "good" and any(_PARTIAL.search(s) for s in stated):
+        problems.append("The reply calls the explanation partial, but the fit is good.")
+    if any(_WHOLE.search(s) for s in stated):
+        problems.append("The reply calls the explanation full, complete or reliable; the caveats always limit it.")
     return problems

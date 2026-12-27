@@ -25,6 +25,11 @@ Both steps remove a contrast and what it contrasts before reading a clause
 (``text.CONTRAST_PHRASE``: "rainfall, unlike humidity, pushed it down" says nothing
 about humidity).
 
+- with main drivers, a sentence that says there are none: "no input clearly drove this
+  forecast", "there is no main driver", "the explanation cannot say which inputs mattered
+  most". Not when the sentence leaves room for the drivers ("no other input", "apart from
+  these, no input ...", "besides rainfall") or is hypothetical ("if no input had ...").
+
 With no main driver, the reply need not say so: the ``no_main_driver`` caveat, written by
 code, says it (see ``certainty.py`` for the requirements left to the caveats).
 
@@ -36,6 +41,12 @@ down by cases and pushed up by rainfall" is two statements):
   what moves the forecast ("population pushed it up", "pushed up by population"), so
   "rainfall pushed it down, and humidity carried little weight" and "for the population
   of Bokeo" are not.
+
+``check_directions`` also reports, for one sentence that is not negated or hedged, an input
+said to be high or low: "higher rainfall", "lower temperatures", "more rain". The facts give
+only the direction of the input's effect on this forecast, not its level, and "the model
+leaned on higher rainfall" reads as rainfall pushing the forecast up. Only for the input
+words in ``_INPUT_WORDS``: "fewer cases" can be about the forecast.
 
 The rule: the check may miss a problem, but must never reject a correct reply. Free text
 has endless wordings, so a missed wording goes to the list below and to the eval harness
@@ -59,7 +70,8 @@ pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
 
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,
-  or that uses mixed direction words ("higher rainfall lowered the forecast");
+  or that uses mixed direction words ("rainfall increased the forecast, lowering the chance
+  of none");
 - a driver named without its key words or its periods ("recent cases"), whose direction
   is then not checked;
 - a general rule ("more rain means fewer cases"): the prompt forbids it;
@@ -79,6 +91,7 @@ from chap_llm.check.xai.text import (
     CONTRAST_PHRASE,
     HEDGE,
     NEGATION,
+    NOT_WHAT_CAUSES,
     clauses,
     main_drivers,
     sentences,
@@ -177,6 +190,30 @@ _AND_NEW_STATEMENT = re.compile(rf",?\s+and\s+(?=(?:[^\W\d_]+\s+){{0,3}}{_MOVES}
 # the case history ("cases", "case counts")
 _CASES = re.compile(r"\bcases?\b", re.IGNORECASE)
 _THE_FORECAST = re.compile(r"\b(?:forecasts?|predictions?)\b", re.IGNORECASE)
+# The wording for no main driver: "no input clearly drove", "there is no main driver",
+# "cannot say which inputs mattered most". Not "no other input" (the lookahead), and not
+# "cannot say which inputs the model uses" (true when declared_by_model is null).
+_NO_DRIVER_CLAIM = re.compile(
+    r"\bno\s+(?:single\s+|one\s+|clear\s+)?(?:inputs?|drivers?|variables?|factors?)\b"
+    r"(?=[^.;]*\b(?:clearly|drove|driven|driving|mattered|stood out|qualif\w*)\b)"
+    r"|\bno\s+main\s+drivers?\b"
+    r"|\b(?:cannot|can\s?not|could\s+not|couldn't|can't|unable\s+to)\s+(?:say|tell|show|determine|identify|name)\s+"
+    r"(?:which|that\s+any|whether\s+any)\s+inputs?\b"
+    r"(?=[^.;]*\b(?:mattered|matter|matters|drove|driven|driving|clearly|stood out|important|qualif\w*)\b)",
+    re.IGNORECASE,
+)
+# The sentence leaves room for the main drivers, or is hypothetical.
+_ROOM_FOR_DRIVERS = re.compile(
+    r"\b(?:other|others|else|besides|apart|except|beyond|aside|remaining|rest|further|additional|if|would|might|unless)\b",
+    re.IGNORECASE,
+)
+# "higher rainfall", "lower temperatures", "more rain": the input's level, which the facts do not give
+_LEVEL_WORDS = (r"(?:higher|lower|more|less|heavier|lighter|warmer|cooler|colder|wetter|drier|"
+                r"increased|decreased|reduced|rising|falling)")
+_INPUT_LEVEL = re.compile(
+    rf"\b{_LEVEL_WORDS}\s+(?:" + "|".join(re.escape(w) for group in _INPUT_WORDS for w in sorted(group)) + r")s?\b",
+    re.IGNORECASE,
+)
 
 
 def _statements(clause: str) -> list[str]:
@@ -221,6 +258,10 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     for driver in drivers:
         if not any(driver.named_in(sentence) for sentence in every_sentence):
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
+
+    if drivers and any(_NO_DRIVER_CLAIM.search(s) and not _ROOM_FOR_DRIVERS.search(s)
+                       and not any(d.named_in(s) for d in drivers) for s in every_sentence):
+        problems.append("The reply says no input clearly drove the forecast, but the facts name main drivers.")
 
     known = words_in_facts(facts)
     no_driver = "main_drivers" in facts and not facts["main_drivers"]
@@ -267,6 +308,12 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
         if where.endswith(".heading"):
             continue
         reversed_found = unreliable_found = False
+        level = next((m.group(0) for s in (NOT_WHAT_CAUSES.sub(" ", s) for s in sentences(text))
+                      if not NEGATION.search(s) and not HEDGE.search(s)
+                      for m in [_INPUT_LEVEL.search(CONTRAST_PHRASE.sub(" ", s))] if m), None)
+        if level:
+            problems.append(f"{where}: an input is said to be high or low (\"{level}\"); the facts give only "
+                            "the direction of its effect on this forecast.")
         statements = (s for c in clauses(text) for s in _statements(CONTRAST_PHRASE.sub(" ", c)))
         for clause in statements:
             claimed = direction_in(clause)
