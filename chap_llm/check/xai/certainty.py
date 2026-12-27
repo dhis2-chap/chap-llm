@@ -56,16 +56,17 @@ _SHORT_OF = re.compile(
 
 # "the explanation is only partial", "the fit is partial", "a partial explanation", "only partly captures"
 _PARTIAL = re.compile(
-    r"\b(?:explanation|fit|it|this)\s+(?:is|was)\s+(?:(?:only|therefore|thus|also|still|so)\s+)?partial(?:ly)?\b"
-    r"|\bpartial(?:ly)?\s+(?:explanation|picture|view)\b"
-    r"|\bonly\s+partly\s+(?:captures?|explains?|shows?)\b",
+    r"\b(?:explanation|fit|it|this)\s+(?:is|was)\s+(?:(?:only|therefore|thus|also|still|so)\s+)?partial\b"
+    r"|\bpartial\s+(?:explanation|picture|view)\b"
+    r"|\b(?:explanation|fit)\s+(?:only\s+)?partly\s+(?:captures?|explains?|shows?)\b",
     re.IGNORECASE,
 )
-# "the explanation is full", "a complete explanation", "the explanation is reliable"
+# "the explanation is full", "this gives a complete explanation", "the explanation is reliable";
+# not "for a complete explanation of the method, see ...", which is not about this one
 _WHOLE = re.compile(
     r"\bexplanation\s+(?:is|was)\s+(?:(?:fully|completely|entirely|therefore|thus|also|so)\s+)?"
     r"(?:full|complete|reliable|trustworthy)\b"
-    r"|\b(?:full|complete)\s+explanation\b",
+    r"|\b(?:is|was|gives?|offers?|provides?)\s+(?:a\s+|the\s+)?(?:full|complete)\s+explanation\b",
     re.IGNORECASE,
 )
 

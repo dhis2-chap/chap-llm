@@ -28,7 +28,9 @@ about humidity).
 - with main drivers, a sentence that says there are none: "no input clearly drove this
   forecast", "there is no main driver", "the explanation cannot say which inputs mattered
   most". Not when the sentence leaves room for the drivers ("no other input", "apart from
-  these, no input ...", "besides rainfall") or is hypothetical ("if no input had ...").
+  these, no input ...", "besides rainfall", "no single input drove it on its own"), is
+  hypothetical ("if no input had ...") or is about one direction ("no main driver pushed
+  it up", true when every driver pushed it down).
 
 With no main driver, the reply need not say so: the ``no_main_driver`` caveat, written by
 code, says it (see ``certainty.py`` for the requirements left to the caveats).
@@ -204,14 +206,16 @@ _NO_DRIVER_CLAIM = re.compile(
 )
 # The sentence leaves room for the main drivers, or is hypothetical.
 _ROOM_FOR_DRIVERS = re.compile(
-    r"\b(?:other|others|else|besides|apart|except|beyond|aside|remaining|rest|further|additional|if|would|might|unless)\b",
+    r"\b(?:other|others|else|besides|apart|except|beyond|aside|remaining|rest|further|additional|if|would|might|unless|"
+    r"alone|own|together|combined)\b",
     re.IGNORECASE,
 )
 # "higher rainfall", "lower temperatures", "more rain": the input's level, which the facts do not give
 _LEVEL_WORDS = (r"(?:higher|lower|more|less|heavier|lighter|warmer|cooler|colder|wetter|drier|"
                 r"increased|decreased|reduced|rising|falling)")
 _INPUT_LEVEL = re.compile(
-    rf"\b{_LEVEL_WORDS}\s+(?:" + "|".join(re.escape(w) for group in _INPUT_WORDS for w in sorted(group)) + r")s?\b",
+    rf"\b{_LEVEL_WORDS}\s+(?:" + "|".join(re.escape(w) for group in _INPUT_WORDS for w in sorted(group)) + r")s?\b"
+    r"(?!['’]s\b)",  # not "reduced rainfall's reliability", where the word is a verb
     re.IGNORECASE,
 )
 
@@ -259,7 +263,7 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         if not any(driver.named_in(sentence) for sentence in every_sentence):
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
 
-    if drivers and any(_NO_DRIVER_CLAIM.search(s) and not _ROOM_FOR_DRIVERS.search(s)
+    if drivers and any(_NO_DRIVER_CLAIM.search(s) and not _ROOM_FOR_DRIVERS.search(s) and direction_in(s) is None
                        and not any(d.named_in(s) for d in drivers) for s in every_sentence):
         problems.append("The reply says no input clearly drove the forecast, but the facts name main drivers.")
 

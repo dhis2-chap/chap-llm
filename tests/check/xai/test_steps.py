@@ -932,6 +932,11 @@ COMPLETENESS_CORRECT = {
     "not_a_full_explanation": (MULTI, "This is not a full explanation of the model."),
     "not_full_beside_not_causal": (MINI, "The explanation is not full: it shows what the model relied on, not what causes outbreaks."),
     "drivers_reliable": (MINI, "The direction of both main drivers is reliable: it held up in every run."),
+    # PR #36 review: "partially" or "partly" about the forecast, and a complete explanation elsewhere
+    "partially_driven": (MINI, "The forecast went down, and it was partially driven by temperature."),
+    "this_is_partially_because": (MINI, "This is partially because recent cases pushed the forecast up."),
+    "input_only_partly_explains": (MINI, "Rainfall only partly explains the drop; temperature also pushed it down."),
+    "complete_explanation_elsewhere": (MINI, "For a complete explanation of the method, see the caveats below."),
 }
 # id: (facts, text)
 COMPLETENESS_WRONG = {
@@ -942,6 +947,7 @@ COMPLETENESS_WRONG = {
     "full_with_a_good_fit": (MINI, "The fit is good, so the explanation is full."),
     "reliable": (MINI, "The explanation is reliable."),
     "complete_explanation": (MULTI, "This gives a complete explanation of the forecast."),
+    "explanation_only_partly_captures": (MINI, "The explanation only partly captures what the model does."),
     # 14b, both runs: the prompt's "not what causes outbreaks" is not a negation of "full"
     "full_beside_not_causal": (MINI, "The explanation is full, and it shows what the model relied on, not what causes outbreaks."),
 }
@@ -969,12 +975,16 @@ NO_DRIVER_CLAIM_CORRECT = {
     "hypothetical": "If no input had qualified, no main driver would be named.",
     # 7b, 2026-12-27: true when declared_by_model is null
     "which_inputs_the_model_uses": "However, the explanation cannot say which inputs the model uses.",
+    # PR #36 review: about one direction, and about several drivers together
+    "none_pushed_it_up": "No main driver pushed the forecast up.",
+    "no_single_input_alone": "No single input drove the forecast on its own.",
 }
 NO_DRIVER_CLAIM_WRONG = {
     "no_input_clearly_drove": "No input clearly drove this forecast, as judged by the runs.",
     "cannot_say_which_inputs": "The explanation cannot say which inputs mattered most.",
     "no_main_driver": "There is no main driver for this forecast.",
     "could_not_show_any": "The explanation could not show that any input clearly drove this forecast.",
+    "neither_direction": "No input clearly drove the forecast up or down.",
 }
 
 
@@ -1001,6 +1011,9 @@ INPUT_LEVEL_CORRECT = {
     "lowered_the_forecast": "Rainfall and temperature lowered the forecast.",
     "fewer_cases": "Rainfall pushed the forecast toward fewer cases.",
     "more_weight": "The model gave more weight to temperature than to rainfall.",
+    # PR #36 review: a verb before an input, and the general rule denied
+    "verb_before_possessive": "The weak fit reduced rainfall's reliability.",
+    "general_rule_denied": "Higher rainfall is not what causes outbreaks.",
 }
 INPUT_LEVEL_WRONG = {
     "higher_rainfall": "The model leaned on higher rainfall and higher temperatures for this forecast.",

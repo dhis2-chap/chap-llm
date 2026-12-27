@@ -71,7 +71,7 @@ COPY_ERROR_RULES = [
     "do not mention inputs without a reliable effect at all",
     "Do not say that the model relied on no input, or on several inputs",
     "Call the explanation partial only when surrogate_fit.status is weak, never for another reason",
-    "Never call it full or complete",
+    "Never call it full, complete or reliable",
     "Do not say whether the forecast is an increase or a decrease",
     "if main_drivers is empty, say instead that no input clearly drove this forecast",
     "if it is null, that the explanation cannot say which inputs mattered most",
