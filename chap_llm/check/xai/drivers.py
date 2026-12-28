@@ -72,9 +72,11 @@ pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
   around rainfall", "raises doubts about rainfall", "confidence in rainfall is reduced";
 - "no input" or "no main driver" in a sentence about something else, read as saying there
   is no driver: "no main driver changed direction between runs", "no input qualified as
-  unreliable";
+  unreliable"; "no single input clearly drove it" with several drivers; room for the
+  drivers in words not listed ("no input outside these two");
 - an input level named only to say the facts do not give it, without a negation word:
-  "the explanation says nothing about higher or lower rainfall".
+  "the explanation says nothing about higher or lower rainfall"; a level word that is not
+  about the input's level ("more rainfall-driven", "less temperature data").
 
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,

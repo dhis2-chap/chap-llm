@@ -922,6 +922,15 @@ KNOWN_FALSE_FAILURES = {
         "certainty", MINI, "The surrogate fit was good (median R² 0.95). The caveats below give a full explanation of the limits."),
     "partial_picture_of_the_data": (
         "certainty", MINI, "The surrogate fit was good (median R² 0.95). The cases data give only a partial picture of reporting."),
+    # PR #36 third review
+    "no_single_input_with_two_drivers": (
+        "drivers", MINI, "Temperature and rainfall pushed the forecast down. No single input clearly drove this forecast."),
+    "no_input_outside_these_two": (
+        "drivers", MINI, "Temperature and rainfall pushed the forecast down. No input outside these two clearly drove it."),
+    "more_rainfall_driven": (
+        "directions", MINI, "The forecast was more rainfall-driven than temperature-driven."),
+    "less_temperature_data": (
+        "directions", MINI, "The model had less temperature data to go on."),
 }
 
 
