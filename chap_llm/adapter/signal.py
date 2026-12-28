@@ -1,11 +1,15 @@
 """Adapter: reads a chap backtest .nc file and returns SignalResult contracts.
 
-Judges each forecast as a live run would have: thresholds come from chap-core and use only the
-cases reported before the forecast was made. Nothing here reads what happened afterwards.
+Judges each forecast as chap-core's backtest scoring does (``label_cells``): thresholds come from
+chap-core and use only the cases reported before the forecast was made. Nothing here reads what
+happened afterwards. A live run can differ: it has the whole history, while a backtest file has
+the last years only (6 by default), and it counts a year as complete when the last months are
+there but blank.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Optional
@@ -31,6 +35,8 @@ from chap_llm.contracts.signal import (
     SignalResult,
     ThresholdRule,
 )
+
+logger = logging.getLogger(__name__)
 
 Cell = tuple[str, str, int]  # location, period as in the contract ("2010-08"), horizon
 
@@ -79,6 +85,27 @@ def _baseline(history: pd.DataFrame, params: ThresholdParams) -> pd.DataFrame:
         for location, previous, following in zip(rows["location"], rows["previous"], rows["next"])
     ]
     return rows[np.array(complete, dtype=bool)]
+
+
+def _first_missing_period(forecasts: pd.DataFrame) -> Optional[pd.Timestamp]:
+    """Start of the first period between two forecast windows that no forecast covers, if any.
+
+    After the first forecast, a file has the cases of the forecast periods only. A backtest that
+    moves further between forecasts than it forecasts ahead (stride > n_periods) leaves periods out.
+    """
+    starts = {_period_start(p): _period_start(p, back=-1) for p in forecasts["time_period"].unique()}
+    following = [after for after in starts.values() if after not in starts and after < max(starts)]
+    return pd.Timestamp(min(following)) if following else None
+
+
+def _needs_older_cases(history: pd.DataFrame, params: ThresholdParams) -> bool:
+    """Whether the rule looks further back than the first whole year in ``history``."""
+    requested = getattr(params, "baseline_years", None)
+    if requested is None:
+        return True
+    first = history.sort_values("start")["time_period"].head(1)
+    first_whole_year = extract_year(first)[0] + (season_column(first)[1][0] > 1)
+    return bool(last_complete_year(history) - requested + 1 < first_whole_year)
 
 
 def _judge_split(
@@ -141,7 +168,8 @@ def load_signals(
         period and horizon.
 
     Raises:
-        ValueError: If the file has no forecast for a cell, or the policy is not usable.
+        ValueError: If the file has no forecast for a cell, the policy is not usable, or the file
+            misses cases from between the forecasts.
     """
     if levels is None:
         if policy_name is not None:
@@ -184,6 +212,25 @@ def load_signals(
     periods_by_split: dict[pd.Timestamp, set[str]] = {}
     for _, period, horizon in cells:
         periods_by_split.setdefault(splits[period, horizon], set()).add(id_of[period])
+
+    missing = _first_missing_period(forecasts)
+    if missing is not None and any(split > missing for split in periods_by_split):
+        raise ValueError(
+            f"The file has no cases for the period starting {missing.date()}, between two forecasts, so later "
+            "forecasts cannot be judged. Run the backtest with a stride no larger than its number of forecast periods."
+        )
+    # chap eval stores a set number of periods before the first forecast. When they are all there,
+    # the dataset probably had older ones. The first forecast judged has the least history.
+    first_period = min(forecasts["time_period"].unique(), key=_period_start)
+    oldest_stored = _period_start(first_period, back=evaluation.metadata.historical_context_periods)
+    history = cases[cases["start"] < min(periods_by_split, default=pd.Timestamp.min)]
+    if not history.empty and history["start"].min() <= oldest_stored:
+        for level in levels:
+            if _needs_older_cases(history, level.threshold_params):
+                logger.warning(
+                    "Signal level %r may look further back than the history in the file, so its threshold can "
+                    "differ from Chap's. Run chap eval with more historical_context_years.", level.name
+                )
 
     judged, last_reported = {}, {}
     for split, period_ids in periods_by_split.items():
