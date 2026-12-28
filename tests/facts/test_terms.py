@@ -109,6 +109,8 @@ def _texts():
         for audience in AUDIENCES:  # then every audience, so a missing one fails here
             system_prompt, _ = build_prompt(sample_facts(audience), audience, result_type=result_type)
             yield f"{result_type} system prompt ({audience})", system_prompt
+            # signal prompts leave out the parts for other cases, so check the one with every part too
+            yield f"{result_type} system prompt, all parts ({audience})", SYSTEM_PROMPTS[(result_type, audience)]
     for result_type, module in CAVEAT_MODULES.items():
         for code, by_audience in module.CAVEAT_TEXTS.items():
             for audience, sentence in by_audience.items():
