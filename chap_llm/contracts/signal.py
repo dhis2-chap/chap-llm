@@ -35,21 +35,16 @@ def _calendar(period: str) -> str:
 
 def _period_number(period: str) -> int:
     """Numbers the periods of one calendar in time order, so the next period is always 1 more.
-    Raises ValueError for a week the year does not have. Week 1 is the week with 4 January."""
-    year, calendar = int(period[:4]), _calendar(period)
-    if not calendar:
+    Raises ValueError for a week the year does not have. Weeks are ISO weeks, also the ones that
+    start on a Sunday: chap-core gives those the number of the ISO week the Sunday is in."""
+    year = int(period[:4])
+    if not _calendar(period):
         return year * 12 + int(period[5:])
-    first_weekday = 0 if calendar == "W" else 6  # as in date.weekday()
-
-    def week_one(of_year: int) -> int:
-        fourth = date(of_year, 1, 4)
-        return fourth.toordinal() - (fourth.weekday() - first_weekday) % 7
-
     week = int(period[6:])
-    start = week_one(year) + 7 * (week - 1)
-    if week < 1 or start >= week_one(year + 1):
-        raise ValueError(f"{year} has no week {week}.")
-    return start // 7
+    try:
+        return date.fromisocalendar(year, week, 1).toordinal() // 7
+    except ValueError:
+        raise ValueError(f"{year} has no week {week}.") from None
 
 
 def _exists(period: str) -> str:

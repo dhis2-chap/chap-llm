@@ -311,7 +311,8 @@ Explains one forecast for one place and period: did it raise a signal, at which 
 | `chance` | `{percent, needed_percent, margin}` for the level the signal carries, or without a signal the judged level closest to being reached. `margin` is `"clearly_reached"`, `"just_reached"`, `"just_below"` or `"clearly_below"`: "just" means close to the chance needed, see "Margin" below. `None` when not judged | all |
 | `levels` | every level as `{name, reached, percent, needed_percent, margin}`, only when the policy has more than one | epidemiologist |
 | `threshold_rule` | `{strategy, percentile or std_multiplier, baseline_years_requested, baseline_years_used}` for the level in `chance` (when not judged, the first level) | all (`percentile` and `std_multiplier` only for the epidemiologist) |
-| `caveats` | caveat codes, below | all |
+| `caveats` | caveat codes, below, except `zero_threshold` | all |
+| `caveats_code_only` | `["zero_threshold"]` when it applies, else `[]`. Never in the prompt: the LLM must not know it | all |
 
 Percentages are whole numbers, unless rounding would hide which side of the limit the chance is on (50 of 101 samples is 49.5%, not 50%); then they have one decimal, or more if one is not enough.
 
@@ -319,7 +320,7 @@ Percentages are whole numbers, unless rounding would hide which side of the limi
 
 **The threshold rule for the decision maker:** the reply is a two-sentence summary, so code writes how an outbreak was defined as the first caveat (code `threshold_rule`, from the facts key), as evaluation does with `alert_policy`. It replaces `short_baseline` for that audience, so it must carry that warning whenever `short_baseline` applies.
 
-Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years), `zero_threshold` (in `caveats_code_only`: the threshold is 0 or lower, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just").
+Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years), `zero_threshold` (in `caveats_code_only`: the threshold is 0 or lower, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just"). `near_limit`, `short_baseline` and `zero_threshold` are about the level in `chance` only, the same level as `threshold_rule`.
 
 ## Decisions
 

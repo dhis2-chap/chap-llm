@@ -92,11 +92,33 @@ def test_a_bad_result_is_rejected(change, message):
     ("2009-12", "2010-01", 1),
     ("2010-03", "2010-08", 2),     # the last reports before the forecast are missing
     ("2023-W52", "2024-W03", 3),
-    ("2020-W53", "2021-W01", 1),   # 2020 has 53 weeks, from Monday or from Sunday
-    ("2020-S53", "2021-S01", 1),
 ])
 def test_the_data_may_end_right_before_the_forecast_or_earlier(last_data_period, period, horizon):
     make_signal(last_data_period=last_data_period, period=period, horizon=horizon)
     if last_data_period != "2010-03":
         with pytest.raises(ValidationError, match="must end before"):
             make_signal(last_data_period=last_data_period, period=period, horizon=horizon + 1)
+
+
+@pytest.mark.parametrize("calendar", ["W", "S"])
+def test_the_weeks_are_the_ones_chap_core_has(calendar):
+    from chap_core.exceptions import InvalidDateError
+    from chap_core.time_period import TimePeriod
+
+    def in_chap_core(period):
+        try:
+            return TimePeriod.parse(period) is not None
+        except InvalidDateError:
+            return False
+
+    def in_contract(**periods):
+        try:
+            return bool(make_signal(**periods))
+        except ValidationError:
+            return False
+
+    for year in range(2000, 2031):
+        week_53 = f"{year}-{calendar}53"
+        assert in_contract(period=week_53, last_data_period=None) == in_chap_core(week_53), week_53
+        ends = dict(last_data_period=week_53 if in_chap_core(week_53) else f"{year}-{calendar}52", period=f"{year + 1}-{calendar}01")
+        assert in_contract(**ends, horizon=1) and not in_contract(**ends, horizon=2), ends
