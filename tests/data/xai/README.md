@@ -9,6 +9,8 @@ Public example data only. Input for `tests/adapter/test_xai.py`. The rounded num
 | `multistep/seed_0..4.json` | LIME for `chapkit_simple_multistep_model`, Bokeo, horizon 1, seeds 0-4 |
 | `laos_subset.csv` | The data of the minimalist run, to compute its segment periods |
 | `lao_admin1_monthly_names_bokeo.csv` | The Bokeo rows of the multistep run's data, to compute its segment periods |
+| `synthetic_no_main_driver/seed_0..4.json` | **Synthetic**, from `minimalist/`: drivers judged, none qualifies |
+| `synthetic_too_few_features/seed_0..4.json` | **Synthetic**, from `minimalist/`: too few features with weight to judge |
 
 ## The seed files
 
@@ -53,5 +55,19 @@ run used (only the location's time periods matter).
   ```
   SHA-256 `04505b555b8d0d09bde22dbf185d981a214813b604d273969b2b6dbbafc55269`.
 
-Both hold observed case counts. That is fine for this public example data. Never add data
+## The synthetic folders
+
+Made by `scripts/make_synthetic_xai.py` from the `minimalist/` seed files, for eval cases no
+real run here gives (FINDINGS §26, bigger eval step 2). Only the coefficients change; each
+file has a `synthetic` key that says how. The output is the same on every run.
+
+- `synthetic_no_main_driver`: the sign of every coefficient in seeds 1 and 3 is flipped, so
+  no feature keeps one direction: an empty `main_drivers` and the `no_main_driver` caveat.
+- `synthetic_too_few_features`: every feature but the four largest in seed 0 is 0 in every
+  seed, so fewer than `MIN_FEATURES` have weight: `main_drivers` null and `too_few_features`.
+
+The R² and the other metrics are the real run's: they no longer describe these
+coefficients, and nothing tests them.
+
+Both CSVs hold observed case counts. That is fine for this public example data. Never add data
 from a real deployment here.

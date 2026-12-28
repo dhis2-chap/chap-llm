@@ -50,6 +50,10 @@ def test_records_from_before_xai_are_evaluation():
     ("xai_multistep", 5, True, "weak_surrogate_fit"),
     ("xai_multistep_1seed", 1, False, "single_run"),
     ("xai_multistep_2seeds", 2, False, "too_few_runs"),
+    ("xai_minimalist_undeclared_driver", 5, True, "unused_inputs_weighted"),
+    ("xai_minimalist_declared_not_covered", 5, True, "declared_inputs_not_explained"),
+    ("xai_synthetic_no_main_driver", 5, False, "no_main_driver"),
+    ("xai_synthetic_too_few_features", 5, False, "too_few_features"),
 ])
 def test_each_xai_input_gives_the_facts_it_is_there_for(name, n_seeds, has_drivers, caveat):
     facts = facts_for(XAI_INPUTS[name], "epidemiologist")
@@ -65,3 +69,15 @@ def test_the_judge_rules_explain_every_error_type(result_type):
     assert kind.error_types[-1] == "other"
     for error_type in kind.error_types:
         assert f'"{error_type}":' in kind.error_type_rules, error_type
+
+
+def test_judged_with_no_driver_is_an_empty_list_and_not_judged_is_null():
+    assert facts_for(XAI_INPUTS["xai_synthetic_no_main_driver"], "decision_maker")["main_drivers"] == []
+    assert facts_for(XAI_INPUTS["xai_synthetic_too_few_features"], "decision_maker")["main_drivers"] is None
+
+
+def test_the_declared_inputs_are_part_of_the_input_version():
+    plain = INPUTS["xai_minimalist"]
+    declared = INPUTS["xai_minimalist_undeclared_driver"]
+    assert plain.files() == declared.files()
+    assert len({plain.sha256(), declared.sha256(), INPUTS["xai_minimalist_declared_not_covered"].sha256()}) == 3

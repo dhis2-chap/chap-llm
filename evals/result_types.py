@@ -32,12 +32,18 @@ class Input:
     evaluation: ``path`` is an eval.nc file. xai: ``path`` is a folder of ``seed_<n>.json``
     files, ``dataset`` the CSV the LIME run used, and ``seeds`` the seeds to read (None =
     every seed file in the folder; a subset makes an edge case from the same real files).
+    ``features_used_by_model``: the inputs the model declares it uses, passed to
+    ``load_xai`` (the seed files cannot say this); None = not known, as in production today.
+    ``target``: the column the model forecasts, for seed files that do not record it (the
+    contract needs it with a declared list); None = read it from the seed files.
     """
 
     result_type: str
     path: Path
     dataset: Optional[Path] = None
     seeds: Optional[tuple[int, ...]] = None
+    features_used_by_model: Optional[tuple[str, ...]] = None
+    target: Optional[str] = None
 
     def files(self) -> list[Path]:
         """Every file the input reads. Each must be on the approved list before Claude
@@ -52,11 +58,17 @@ class Input:
 
     def sha256(self) -> str:
         """One file: its SHA-256, as before (so earlier runs still match). Several files:
-        the SHA-256 of their names and hashes, so a change to any of them is a new version."""
+        the SHA-256 of their names and hashes, so a change to any of them is a new version.
+        A declared input list and a target are part of the version too: the same files with
+        another declaration give other facts."""
         files = self.files()
-        if len(files) == 1:
+        if len(files) == 1 and self.features_used_by_model is None and self.target is None:
             return file_sha256(files[0])
         listing = "".join(f"{path.name} {file_sha256(path)}\n" for path in files)
+        if self.features_used_by_model is not None:
+            listing += f"features_used_by_model {sorted(self.features_used_by_model)}\n"
+        if self.target is not None:
+            listing += f"target {self.target}\n"
         return hashlib.sha256(listing.encode()).hexdigest()
 
 
@@ -83,7 +95,10 @@ def _evaluation_facts(item: Input, audience: str) -> dict[str, Any]:
 
 def _xai_facts(item: Input, audience: str) -> dict[str, Any]:
     seeds = list(item.seeds) if item.seeds is not None else None
-    return build_xai_facts(load_xai(item.path, seeds=seeds, dataset=item.dataset), audience)
+    declared = list(item.features_used_by_model) if item.features_used_by_model is not None else None
+    target = {} if item.target is None else {"target": item.target}
+    result = load_xai(item.path, seeds=seeds, dataset=item.dataset, features_used_by_model=declared, **target)
+    return build_xai_facts(result, audience)
 
 
 RESULT_TYPES: dict[str, ResultType] = {

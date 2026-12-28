@@ -41,7 +41,8 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
 
   The XAI inputs are LIME results for one forecast (Bokeo, 1 month ahead): a folder of
   seed files plus the CSV the run used (`tests/data/xai/README.md`). The edge cases read
-  fewer seeds of the same real files:
+  fewer seeds of the same real files, give them a declared input list, or are synthetic
+  copies (`scripts/make_synthetic_xai.py`):
 
   | Input | Forecast model (Chap) | What it shows |
   |---|---|---|
@@ -49,6 +50,10 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
   | `xai_multistep` | Simple Multistep | 5 seeds, weak fit, 3 main drivers |
   | `xai_multistep_1seed` | Simple Multistep | 1 seed: no main driver (`single_run`) |
   | `xai_multistep_2seeds` | Simple Multistep | 2 seeds: no main driver (`too_few_runs`) |
+  | `xai_minimalist_undeclared_driver` | `minimalist_example_uv` | declared inputs: temperature only, so rainfall is a main driver the model does not declare (`unused_inputs_weighted`) |
+  | `xai_minimalist_declared_not_covered` | `minimalist_example_uv` | declared inputs add humidity, which the explanation gives no weight (`declared_inputs_not_explained`) |
+  | `xai_synthetic_no_main_driver` | `minimalist_example_uv` | synthetic: drivers judged, none qualifies (empty list, `no_main_driver`) |
+  | `xai_synthetic_too_few_features` | `minimalist_example_uv` | synthetic: 4 features with weight, nothing judged (`too_few_features`) |
 - `--audiences`: default all three.
 - `--repeats`: replies per case (default 5).
 - `--temperature`: for local writers (default 0, the production setting). Claude rejects
