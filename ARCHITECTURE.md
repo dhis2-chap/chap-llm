@@ -301,6 +301,7 @@ Explains one forecast for one place and period: did it raise a signal, at which 
 - **The threshold never goes to the LLM.** It is a number of cases, and can equal one past year's reported count (the 75th percentile of five values is the fourth of them). That a threshold is 0 is a case count too, so `zero_threshold` goes in `caveats_code_only`.
 - **The outcome is not in the contract,** also for a backtest: the explanation must not know more than the forecast did.
 - The first version reads backtest `.nc` files, using only the cases reported before the forecast was made. Live signals from the REST API come later and fill the same contract.
+- **A backtest file does not hold all the history.** `chap eval` stores 6 years before the first forecast by default (`historical_context_years`), so a rule that looks further back (seasonal, or no number of years) can give another threshold than Chap; the adapter logs a warning. With a stride larger than the number of forecast periods, cases from between the forecasts are missing too; the adapter then refuses the later forecasts.
 
 **Facts keys** (what `build_signal_facts(result, audience)` returns; the prompt and check are built against this list):
 

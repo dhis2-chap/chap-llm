@@ -146,8 +146,9 @@ def test_a_forecast_the_file_does_not_have_raises(cell, message):
 
 # ── made-up files: gaps, short histories and weeks ─────────────────────────────
 
-def write_backtest(path, cases, targets):
-    """A backtest with one forecast, made just before ``targets[0]``. ``cases``: {location: {period: cases}}."""
+def write_backtest(path, cases, targets, context=0):
+    """A backtest with one forecast, made just before ``targets[0]``. ``cases``: {location: {period: cases}}.
+    ``context``: the number of periods of history the file has room for."""
     history = sorted({period for reported in cases.values() for period in reported})
     values = np.full((len(cases), len(targets), len(targets), 10), np.nan)
     for i in range(len(targets)):
@@ -165,7 +166,8 @@ def write_backtest(path, cases, targets):
             "location": list(cases), "time_period": targets, "sample": range(10),
             "horizon_distance": range(1, len(targets) + 1), "historical_time_period": history,
         },
-        attrs={"model_name": "made_up", "future_weather_provider": "climatology", "chap_version": "2.10.0"},
+        attrs={"model_name": "made_up", "future_weather_provider": "climatology", "chap_version": "2.10.0",
+               "historical_context_periods": context},
     ).to_netcdf(path)
     return path
 
@@ -231,3 +233,44 @@ def test_weeks(tmp_path, in_file, in_contract):
     assert [[level.baseline_years_used for level in r.levels] for r in (first, second)] == [[3, 2], [3, 3]]
     flags = reached_by_chap_core(*read(path), levels)
     assert [[level.reached for level in r.levels] for r in (first, second)] == [flags[k] for k in sorted(flags)]
+
+
+@pytest.mark.parametrize("params, first, context, warns", [
+    (percentile(), "2015-01", 72, False),            # 2016 to 2020 are all there
+    (percentile(years=6), "2015-01", 72, False),     # 2015 to 2020 too
+    (percentile(years=7), "2015-01", 72, True),
+    (c_sum(years=None), "2015-01", 72, True),
+    (seasonal(), "2015-01", 72, True),
+    (seasonal(), "2015-02", 72, False),              # there was room for more: this is all the history
+])
+def test_warns_when_the_file_may_have_too_little_history(tmp_path, caplog, params, first, context, warns):
+    cases = {"A": dict.fromkeys(months(first, "2020-12"), 1.0)}
+    path = write_backtest(tmp_path / "history.nc", cases, ["202101"], context)
+    load_signals(path, levels=[make_level(params)])
+    assert ("may look further back" in caplog.text) == warns
+
+
+def test_the_default_policy_does_not_warn_on_the_example_files(caplog):
+    for file in ("eval.nc", MULTISTEP):
+        load_signals(DATA / file)
+    assert caplog.text == ""
+
+
+def test_periods_missing_between_forecasts_raise(tmp_path):
+    """Stride 6 with 2 periods forecast: the cases of the 4 between are not in the file."""
+    targets = ["202001", "202002", "202007", "202008"]
+    values = np.full((1, 4, 2, 10), np.nan)
+    for period, horizon in ((0, 0), (1, 1), (2, 0), (3, 1)):
+        values[0, period, horizon] = np.arange(10.0)
+    path = write_backtest(tmp_path / "one.nc", {"A": dict.fromkeys(months("2014-01", "2019-12"), 1.0)}, targets)
+    with xr.open_dataset(path) as opened:
+        file = opened.load()
+    file = file.isel(horizon_distance=slice(2))
+    file["forecast"] = file["forecast"].copy(data=values)
+    file.to_netcdf(tmp_path / "stride.nc")
+
+    # the first forecast has all its history
+    assert load_signal(tmp_path / "stride.nc", "A", "2020-02", 2).last_data_period == "2019-12"
+    for cells in (None, [("A", "2020-07", 1)]):
+        with pytest.raises(ValueError, match="starting 2020-03-01, between two forecasts"):
+            load_signals(tmp_path / "stride.nc", cells)
