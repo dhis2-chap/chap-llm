@@ -16,6 +16,7 @@ APPROVED_LIST = DATA / "example_hashes.txt"
 RUNS = Path(__file__).resolve().parent / "runs"  # gitignored: replies hold location names
 
 _BOKEO = XAI / "lao_admin1_monthly_names_bokeo.csv"
+_SUBSET = XAI / "laos_subset.csv"
 
 INPUTS: dict[str, Input] = {
     "laos_small": Input("evaluation", DATA / "eval.nc"),  # 3 provinces, 2 splits, 1 horizon, no non-outbreaks
@@ -25,11 +26,20 @@ INPUTS: dict[str, Input] = {
     "lao_seasonal_median": Input("evaluation", DATA / "lao_seasonal_median_eval.nc"),  # built-in baseline
     "lao_simple_multistep": Input("evaluation", DATA / "lao_simple_multistep_eval.nc"),  # rainfall, mean temperature
     # LIME for one forecast (Bokeo, 1 month ahead), 5 seeds each:
-    "xai_minimalist": Input("xai", XAI / "minimalist", dataset=XAI / "laos_subset.csv"),  # good fit, 2 main drivers
+    "xai_minimalist": Input("xai", XAI / "minimalist", dataset=_SUBSET),  # good fit, 2 main drivers
     "xai_multistep": Input("xai", XAI / "multistep", dataset=_BOKEO),  # weak fit, 3 main drivers
     # Edge cases from the same real files with fewer seeds: no main driver is named.
     "xai_multistep_1seed": Input("xai", XAI / "multistep", dataset=_BOKEO, seeds=(0,)),  # single_run
     "xai_multistep_2seeds": Input("xai", XAI / "multistep", dataset=_BOKEO, seeds=(0, 1)),  # too_few_runs
+    # The real minimalist files with a declared input list (load_xai's features_used_by_model):
+    "xai_minimalist_undeclared_driver": Input(  # rainfall is a main driver the model does not declare
+        "xai", XAI / "minimalist", dataset=_SUBSET, features_used_by_model=("mean_temperature",), target="disease_cases"),
+    "xai_minimalist_declared_not_covered": Input(  # humidity is declared, but the explanation gives it no weight
+        "xai", XAI / "minimalist", dataset=_SUBSET,
+        features_used_by_model=("rainfall", "mean_temperature", "mean_relative_humidity"), target="disease_cases"),
+    # Synthetic, from the minimalist files (scripts/make_synthetic_xai.py):
+    "xai_synthetic_no_main_driver": Input("xai", XAI / "synthetic_no_main_driver", dataset=_SUBSET),  # empty list
+    "xai_synthetic_too_few_features": Input("xai", XAI / "synthetic_too_few_features", dataset=_SUBSET),
 }
 
 

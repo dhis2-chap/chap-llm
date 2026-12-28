@@ -1,0 +1,77 @@
+{
+  "model": "minimalist_example_uv",
+  "location": "Bokeo",
+  "horizon": 1,
+  "seed": 1,
+  "params": {
+    "granularity": 10,
+    "num_perturbations": 300,
+    "surrogate_name": "ridge",
+    "segmenter_name": "uniform",
+    "sampler_name": "background",
+    "weighter_name": "pairwise"
+  },
+  "seconds": 307.4,
+  "metrics": {
+    "r2": 0.9492856222482694,
+    "n_eff": 297.76070002390014,
+    "delta_eloss": 1597.1651292533181,
+    "auc_top_k": 1754.4056452861478,
+    "auc_bottom_k": 157.24051603282973
+  },
+  "coefficients": [
+    [
+      "mean_temperature",
+      -3.328008880595474
+    ],
+    [
+      "rainfall",
+      -2.601874570486371
+    ],
+    [
+      "disease_cases_lag_3",
+      0.26783917031843324
+    ],
+    [
+      "disease_cases_lag_8",
+      0.0
+    ],
+    [
+      "population",
+      0.0
+    ],
+    [
+      "disease_cases_lag_4",
+      0.0
+    ],
+    [
+      "disease_cases_lag_2",
+      0.0
+    ],
+    [
+      "disease_cases_lag_7",
+      0.0
+    ],
+    [
+      "disease_cases_lag_6",
+      0.0
+    ],
+    [
+      "disease_cases_lag_9",
+      0.0
+    ],
+    [
+      "disease_cases_lag_0",
+      0.0
+    ],
+    [
+      "disease_cases_lag_1",
+      0.0
+    ],
+    [
+      "disease_cases_lag_5",
+      0.12980746185786451
+    ]
+  ],
+  "synthetic": "From minimalist/seed_1.json; every coefficient except disease_cases_lag_3, disease_cases_lag_5, mean_temperature, rainfall is 0."
+}
