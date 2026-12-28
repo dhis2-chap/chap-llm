@@ -6,7 +6,7 @@ LLM-based building blocks that explain [Chap](https://chap.dhis2.org/) model res
 
 ## What it does
 
-Chap produces ML model evaluations, explainability results (LIME), and alarm events. `chap-llm` takes those outputs and generates natural-language explanations tailored to the reader's role and knowledge level.
+Chap produces ML model evaluations, explainability results (LIME), and signals (warnings about possible outbreaks). `chap-llm` takes those outputs and generates natural-language explanations tailored to the reader's role and knowledge level.
 
 **Pipeline:**
 

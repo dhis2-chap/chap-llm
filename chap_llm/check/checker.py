@@ -9,7 +9,7 @@ from chap_llm.check.evaluation.steps import evaluation_check_steps
 from chap_llm.check.parse import CheckResult, Explanation, parse_reply
 from chap_llm.check.xai.steps import xai_check_steps
 from chap_llm.contracts.result_type import ResultType, for_result_type
-from chap_llm.facts.caveats import build_caveats
+from chap_llm.facts.caveats import all_caveat_codes, build_caveats
 
 CheckSteps = Callable[[Explanation, dict[str, Any], str], dict[str, list[str]]]
 
@@ -29,7 +29,8 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any], *, result_type
     statuses, names and policy (see ``chap_llm/check/evaluation/steps.py``); for xai, see
     ``chap_llm/check/xai/steps.py``.
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
-    codes in ``facts["caveats"]`` (in the audience's wording) are attached to the result.
+    codes in ``facts["caveats"]`` and ``facts["caveats_code_only"]`` (in the audience's
+    wording) are attached to the result.
     Bad caveat codes in the facts are a bug and raise ValueError, whatever the reply is.
     A result type that is not built yet raises NotImplementedError. Facts that name a
     different result type raise ValueError, as in ``build_prompt``.
@@ -41,7 +42,7 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any], *, result_type
     run_steps = for_result_type(CHECK_STEPS, result_type, "check steps")
     if "result_type" in facts and facts["result_type"] != result_type:
         raise ValueError(f"Expected {result_type} facts, got {facts['result_type']!r}.")
-    caveats = build_caveats(facts.get("caveats", []), audience, facts, result_type=result_type)
+    caveats = build_caveats(all_caveat_codes(facts, result_type), audience, facts, result_type=result_type)
 
     result = parse_reply(reply, audience, result_type=result_type)
     if result.status == "failed":
