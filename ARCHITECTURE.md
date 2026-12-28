@@ -112,7 +112,7 @@ sequenceDiagram
 ```
 chap_llm/adapter/
     evaluation.py    load_evaluation(nc_path) → EvaluationResult    done
-    signal.py        load_signal(nc_path, …)   → SignalResult        (contract agreed, see "Signals")
+    signal.py        load_signal(nc_path, …)   → SignalResult        done (see "Signals"); load_signals(...) judges many forecasts at once
     xai.py           load_xai(results_dir, …)  → LimeResult          done (see "XAI (LIME)")
                      segment_periods(dataset, location, inputs, settings) → per-input spans
 ```
@@ -431,6 +431,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [X] Result type as a parameter: registries per result type, so XAI and signals are added as new files
 - [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
-- [ ] `load_signal()` + signal facts + signal prompt and check (contract: `contracts/signal.py`)
+- [X] `load_signal()` (contract: `contracts/signal.py`)
+- [ ] Signal facts, prompts and check steps
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
 - [X] `load_xai()`, XAI facts, prompts and check steps (adapter merged in #20; facts in #21; prompts and check in #22; integration in #23)
