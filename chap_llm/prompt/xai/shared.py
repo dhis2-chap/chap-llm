@@ -50,7 +50,7 @@ COMMON_RULES = """\
 - A count (n_unreliable_inputs, n_unreliable) that is null means not judged, never
   zero or none: do not mention inputs without a reliable effect at all.
 - Call the explanation partial only when surrogate_fit.status is weak, never for
-  another reason. Never call it full or complete.
+  another reason. Never call it full, complete or reliable.
 - declared_by_model null means it is not known whether the model uses that input:
   do not say that the model uses it or that it does not.
 - Refer to the location only by the name given in the facts.
