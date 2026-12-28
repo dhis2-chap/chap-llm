@@ -29,8 +29,9 @@ about humidity).
   forecast", "there is no main driver", "the explanation cannot say which inputs mattered
   most". Not when the sentence leaves room for the drivers ("no other input", "apart from
   these, no input ...", "besides rainfall", "no single input drove it on its own"), is
-  hypothetical ("if no input had ...") or is about one direction ("no main driver pushed
-  it up", true when every driver pushed it down).
+  hypothetical ("if no input had ...") or is about a direction no driver has ("no main
+  driver pushed it up", true when every driver pushed it down; "no input clearly drove it
+  down" is still caught when a driver pushed it down).
 
 With no main driver, the reply need not say so: the ``no_main_driver`` caveat, written by
 code, says it (see ``certainty.py`` for the requirements left to the caveats).
@@ -68,7 +69,12 @@ weak fit reduces how far rainfall can be trusted", "direction held up over the r
 Known false failures (correct replies still rejected; left to the eval run on real replies,
 pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
 - trust wording not in ``_ABOUT_TRUST`` read as a direction: "increases the uncertainty
-  around rainfall", "raises doubts about rainfall", "confidence in rainfall is reduced".
+  around rainfall", "raises doubts about rainfall", "confidence in rainfall is reduced";
+- "no input" or "no main driver" in a sentence about something else, read as saying there
+  is no driver: "no main driver changed direction between runs", "no input qualified as
+  unreliable";
+- an input level named only to say the facts do not give it, without a negation word:
+  "the explanation says nothing about higher or lower rainfall".
 
 What it does not catch:
 - a reversed direction in a clause that also names a driver with the other direction,
@@ -77,6 +83,8 @@ What it does not catch:
 - a driver named without its key words or its periods ("recent cases"), whose direction
   is then not checked;
 - a general rule ("more rain means fewer cases"): the prompt forbids it;
+- an input level before a possessive ("increased rainfall's effect"), skipped so that a
+  verb before one ("reduced rainfall's reliability") is not misread;
 - an invented input that is not on the short list ("soil moisture"), or that is not the
   subject of a moving verb ("the forecast rose with wind");
 - a reversed direction written with a phrasal verb not listed in ``_NOT_A_DIRECTION``,
@@ -207,7 +215,7 @@ _NO_DRIVER_CLAIM = re.compile(
 # The sentence leaves room for the main drivers, or is hypothetical.
 _ROOM_FOR_DRIVERS = re.compile(
     r"\b(?:other|others|else|besides|apart|except|beyond|aside|remaining|rest|further|additional|if|would|might|unless|"
-    r"alone|own|together|combined)\b",
+    r"alone|own)\b",
     re.IGNORECASE,
 )
 # "higher rainfall", "lower temperatures", "more rain": the input's level, which the facts do not give
@@ -263,7 +271,9 @@ def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
         if not any(driver.named_in(sentence) for sentence in every_sentence):
             problems.append(f"The reply does not name the main driver '{driver.name}' (with its period, if it has one).")
 
-    if drivers and any(_NO_DRIVER_CLAIM.search(s) and not _ROOM_FOR_DRIVERS.search(s) and direction_in(s) is None
+    directions = {d.direction for d in drivers}
+    if drivers and any(_NO_DRIVER_CLAIM.search(s) and not _ROOM_FOR_DRIVERS.search(s)
+                       and direction_in(s) in (None, *directions)
                        and not any(d.named_in(s) for d in drivers) for s in every_sentence):
         problems.append("The reply says no input clearly drove the forecast, but the facts name main drivers.")
 

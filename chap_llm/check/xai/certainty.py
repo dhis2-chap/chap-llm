@@ -31,7 +31,9 @@ response's ``source_facts.n_seeds`` for the frontend.
 Known false failures (correct replies still rejected; left to the eval run on real replies,
 pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
 - the opposite fit word said in general, not of this fit: "a good fit requires an R² near
-  1", "rules out a poor fit", "compared with a weak fit in other models".
+  1", "rules out a poor fit", "compared with a weak fit in other models";
+- "full explanation" or "partial picture" about something else: "the caveats below give
+  a full explanation of the limits", "the cases data give only a partial picture".
 
 What it does not catch: a fit described in other words ("the summary matched well"), and
 completeness in other words ("tells the whole story", "covers everything").
@@ -56,7 +58,8 @@ _SHORT_OF = re.compile(
 
 # "the explanation is only partial", "the fit is partial", "a partial explanation", "only partly captures"
 _PARTIAL = re.compile(
-    r"\b(?:explanation|fit|it|this)\s+(?:is|was)\s+(?:(?:only|therefore|thus|also|still|so)\s+)?partial\b"
+    r"\b(?:explanation|fit)\s+(?:is|was)\s+(?:(?:only|therefore|thus|also|still|so)\s+)?partial(?:ly)?\b"
+    r"|\b(?:it|this)\s+(?:is|was)\s+(?:(?:only|therefore|thus|also|still|so)\s+)?partial\b"
     r"|\bpartial\s+(?:explanation|picture|view)\b"
     r"|\b(?:explanation|fit)\s+(?:only\s+)?partly\s+(?:captures?|explains?|shows?)\b",
     re.IGNORECASE,

@@ -911,6 +911,17 @@ KNOWN_FALSE_FAILURES = {
         "certainty", MULTI, "The surrogate fit was weak, with a median R² of 0.17; a good fit requires an R² much closer to 1."),
     "a_poor_fit_ruled_out": (
         "certainty", MINI, "The surrogate fit was good (median R² 0.95), which rules out a poor fit as the reason."),
+    # PR #36 second review: wordings of the new checks, left to the eval run (docs/contributor/pr_review.md)
+    "no_main_driver_changed_direction": (
+        "drivers", MINI, "Temperature and rainfall pushed the forecast down. No main driver changed direction between runs."),
+    "no_input_qualified_as_unreliable": (
+        "drivers", MINI, "Temperature and rainfall pushed the forecast down. No input qualified as unreliable."),
+    "says_nothing_about_the_level": (
+        "directions", MINI, "The explanation says nothing about higher or lower rainfall."),
+    "full_explanation_of_something_else": (
+        "certainty", MINI, "The surrogate fit was good (median R² 0.95). The caveats below give a full explanation of the limits."),
+    "partial_picture_of_the_data": (
+        "certainty", MINI, "The surrogate fit was good (median R² 0.95). The cases data give only a partial picture of reporting."),
 }
 
 
@@ -948,6 +959,8 @@ COMPLETENESS_WRONG = {
     "reliable": (MINI, "The explanation is reliable."),
     "complete_explanation": (MULTI, "This gives a complete explanation of the forecast."),
     "explanation_only_partly_captures": (MINI, "The explanation only partly captures what the model does."),
+    # PR #36 second review: "partially" about the explanation itself
+    "explanation_partially_reliable": (MINI, "The explanation is partially reliable."),
     # 14b, both runs: the prompt's "not what causes outbreaks" is not a negation of "full"
     "full_beside_not_causal": (MINI, "The explanation is full, and it shows what the model relied on, not what causes outbreaks."),
 }
@@ -985,6 +998,9 @@ NO_DRIVER_CLAIM_WRONG = {
     "no_main_driver": "There is no main driver for this forecast.",
     "could_not_show_any": "The explanation could not show that any input clearly drove this forecast.",
     "neither_direction": "No input clearly drove the forecast up or down.",
+    # PR #36 second review: the direction the drivers have, and runs combined
+    "the_drivers_direction": "No input clearly drove this forecast down.",
+    "runs_combined": "No input clearly drove this forecast, judged across all runs combined.",
 }
 
 
