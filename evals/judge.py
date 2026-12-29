@@ -35,6 +35,7 @@ from typing import Any, Callable, ContextManager, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from chap_llm.check.parse import parse_reply
+from chap_llm.facts.caveats import facts_for_llm
 from chap_llm.llm.client import LLMClient, LLMError, OpenAICompatibleClient, ReplyCutOff
 from evals import header as h
 from evals.inputs import INPUTS
@@ -68,14 +69,16 @@ Rules:
 """
 
 
-def judge_system(result_type: str) -> str:
+def judge_system(result_type: str, facts: dict[str, Any] | None = None) -> str:
+    """The system prompt for these facts. Without facts: with every part of the glossary, for the prompt version."""
     kind = RESULT_TYPES[result_type]
+    glossary = kind.case_glossary(facts) if facts and kind.case_glossary else kind.fact_glossary
     return f"""\
 You check an explanation of {kind.subject} against the facts it was written from.
 The facts were computed by code and are correct. Find every statement in the explanation that the
 facts do not support.
 
-{kind.fact_glossary}
+{glossary}
 {judge_rules(result_type)}
 Return only JSON: {{"statements": [{{"field": ..., "statement": ..., "verdict": ..., "type": ...,
 "fact": ..., "explanation": ...}}]}}
@@ -127,11 +130,11 @@ def judge_schema(result_type: str) -> dict[str, Any]:
 
 def judge_messages(facts: dict[str, Any], explanation: dict[str, Any],
                    result_type: str = "evaluation") -> tuple[str, str]:
-    """The facts and the reply (summary and sections; caveats are written by code)."""
+    """The facts as the writer got them, and the reply (summary and sections; caveats are written by code)."""
     reply = {"summary": explanation.get("summary"), "sections": explanation.get("sections", [])}
-    user = ("Facts:\n" + json.dumps(facts, indent=2, ensure_ascii=False)
+    user = ("Facts:\n" + json.dumps(facts_for_llm(facts), indent=2, ensure_ascii=False)
             + "\n\nExplanation:\n" + json.dumps(reply, indent=2, ensure_ascii=False))
-    return judge_system(result_type), user
+    return judge_system(result_type, facts), user
 
 
 def prompt_version(system: str, user_example: str, schema: dict[str, Any]) -> str:

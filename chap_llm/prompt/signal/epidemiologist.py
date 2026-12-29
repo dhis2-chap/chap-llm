@@ -15,7 +15,7 @@ from chap_llm.prompt.signal.shared import (
 )
 
 
-def _glossary(case: Case) -> str:
+def epidemiologist_glossary(case: Case) -> str:
     """The fields only the epidemiologist's facts have."""
     return case.lines(
         ("levels", """\
@@ -90,7 +90,7 @@ not oversell.
 {TASK}
 
 {fact_glossary(case)}
-{_glossary(case)}
+{epidemiologist_glossary(case)}
 
 Rules:
 {common_rules(case)}

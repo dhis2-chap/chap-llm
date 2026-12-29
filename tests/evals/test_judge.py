@@ -13,7 +13,8 @@ from evals.judge import (
     prompt_version, summarise_judgements, write_judge_reports,
 )
 from chap_llm.prompt.xai.shared import FACT_GLOSSARY as XAI_GLOSSARY
-from evals.inputs import INPUTS as EVAL_INPUTS
+from evals.inputs import INPUTS as EVAL_INPUTS, inputs_of
+from evals.result_types import facts_for
 from evals.writers import Writer
 from tests.check.xai.replies import GOOD
 
@@ -361,3 +362,46 @@ def test_an_xai_reply_is_judged_against_xai_facts_with_the_xai_prompt(tmp_path):
     assert XAI_GLOSSARY in system and '"main_drivers"' in user
     full = write_judge_reports(tmp_path, Writer("claude-sonnet-5-5", "claude"), XAI_INPUT)[0].read_text()
     assert "| Result type | xai |" in full and "causal, driver, direction" in full
+
+
+# ── signals ───────────────────────────────────────────────────────────────────
+
+NO_REPLY = {"summary": "", "sections": []}
+
+
+@pytest.mark.parametrize("audience", ["epidemiologist", "district_health_officer", "decision_maker"])
+def test_the_judge_is_not_told_that_a_threshold_is_zero(audience):
+    """The writer did not know, so the judge must not judge its reply by it (and no LLM may see a case count)."""
+    facts = facts_for(EVAL_INPUTS["signal_short_history"], audience)
+    assert facts["caveats_code_only"] == ["zero_threshold"]
+    prompt = "".join(judge_messages(facts, NO_REPLY, "signal"))
+    assert "zero_threshold" not in prompt and "caveats_code_only" not in prompt
+
+
+@pytest.mark.parametrize("name, outcome", [("signal_clear", "true"), ("signal_clearly_none", "false"), ("signal_not_judged", "null")])
+def test_the_signal_judge_gets_only_the_glossary_for_this_forecast(name, outcome):
+    """Three outcomes side by side would contradict each other."""
+    system, _ = judge_messages(facts_for(EVAL_INPUTS[name], "decision_maker"), NO_REPLY, "signal")
+    assert [value for value in ("true", "false", "null") if f"raised is {value}" in system] == [outcome]
+    assert ("just_reached and just_below mean" in system) is (name != "signal_not_judged")
+
+
+def test_only_the_epidemiologists_judge_reads_about_the_levels():
+    item = EVAL_INPUTS["signal_lower_level"]
+    system = {audience: judge_messages(facts_for(item, audience), NO_REPLY, "signal")[0]
+              for audience in ("epidemiologist", "decision_maker")}
+    assert "- levels: every level" in system["epidemiologist"]
+    assert "- levels: every level" not in system["decision_maker"]
+
+
+def test_every_signal_input_has_one_judge_prompt_version(tmp_path):
+    """The glossary differs per forecast, but a report must count all of them together."""
+    inputs = {name: item for name, item in inputs_of("signal").items() if name in ("signal_clear", "signal_not_judged")}
+    records = [reply_record(input=name, input_sha256=item.sha256()) | {"result_type": "signal"} for name, item in inputs.items()]
+    write_replies(tmp_path, records)
+    client = FakeJudge([ONE_STATEMENT])
+    judge(tmp_path, inputs, Writer("claude-sonnet-5-5", "claude"), make_client=lambda writer: client)
+    judgements = read_judgements(tmp_path)
+    assert [j["status"] for j in judgements] == ["ok", "ok"] and client.seen[0][0] != client.seen[1][0]
+    assert {j["judge_prompt"] for j in judgements} == {judge_prompt_version("signal")}
+    assert len(current_judgements(judgements, Writer("claude-sonnet-5-5", "claude"))) == 2

@@ -18,6 +18,11 @@ RUNS = Path(__file__).resolve().parent / "runs"  # gitignored: replies hold loca
 _BOKEO = XAI / "lao_admin1_monthly_names_bokeo.csv"
 _SUBSET = XAI / "laos_subset.csv"
 
+
+def _signal(model: str, cell: tuple[str, str, int], policy: str = "default") -> Input:
+    return Input("signal", DATA / f"lao_{model}_eval.nc", cell=cell, policy=policy)
+
+
 INPUTS: dict[str, Input] = {
     "laos_small": Input("evaluation", DATA / "eval.nc"),  # 3 provinces, 2 splits, 1 horizon, no non-outbreaks
     # lao_large is the naive model; the name stays, because earlier runs are recorded under it.
@@ -47,6 +52,19 @@ INPUTS: dict[str, Input] = {
     "xai_multistep_savannakhet": Input("xai", XAI / "multistep_savannakhet"),  # weak fit, old cases up
     "xai_multistep_vientiane_capital": Input("xai", XAI / "multistep_vientiane_capital"),  # good fit, old cases up
     "xai_multistep_bokeo_h2": Input("xai", XAI / "multistep_bokeo_h2"),  # horizon 2, weak fit, 1 driver
+    # One forecast each, judged against a signal policy (evals/signal_policies.py):
+    "signal_clear": _signal("simple_multistep", ("Khammouane", "2010-07", 3)),
+    "signal_just": _signal("simple_multistep", ("Champasak", "2009-04", 3)),
+    "signal_just_missed": _signal("simple_multistep", ("Bolikhamsai", "2009-05", 3)),  # May, also a word of doubt
+    "signal_clearly_none": _signal("simple_multistep", ("Champasak", "2009-08", 1)),
+    "signal_all_samples": _signal("simple_multistep", ("Champasak", "2010-09", 1)),  # 100%
+    "signal_no_samples": _signal("simple_multistep", ("Xaignabouli", "2010-07", 3)),  # 0%
+    "signal_short_history": _signal("simple_multistep", ("Phongsaly", "2010-01", 2)),  # and a threshold of 0 cases
+    "signal_not_judged": _signal("simple_multistep", ("Savannakhet", "2010-01", 1), "c_sum_one_year"),
+    "signal_lower_level": _signal("naive", ("Luang Prabang", "2010-04", 2), "two_levels"),  # the higher one just missed
+    "signal_two_levels_none": _signal("simple_multistep", ("Luang Prabang", "2009-10", 2), "two_levels"),
+    "signal_seasonal": _signal("simple_multistep", ("Khammouane", "2010-04", 3), "seasonal"),
+    "signal_c_sum_january": _signal("simple_multistep", ("Houaphan", "2010-01", 1), "c_sum"),  # 4 of 5 years is all
 }
 
 

@@ -1,12 +1,14 @@
 """The per-result-type part of the eval harness (evals/result_types.py) and the XAI inputs."""
 
 import shutil
+from dataclasses import replace
 
 import pytest
 
 from chap_llm.llm.example_data import file_sha256
 from evals.inputs import INPUTS, inputs_of
 from evals.result_types import RESULT_TYPES, Input, as_input, facts_for, result_type_of
+from evals.signal_policies import POLICIES
 
 XAI_INPUTS = inputs_of("xai")
 
@@ -97,3 +99,60 @@ def test_the_declared_inputs_are_part_of_the_input_version():
     declared = INPUTS["xai_minimalist_undeclared_driver"]
     assert plain.files() == declared.files()
     assert len({plain.sha256(), declared.sha256(), INPUTS["xai_minimalist_declared_not_covered"].sha256()}) == 3
+
+
+# ── signals ───────────────────────────────────────────────────────────────────
+
+SIGNAL_INPUTS = inputs_of("signal")
+
+
+@pytest.mark.parametrize("name, raised, percent, margin, strategy, years, caveat", [
+    ("signal_clear", True, 78, "clearly_reached", "percentile", 5, None),
+    ("signal_just", True, 56, "just_reached", "percentile", 5, "near_limit"),
+    ("signal_just_missed", False, 42, "just_below", "percentile", 5, "near_limit"),
+    ("signal_clearly_none", False, 7, "clearly_below", "percentile", 5, None),
+    ("signal_all_samples", True, 100, "clearly_reached", "percentile", 5, None),
+    ("signal_no_samples", False, 0, "clearly_below", "percentile", 5, None),
+    ("signal_short_history", True, 72, "clearly_reached", "percentile", 4, "short_baseline"),
+    ("signal_not_judged", None, None, None, "c_sum", 0, "not_judged"),
+    ("signal_lower_level", True, 66, "clearly_reached", "percentile", 5, None),
+    ("signal_two_levels_none", False, 43, "just_below", "percentile", 5, "near_limit"),
+    ("signal_seasonal", True, 81, "clearly_reached", "seasonal", 7, None),
+    ("signal_c_sum_january", False, 47, "just_below", "c_sum", 4, "near_limit"),
+])
+def test_each_signal_input_gives_the_facts_it_is_there_for(name, raised, percent, margin, strategy, years, caveat):
+    facts = facts_for(SIGNAL_INPUTS[name], "epidemiologist")
+    chance = facts["chance"] or {"percent": None, "margin": None}
+    assert (facts["signal"]["raised"], chance["percent"], chance["margin"]) == (raised, percent, margin)
+    assert (facts["threshold_rule"]["strategy"], facts["threshold_rule"]["baseline_years_used"]) == (strategy, years)
+    if caveat:
+        assert caveat in facts["caveats"]
+    assert ("short_baseline" in facts["caveats"]) is (name == "signal_short_history")
+
+
+def test_every_signal_input_is_in_the_table_above_and_another_version():
+    assert len(SIGNAL_INPUTS) == 12
+    assert len({item.sha256() for item in SIGNAL_INPUTS.values()}) == 12
+
+
+@pytest.mark.parametrize("name, levels", [
+    ("signal_lower_level", [("warning", True, "clearly_reached"), ("outbreak", False, "just_below")]),
+    ("signal_two_levels_none", [("warning", False, "just_below"), ("outbreak", False, "clearly_below")]),
+])
+def test_the_inputs_with_two_levels(name, levels):
+    facts = facts_for(SIGNAL_INPUTS[name], "epidemiologist")
+    assert [(level["name"], level["reached"], level["margin"]) for level in facts["levels"]] == levels
+
+
+def test_the_forecast_and_the_policy_are_part_of_the_input_version(monkeypatch):
+    item = SIGNAL_INPUTS["signal_c_sum_january"]
+    before = item.sha256()
+    assert replace(item, cell=("Houaphan", "2010-01", 2)).sha256() != before
+    assert replace(item, policy="default").sha256() != before
+    monkeypatch.setitem(POLICIES, "c_sum", POLICIES["seasonal"])  # the same name, other content
+    assert item.sha256() != before
+
+
+def test_a_signal_input_needs_a_forecast_and_a_policy():
+    with pytest.raises(ValueError, match="needs a cell and a policy"):
+        facts_for(Input("signal", INPUTS["laos_small"].path), "epidemiologist")

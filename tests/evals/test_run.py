@@ -8,10 +8,11 @@ import pytest
 
 from chap_llm.llm.client import EmptyReply, LLMError, ReplyCutOff
 from evals.inputs import INPUTS
-from evals.result_types import Input
+from evals.result_types import Input, facts_for
 from chap_llm.prompt.builder import SYSTEM_PROMPTS
 from evals.run import main, read_records, run, writer_prompt_version
 from tests.check.xai.replies import GOOD
+from tests.test_signal_pipeline import correct_reply
 from evals.writers import Writer, parse_writers, writer_config
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -309,3 +310,13 @@ def test_the_inputs_must_be_of_the_chosen_result_type(capsys):
     with pytest.raises(SystemExit):
         main(["--writers", "phi4-mini", "--name", "x", "--result-type", "xai", "--inputs", "laos_small"])
     assert "unknown input(s) for xai" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["signal_clear", "signal_just_missed", "signal_not_judged", "signal_c_sum_january"])
+def test_a_signal_reply_is_checked_with_the_signal_steps(tmp_path, name):
+    inputs = {name: INPUTS[name]}
+    good = correct_reply(facts_for(INPUTS[name], "decision_maker"), "decision_maker")
+    record, = run_with(tmp_path / "good", FakeClient([good]), inputs=inputs)
+    assert (record["result_type"], record["status"], record["problems"]) == ("signal", "ok", [])
+    wrong = good.replace(INPUTS[name].cell[0], "Bokeo")
+    assert run_with(tmp_path / "wrong", FakeClient([wrong]), inputs=inputs)[0]["status"] == "failed"
