@@ -234,6 +234,11 @@ CORRECT_SENTENCES += [
     ("clear_signal", EPI, "The chance clearly reached the chance needed."),
     ("clearly_no_signal", EPI, "The chance clearly stayed below the chance needed."),
     ("just_signal", DHO, "The chance only just reached the chance needed, so the result is uncertain."),
+    ("just_no_signal", EPI, "The forecast raised no signal, with the chance of exceeding the outbreak threshold being just below the required level."),
+    ("not_judged", DHO, "The method the signal policy uses for an outbreak threshold is the percentile method, which needs cases from past years."),
+    ("clear_signal", DHO, "The forecast clearly shows that the chance was higher than the chance needed."),
+    ("clearly_no_signal", DHO, "It is clear that the chance stayed below the chance needed."),
+    ("just_no_signal", DHO, "The result is uncertain, so it is not clear that the chance would stay below the chance needed."),
 ]
 
 
@@ -561,6 +566,12 @@ WRONG_SENTENCES += [
     ("certainty", "clearly_no_signal", DM, "The chance of an outbreak is below normal."),
     ("signal", "two_levels_lower", EPI, "The monitor level was also not reached."),
     ("signal", "two_levels_no_signal", EPI, "The action level was also reached."),
+    ("margin", "just_no_signal", EPI, "The result is uncertain but clear that the chance stayed below the chance needed."),
+    ("margin", "just_no_signal", DHO, "The result is uncertain but clearly shows the chance was not high enough."),
+    ("margin", "just_signal", DHO, "It is clear that the chance reached the chance needed."),
+    ("certainty", "clearly_no_signal", DM, "The chance of cases being below the threshold is 4%."),
+    ("threshold_rule", "not_judged", DHO, "The outbreak threshold is the average of past cases."),
+    ("threshold_rule", "not_judged", DHO, "The outbreak threshold was set with the percentile method."),
     ("additions", "not_judged", EPI, "The other limitations are added separately in fixed wording, so do not list them here."),
     ("additions", "clear_signal", EPI, "The other limits are left out, so do not list them here."),
     ("additions", "clear_signal", EPI, "Say in plain words that a signal was raised."),

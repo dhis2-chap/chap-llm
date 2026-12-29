@@ -52,7 +52,7 @@ def case_of(facts: dict[str, Any]) -> Case:
     else:
         conditions |= _rule_conditions(rule, judged=chance is not None, short="short_baseline" in facts["caveats"])
     if chance is not None:
-        conditions.add("judged")
+        conditions |= {"judged", f"result:{chance['margin']}"}
         if chance.get("level") is not None:
             conditions.add("level_reached" if signal["raised"] else "level_not_reached")
     if levels:
@@ -100,6 +100,15 @@ Write in English."""
 
 OUTPUT_SCHEMA_HEADER = "Return exactly this JSON structure:"
 
+# How clear the result was, for the descriptions in the JSON structure. Full sentences, because
+# small models copy them: "how clear it was" gave "uncertain but clear" in a close case.
+RESULT_IN_WORDS = (
+    ("result:clearly_reached", "The chance was clearly above the chance needed."),
+    ("result:just_reached", "The chance was high enough, but the result is uncertain."),
+    ("result:just_below", "The chance was not high enough, but the result is uncertain."),
+    ("result:clearly_below", "The chance was clearly below the chance needed."),
+)
+
 TASK = """\
 You will receive a JSON object of facts that were computed and classified by code.
 Your job is only to phrase them. You do not calculate, compare or judge anything yourself."""
@@ -115,8 +124,8 @@ def common_rules(case: Case) -> str:
         ("signal", """\
 - Say in plain words that a signal was raised."""),
         ("level_reached", """\
-- Say at which level the signal was raised, using the name in signal.level. Name no other
-  level as the level of the signal."""),
+- Say at which level the signal was raised: the name in signal.level, followed by the word
+  level. Name no other level as the level of the signal."""),
         ("no_signal", """\
 - Say in plain words that no signal was raised."""),
         ("level_not_reached", """\

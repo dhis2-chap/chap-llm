@@ -66,6 +66,8 @@ _FAR = re.compile(
     # "a clear result", "the result is firm"
     rf"|\b{_CLEAR_RESULT}\s+(?:signal|result|warning|outcome|answer|decision)\b"
     rf"|\b(?:signal|result|warning|outcome|answer|decision)\s+(?:is|was)\s+(?:(?:very|quite|therefore|also)\s+)?{_CLEAR_RESULT}\b"
+    # "it is clear that the chance stayed below", "clearly shows the chance was not high enough"
+    r"|\bclear that (?:the|this) (?:chance|result)\b|\bclearly (?:show(?:s|ed|n|ing)?|indicat(?:es?|ed|ing))\s+(?:that\s+)?(?:the|a) (?:chance|result)\b"
     r"|\b(?:wide|large|good|huge|solid|big|clear|comfortable|considerable|substantial|significant) (?:margin|gap|difference)\b", re.IGNORECASE)
 _THE_RESULT = r"\b(?:result|outcome|decision|answer)\s+(?:is|was|remains?)\s+(?:(?:therefore|also|still|very|quite|somewhat|rather|however)\s+)*"
 _UNCERTAIN = re.compile(

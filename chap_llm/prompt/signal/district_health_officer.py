@@ -6,6 +6,7 @@ from chap_llm.prompt.signal.shared import (
     ALL_PARTS,
     OUTPUT_RULES,
     OUTPUT_SCHEMA_HEADER,
+    RESULT_IN_WORDS,
     TASK,
     Case,
     case_of,
@@ -21,14 +22,16 @@ _HOW_HIGH = "- Do not say how high the outbreak threshold is or what is added to
 def _prompt(case: Case) -> str:
     summary = case.sentence(
         "One or two plain sentences:",
-        ("signal", "that a signal was raised, for which place and period, and how clear it was that the chance reached the chance needed."),
-        ("no_signal", "that no signal was raised, for which place and period, and how clear it was that the chance stayed below the chance needed."),
+        ("signal", "that a signal was raised, for which place and period."),
+        ("no_signal", "that no signal was raised, for which place and period."),
+        *RESULT_IN_WORDS,
         ("not_judged", "that it could not be judged whether there is a signal, and for which place and period."),
     )
     shows = case.sentence(
         ("level_reached", "The level the signal was raised at."),
         ("level_not_reached", "The level the chance is about. It was not reached."),
-        ("judged", "The chance the model gives, the chance needed for a signal, and how clear the result was."),
+        ("judged", "The chance the model gives and the chance needed for a signal."),
+        *RESULT_IN_WORDS,
         ("signal", "A signal is a warning, not a confirmed outbreak."),
         ("no_signal", "An outbreak can still happen without a signal."),
         ("not_judged", "No outbreak threshold could be computed, so nothing was judged. This says nothing about the risk of an outbreak."),
