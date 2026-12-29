@@ -217,6 +217,18 @@ CORRECT_SENTENCES = [
 ]
 
 
+# From the first run (2026-12-29): correct wordings of qwen2.5 14B and 32B that were rejected.
+CORRECT_SENTENCES += [
+    ("two_levels_no_signal", EPI, "The model gave a 47% chance of reaching the monitor level, which is below the 50% needed for a signal."),
+    ("two_levels_no_signal", DHO, "The chance of reaching the monitor level is 47%, while a signal requires a 50% chance."),
+    ("two_levels_no_signal", DHO, "The forecast shows that the chance of reaching the monitor level was not high enough."),
+    ("two_levels_no_signal", DM, "The model predicted a 47% chance of reaching the monitor level, which is just below the 50% needed for a signal."),
+    ("clearly_no_signal", EPI, "The chance of exceeding the outbreak threshold was clearly below the required level."),
+    ("zero_chance", EPI, "The chance of an outbreak was clearly below the chance needed."),
+    ("clearly_no_signal", DHO, "The chance of cases going above the outbreak threshold is clearly below the 50% needed."),
+]
+
+
 @pytest.mark.parametrize("example,audience,sentence", CORRECT_SENTENCES)
 def test_correct_sentences_pass(example, audience, sentence):
     assert with_sentence(example, audience, sentence) == []
@@ -526,6 +538,22 @@ WRONG_SENTENCES = [
     ("caveats", "just_signal", DM, "This is a live forecast."),
     ("caveats", "just_signal", DM, "The signal policy was set by the country."),
     ("caveats", "short_history", DHO, "The threshold is reliable."),
+]
+
+
+# The same wordings with something wrong in them
+WRONG_SENTENCES += [
+    ("signal", "two_levels_no_signal", DM, "The forecast ended up reaching the monitor level."),
+    ("signal", "two_levels_no_signal", DM, "The chance of reaching the monitor level was 47%, and the monitor level was reached."),
+    ("signal", "two_levels_no_signal", DM, "The chance of reaching the monitor level was met."),
+    ("numbers", "two_levels_no_signal", EPI, "The model gave a 47% chance of reaching the action level."),
+    ("margin", "two_levels_no_signal", EPI, "The model gave a 47% chance of reaching the monitor level, which is above the 50% needed."),
+    ("margin", "clear_signal", EPI, "The chance of exceeding the outbreak threshold was clearly below the required level."),
+    ("margin", "clearly_no_signal", EPI, "The chance of exceeding the outbreak threshold was clearly above the required level."),
+    ("certainty", "clearly_no_signal", DM, "The chance of an outbreak is below normal."),
+    ("certainty", "clearly_no_signal", DM, "The chance of an outbreak is below the outbreak threshold."),
+    ("certainty", "clearly_no_signal", DM, "The chance of cases being below the outbreak threshold is 4%."),
+    ("certainty", "clearly_no_signal", DM, "The chance of a month where dengue is below the outbreak threshold is 4%."),
 ]
 
 

@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from chap_llm.check.parse import Explanation
 from chap_llm.check.signal.period import sentences_without_dates
-from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, statement_end, statement_start
+from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, says_what_the_chance_is_of, statement_end, statement_start
 
 # "signal policy", "signal threshold" and "signal decision" are not a signal
 _SIGNAL = r"\b(?:signals?|alarms?|alerts?)\b(?!\s+(?:polic|threshold|level|decision|judge?ment|assessment))"
@@ -160,6 +160,8 @@ def _wrong_levels(text: str, signal: Facts):
         if name.lower() not in _ORDINARY and not LEVEL.search(name.upper()):
             yield "a level of the signal policy is named that is not in the facts."
     for match in _LEVEL_CLAIM.finditer(text):
+        if says_what_the_chance_is_of(text, match):
+            continue
         level = signal.levels[next(group for group in match.groups() if group).upper()]
         start = statement_start(text, match.start())
         before = text[start:match.start()]
