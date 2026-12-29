@@ -268,8 +268,7 @@ _REFERS_BACK = re.compile(r"\bthe\s+(?:former|latter)\b", re.IGNORECASE)
 
 
 def _readable(clause: str) -> bool:
-    return (not NEGATION.search(clause) and not HEDGE.search(clause) and not _UNSTABLE.search(clause)
-            and not _REFERS_BACK.search(clause))
+    return not NEGATION.search(clause) and not HEDGE.search(clause) and not _UNSTABLE.search(clause)
 
 
 def check_drivers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
@@ -344,20 +343,25 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
             claimed = direction_in(clause)
             if claimed is None or not _readable(clause):
                 continue
+            movers = _movers(_OF_A_PLACE.sub(" ", clause))
             named = [d for d in drivers if d.named_in(clause)]
-            if named:
+            # only for the direction: an input "the former" stands for is still checked by
+            # check_drivers
+            if named and not _REFERS_BACK.search(clause):
                 directions = {d.direction for d in named}
                 # "past cases and temperature ..., with past cases pushing it up": a driver
-                # written without its period still shares the clause, so it is not read. Not
-                # when a named driver has the same words ("cases in 2011-10 to 2011-12"): then
-                # the words are that driver, not another period of it
-                mentioned = directions | {d.direction for d in drivers if d.named_loosely_in(clause)
+                # written without its period still shares the clause, so it is not read. Only
+                # where an input moving the forecast is named (``_movers``), so "the predicted
+                # cases" is not taken for past cases. Not when a named driver has the same
+                # words ("cases in 2011-10 to 2011-12"): then the words are that driver, not
+                # another period of it
+                mentioned = directions | {d.direction for d in drivers
+                                          if any(d.named_loosely_in(part) for part in movers)
                                           and not any(d.key_words == n.key_words for n in named)}
                 if len(directions) == 1 and mentioned == directions and claimed not in directions:
                     reversed_found = True
             # checked on its own: "rainfall and population pushed it down" gives population
             # a direction even though rainfall's is right
-            movers = _movers(_OF_A_PLACE.sub(" ", clause))
             if any(u.named_closely_in(part) for u in unreliable for part in movers):
                 unreliable_found = True
         if reversed_found:

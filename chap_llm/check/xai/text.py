@@ -188,8 +188,17 @@ class Input:
         """The name's key words are in the text, with or without its period, forecast period,
         ordinal or number: "past cases" for "cases in 2009-04 to 2010-12". Looser than
         ``named_in``, so it may find a mention that is not this input: used only to skip a
-        clause, never to fail a reply."""
-        return bool(self.key_words) and self.key_words <= words(text)
+        clause, never to fail a reply. A longer name or an ordinal phrase ("mean temperature",
+        "2nd most recent period") is another input, as in ``named_in``."""
+        if not self.key_words:
+            return False
+        if not self.ordinals:
+            text = _ORDINAL_PHRASE.sub(" ", text)
+        if self.longer:
+            text = _month_years_as_periods(text)
+            for other in self.longer:
+                text = _loose_phrase(other).sub(" ", text)
+        return self.key_words <= words(text)
 
     def named_closely_in(self, text: str) -> bool:
         """``named_in``, and a name with a period, forecast period, ordinal or more than one

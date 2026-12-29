@@ -111,7 +111,7 @@ KNOWN_GAPS = {
                                                     "Past cases and rainfall pushed the forecast up."),
     # a direction given with "the former" or "the latter" is not read
     "reversed_with_the_former": ("multistep", "district_health_officer", "Rainfall pushed it down.",
-                                 "Of rainfall and humidity, the former pushed it up."),
+                                 "Of rainfall and temperature, the former pushed it up."),
 }
 
 
@@ -487,6 +487,17 @@ WRONG = {
     # still caught: the clause mentions only drivers with one direction, with or without a period
     "reversed_beside_a_driver_of_the_same_direction": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Past rainfall "
                                                        "and temperature pushed the forecast up.", "directions"),
+    # "cases" for the forecast target is not a mention of the past-cases driver
+    "reversed_beside_the_predicted_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Rainfall pushed "
+                                            "the predicted cases up.", "directions"),
+    # "mean temperature" is another input, not a mention of "temperature"
+    "reversed_longer_name": (TWO_TEMPERATURES, "Mean temperature pushed the forecast down. Temperature pushed it down.",
+                             "directions"),
+    # "the former" skips only the direction: an input that is not in the facts still fails
+    "invented_input_with_the_former": (MINI_DHO, "Rainfall and temperature pushed it down. Of humidity and wind, the "
+                                       "former pushed the forecast up.", "drivers"),
+    "direction_without_a_driver_with_the_latter": (NO_DRIVER, "Of rainfall and temperature, the latter pushed it "
+                                                   "down.", "drivers"),
 }
 
 
