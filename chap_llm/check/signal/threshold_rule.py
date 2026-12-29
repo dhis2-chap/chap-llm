@@ -7,6 +7,9 @@ caveat, so nothing is required there; a wrong method is still rejected.
 When nothing was judged there is no threshold, so the reply may name the method and the years,
 but not say that a threshold was set or what it is based on. With several levels and none judged
 the facts give no rule, since each level has its own: then the reply names no method.
+
+The outbreak threshold may not be called provisional or unvalidated: the facts say that of the
+limit between a clear and an uncertain result (caveat ``thresholds_unvalidated``).
 """
 
 from __future__ import annotations
@@ -43,6 +46,11 @@ _DEFINITION = re.compile(
 _NOT_REALLY = re.compile(
     r"\b(?:would|could|should|may|might|if|whether|when|before|normally|usually|to be|needs?|needed|requires?|required|too (?:few|little|short))\b", re.IGNORECASE)
 
+_PROVISIONAL = re.compile(
+    r"\bthresholds?\b(?:\s+(?:used|itself|here))?\s+(?:is|are|was|were|has|have)\s+(?:(?:also|only|still|not|been|a)\s+)*"
+    r"(?:provisional|unvalidated|validated|preliminary|temporary)\b"
+    r"|\b(?:provisional|unvalidated|preliminary|temporary) (?:outbreak )?thresholds?\b", re.IGNORECASE)
+
 
 def check_threshold_rule(explanation: Explanation, facts: dict[str, Any], audience: str) -> list[str]:
     signal = Facts.read(facts)
@@ -58,6 +66,8 @@ def check_threshold_rule(explanation: Explanation, facts: dict[str, Any], audien
         problems.append(f"The reply gives another method for the outbreak threshold than the facts ({strategy or 'none given'}).")
     if signal.headline is None and any(_says_it_was_set(sentence) for sentence in found):
         problems.append("The reply describes an outbreak threshold, but none could be computed.")
+    if _PROVISIONAL.search(text):
+        problems.append("The outbreak threshold is called provisional; the facts say that of the limit between a clear and an uncertain result.")
     if rule and audience not in STATED_BY_CODE:
         used = rule["baseline_years_used"]
         if not _METHODS[strategy].search(text):

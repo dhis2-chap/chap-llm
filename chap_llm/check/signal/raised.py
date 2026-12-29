@@ -62,7 +62,7 @@ _STATE = r"(?:is|was|were|are|has been|have been|had been|been|being)"
 _REACHED = r"(?:reached|meets?|met|raised|triggered|activated|passed|exceeded|crossed)"
 _A_LEVEL = r"\b(LEVELX[A-Z])\b(?:\s+(?:level|signal|stage|one))?(?:\s*,[^,.;]{0,60},|\s*\([^)]*\))?\s+"
 _LEVEL_CLAIM = re.compile(
-    rf"{_A_LEVEL}(?:{_STATE}|did)\s*(?:not\b|n't\b)"
+    rf"{_A_LEVEL}(?:{_STATE}|did)(?:\s+(?:also|therefore|still))?\s*(?:not\b|n't\b)"
     rf"|{_A_LEVEL}(?:{_STATE}|did)(?:\s+\w+){{0,3}}?\s+(?:{_REACHED}|missed|also|too|as well)\b"
     rf"|\b(?:{_REACHED}|reach(?:es|ing)?)\s+(?:the\s+)?(LEVELX[A-Z])\b", re.IGNORECASE)
 _AT_LEVEL = re.compile(r"(?:\s+\w+){0,3}?\s+(?:at|for|on)\s+(?:the\s+)?(LEVELX[A-Z])\b", re.IGNORECASE)

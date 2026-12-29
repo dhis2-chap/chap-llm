@@ -154,6 +154,7 @@ def test_a_section_description_can_be_copied_without_harm(example, audience):
     structure = re.search(r"\{.*\}", prompt(example, audience).split("JSON structure:")[1]).group()
     bodies = " ".join(section["body"] for section in json.loads(structure)["sections"])
     assert not re.search(r"(?:^|[.:] )that\b", bodies, re.IGNORECASE)
+    assert "do not" not in bodies  # an instruction there was copied too: it belongs in the rules
 
 
 def test_the_decision_maker_is_told_to_leave_the_threshold_rule_out():

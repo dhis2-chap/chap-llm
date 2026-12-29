@@ -32,7 +32,7 @@ def signal_check_steps(explanation: Explanation, facts: dict[str, Any], audience
       certainty:        no outbreak stated as a fact, no place called safe
       threshold_rule:   the right method, and the years used (not required from the decision
                         maker reply: code states them)
-      additions:        no invented cause and no advice
+      additions:        no invented cause, no advice, no copied instruction and no code word
       caveats:          nothing that contradicts a caveat code adds to the reply
     """
     # The LLM never saw the code-only caveats, so their codes are not allowed in the text.
