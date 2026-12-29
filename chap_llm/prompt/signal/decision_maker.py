@@ -19,8 +19,8 @@ def _prompt(case: Case) -> str:
         "Two plain sentences.",
         ("signal", "First: that a signal was raised, for which place and period."),
         ("level_reached", "Name the level of the signal too."),
-        ("signal", "Second: the chance the model gives against the chance needed, how close it was, and that a signal is a warning, not a confirmed outbreak."),
-        ("no_signal", "First: that no signal was raised, for which place and period. Second: the chance the model gives against the chance needed, how close it was, and that an outbreak can still happen."),
+        ("signal", "Second: the chance the model gives against the chance needed, how clear the result was, and that a signal is a warning, not a confirmed outbreak."),
+        ("no_signal", "First: that no signal was raised, for which place and period. Second: the chance the model gives against the chance needed, how clear the result was, and that an outbreak can still happen."),
         ("level_not_reached", "Name the level the chance is about, as a level that was not reached."),
         ("not_judged", "First: that it could not be judged whether there is a signal, for which place and period. Second: that this says nothing about the risk of an outbreak."),
     )

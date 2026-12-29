@@ -98,9 +98,22 @@ def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
 
 def _wrong_words(sentence: Sentence, facts: dict[str, Any], signal: Facts):
     text, rule = sentence.text, facts["threshold_rule"]
-    used, requested = rule["baseline_years_used"], rule.get("baseline_years_requested")
     if _IN_WORDS.search(text):
         yield "a number is written as a fraction or in words such as decade; use the numbers in the facts."
+    if rule is not None:
+        yield from _wrong_words_on_years(text, rule, signal)
+    # no rule: no level could be judged. "Not enough past data" is true then, the rest is not known
+    elif any(pattern.search(text) for pattern in (_NO_YEARS, _FEWER_YEARS, _ALL_YEARS, _ALL_REQUESTED)):
+        yield "the text says how many years of past data there were, but the facts do not."
+    for pattern, percent in ((_ALL_SAMPLES, 100), (_NO_SAMPLES, 0)):
+        for match in pattern.finditer(text):
+            level = level_at(sentence, match.start(), match.end(), signal)
+            if level is None or level.percent != percent:
+                yield "the text says all or none of the forecast samples, against the chance in the facts."
+
+
+def _wrong_words_on_years(text: str, rule: dict[str, Any], signal: Facts):
+    used, requested = rule["baseline_years_used"], rule.get("baseline_years_requested")
     if used > 0 and _NO_YEARS.search(text):
         yield "the text says there were no years of past data, but the facts give some."
     # not judged with some years: they were too few, so the text may say so
@@ -112,15 +125,10 @@ def _wrong_words(sentence: Sentence, facts: dict[str, Any], signal: Facts):
         yield "the text says all past years were used, but the facts say a fixed number was requested."
     if requested is not None and used < requested and _ALL_REQUESTED.search(text):
         yield "the text says all the requested years were used, but the facts give fewer."
-    for pattern, percent in ((_ALL_SAMPLES, 100), (_NO_SAMPLES, 0)):
-        for match in pattern.finditer(text):
-            level = level_at(sentence, match.start(), match.end(), signal)
-            if level is None or level.percent != percent:
-                yield "the text says all or none of the forecast samples, against the chance in the facts."
 
 
 def _wrong_numbers(sentence: Sentence, facts: dict[str, Any], signal: Facts, given: set[str]):
-    text, rule = sentence.text, facts["threshold_rule"]
+    text, rule = sentence.text, facts["threshold_rule"] or {}
     if signal.headline is not None and signal.headline.percent != 0:
         # "low, but not zero", "low is not the same as zero"
         text = re.sub(r"\bnot (?:the same as |equal to )?0\b(?!%)", "not none", text)
@@ -168,7 +176,7 @@ def _wrong_numbers(sentence: Sentence, facts: dict[str, Any], signal: Facts, giv
             requested = bool(_REQUESTED.search(own) or _INSTEAD_OF.search(before) or asked_before)
             if _REQUESTED.search(own):
                 said_until += len(own)
-            if value != rule["baseline_years_requested" if requested else "baseline_years_used"]:
+            if value != rule.get("baseline_years_requested" if requested else "baseline_years_used"):
                 yield f"{shown} is not the number of years {'requested' if requested else 'used'} in the facts."
         else:
             yield f"{shown} is not in the facts, or is written without what it measures."

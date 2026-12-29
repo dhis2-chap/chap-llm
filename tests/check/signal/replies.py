@@ -40,6 +40,15 @@ REPLIES: dict[tuple[str, str], tuple[str, ...]] = {
     ("just_signal", DM): (
         "A signal was raised for Bokeo in August 2010. The chance of an outbreak was 53%, just above the 50% needed, so it was a close call and should be read as a warning rather than a confirmed outbreak.",
     ),
+    ("few_samples", EPI): (
+        "A signal was raised for Bokeo in August 2010, but the result is uncertain.",
+        "The model gives an 80% chance that cases go above the outbreak threshold, and 50% was needed. The chance was high enough, but the result is uncertain.",
+        "The threshold was set with the percentile method at the 75th percentile, based on 5 years of past data.",
+        "A signal is a warning, not a confirmed outbreak.",
+    ),
+    ("few_samples", DM): (
+        "A signal was raised for Bokeo in August 2010. The model gives an 80% chance and 50% was needed, but the result is uncertain, and a signal is a warning, not a confirmed outbreak.",
+    ),
     ("at_the_limit", DM): (
         "The model raised a signal for Bokeo for August 2010, but only just. The chance of 50% exactly met the 50% needed, and a signal is a warning, not a confirmed outbreak.",
     ),
@@ -102,8 +111,13 @@ REPLIES: dict[tuple[str, str], tuple[str, ...]] = {
     ("two_levels_not_judged", EPI): (
         "It could not be judged whether there is a signal for Bokeo in August 2010.",
         "No outbreak threshold could be computed, so none of the levels could be judged.",
-        "The signal policy uses the 75th percentile, but there were no usable years of past data.",
+        "No outbreak threshold could be computed for this place and period, because there is not enough past data.",
         "This says nothing about the risk of an outbreak.",
+    ),
+    ("two_levels_not_judged", DHO): (
+        "It could not be judged whether there is a signal for Bokeo in August 2010.",
+        "No outbreak threshold could be computed, so nothing was judged. This says nothing about the risk of an outbreak.",
+        "An outbreak threshold could not be computed for Bokeo in August 2010.",
     ),
     ("short_history", EPI): (
         "The model raised a clear signal for Bokeo in August 2010.",

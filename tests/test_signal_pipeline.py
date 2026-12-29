@@ -39,8 +39,8 @@ METHOD = {
     "c_sum": "the C-SUM method, from the average number of cases at the same time of year and just before and after it",
 }
 CLOSENESS = {
-    "clearly_reached": "clearly above", "just_reached": "only just enough against",
-    "just_below": "just below", "clearly_below": "clearly below",
+    "clearly_reached": "clearly above", "just_reached": "high enough but with an uncertain result against",
+    "just_below": "not high enough but with an uncertain result against", "clearly_below": "clearly below",
 }
 
 
@@ -53,11 +53,15 @@ def correct_reply(facts, audience) -> str:
     chance, rule = facts["chance"], facts["threshold_rule"]
     where = f"{facts['forecast']['location']} in {month(facts['forecast']['period'])}"
     if chance is None:
-        years = rule["baseline_years_used"]
-        enough = f"{years} year of past data is not enough to compute a threshold" if years else "There were no usable years of past data"
+        if rule is None:  # several levels, each with its own method
+            how = "An outbreak threshold could not be computed."
+        else:
+            years = rule["baseline_years_used"]
+            enough = f"{years} year of past data is not enough to compute a threshold" if years else "There were no usable years of past data"
+            how = f"The signal policy uses {METHOD[rule['strategy']].split(',')[0]}. {enough}."
         return as_json(
             audience, f"It could not be judged whether there is a signal for {where}.",
-            ["No outbreak threshold could be computed.", f"The signal policy uses {METHOD[rule['strategy']].split(',')[0]}. {enough}."],
+            ["No outbreak threshold could be computed.", how],
             "This says nothing about the risk of an outbreak.")
     if facts["signal"]["raised"]:
         at = f' at the level "{chance["level"]}"' if chance["level"] else ""
@@ -128,7 +132,7 @@ ONE_YEAR = LevelResult(name="signal", rule=SeasonalRule(std_multiplier=2), basel
 NOT_JUDGED = {
     "no years": make_signal(make_level(chance=None)),
     "one year": make_signal(ONE_YEAR),
-    "two levels": make_signal(make_level("monitor", None), make_level("action", None)),
+    "two levels": make_signal(make_level("monitor", None), make_level("action", None, rule=SeasonalRule(std_multiplier=2))),
 }
 
 

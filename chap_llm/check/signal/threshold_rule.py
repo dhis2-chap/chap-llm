@@ -5,7 +5,8 @@ used (the "numbers" step compares the number). For the decision maker code write
 caveat, so nothing is required there; a wrong method is still rejected.
 
 When nothing was judged there is no threshold, so the reply may name the method and the years,
-but not say that a threshold was set or what it is based on.
+but not say that a threshold was set or what it is based on. With several levels and none judged
+the facts give no rule, since each level has its own: then the reply names no method.
 """
 
 from __future__ import annotations
@@ -43,16 +44,17 @@ def check_threshold_rule(explanation: Explanation, facts: dict[str, Any], audien
     found = [sentence.text for sentence in sentences(explanation, signal)]
     text = " ".join(found)
     rule = facts["threshold_rule"]
-    strategy, used = rule["strategy"], rule["baseline_years_used"]
+    strategy = rule["strategy"] if rule else None
     problems: list[str] = []
     others = [pattern for name, pattern in _METHODS.items() if name != strategy] + [_OTHER]
-    if strategy == "percentile":
+    if strategy in ("percentile", None):
         others.append(_MEAN)
     if any(pattern.search(text) for pattern in others):
-        problems.append(f"The reply gives another method for the outbreak threshold than the facts ({strategy}).")
+        problems.append(f"The reply gives another method for the outbreak threshold than the facts ({strategy or 'none given'}).")
     if signal.headline is None and any(_says_it_was_set(sentence) for sentence in found):
         problems.append("The reply describes an outbreak threshold, but none could be computed.")
-    if audience not in STATED_BY_CODE:
+    if rule and audience not in STATED_BY_CODE:
+        used = rule["baseline_years_used"]
         if not _METHODS[strategy].search(text):
             problems.append(f"The reply does not name the method for the outbreak threshold ({strategy}).")
         if used > 0 and not re.search(rf"\b{used}\b(?!%)[^.]*\byears?\b", text, re.IGNORECASE):

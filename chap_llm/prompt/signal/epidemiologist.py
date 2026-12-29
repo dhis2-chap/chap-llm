@@ -38,10 +38,10 @@ def _rules(case: Case) -> str:
     return case.lines(
         ("levels", """\
 - Go through every level by its name: whether it was reached, and its own chance against its
-  own chance needed, and how close that was (its own margin). Never mix the numbers of two levels."""),
+  own chance needed, and how clear that was (its own margin). Never mix the numbers of two levels."""),
         ("one_level_not_judged", """\
 - A level whose reached is null was not judged. Say so by its name, and that it has no
-  outbreak threshold. Say nothing about its chance or how close it was."""),
+  outbreak threshold. Say nothing about its chance or how clear the result was."""),
         ("strategy:percentile", """\
 - Give the percentile as an ordinal number followed by the word percentile."""),
         ("strategy:seasonal", """\
@@ -55,12 +55,12 @@ def _rules(case: Case) -> str:
 def _prompt(case: Case) -> str:
     summary = case.sentence(
         "One or two plain sentences:",
-        ("signal", "that a signal was raised, for which place and period, and how close it was."),
-        ("no_signal", "that no signal was raised, for which place and period, and how close it was."),
+        ("signal", "that a signal was raised, for which place and period, and how clear the result was."),
+        ("no_signal", "that no signal was raised, for which place and period, and how clear the result was."),
         ("not_judged", "that it could not be judged whether there is a signal, and for which place and period."),
     )
     decision = case.sentence(
-        ("judged", "The chance the model gives, the chance needed for a signal, and how close they were."),
+        ("judged", "The chance the model gives, the chance needed for a signal, and how clear the result was."),
         ("level_reached", "The level the signal was raised at."),
         ("levels", "Every level: whether it was reached, with its chance and chance needed."),
         ("one_level_not_judged", "Which level could not be judged."),
@@ -68,7 +68,8 @@ def _prompt(case: Case) -> str:
     )
     threshold = case.sentence(
         ("judged", "The method behind the outbreak threshold and its setting."),
-        ("not_judged", "The method the signal policy uses for an outbreak threshold and its setting."),
+        ("rule_without_threshold", "The method the signal policy uses for an outbreak threshold and its setting."),
+        ("no_rule", "One sentence: that no outbreak threshold could be computed for this place and period."),
         ("years", "How many years of past data it is based on."),
         ("fewer_years", "How many years were requested."),
         ("too_few_years", "How many years of past data there were, and that they were not enough for a threshold."),

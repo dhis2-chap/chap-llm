@@ -99,6 +99,12 @@ CORRECT_SENTENCES = [
     ("clearly_no_signal", DM, "A signal is raised when the chance is at least 50%."),
     ("just_signal", DM, "A small change in the forecast could have led to no signal."),
     ("just_signal", DM, "The result was not clearly above the chance needed."),
+    # as the prompt asks for a result that was not clear
+    ("just_signal", DM, "The chance was high enough, but the result is uncertain."),
+    ("just_signal", DM, "The result is not clear."),
+    ("just_no_signal", DM, "The chance was not high enough, but the result is uncertain."),
+    ("few_samples", DM, "A somewhat different forecast could have given another result."),
+    ("two_levels_not_judged", DHO, "There is not enough past data for an outbreak threshold."),
     ("just_signal", DM, "The forecast looks two months ahead."),
     # no signal is not an all-clear
     ("clearly_no_signal", DM, "This does not mean there is no risk of an outbreak."),
@@ -405,6 +411,14 @@ WRONG_SENTENCES = [
     ("threshold_rule", "c_sum", EPI, "This is a seasonal threshold."),
     ("threshold_rule", "not_judged_some_years", DHO, "The outbreak threshold was set with the seasonal method."),
     ("threshold_rule", "not_judged_some_years", DHO, "It is based on 1 year of past data."),
+    # no level judged: each has its own rule, so the facts give none
+    ("threshold_rule", "two_levels_not_judged", EPI, "The signal policy uses the percentile method."),
+    ("threshold_rule", "two_levels_not_judged", DHO, "The signal policy uses the seasonal method."),
+    ("threshold_rule", "two_levels_not_judged", DHO, "The policy needs the average of past years."),
+    ("numbers", "two_levels_not_judged", EPI, "There were no usable years of past data."),
+    ("numbers", "two_levels_not_judged", EPI, "There were only 2 years of past data."),
+    ("numbers", "two_levels_not_judged", EPI, "The signal policy uses the 75th percentile."),
+    ("margin", "few_samples", DM, "The chance was clearly above the chance needed."),
     # causes, advice and changes the facts do not have
     ("additions", "just_signal", DM, "Heavy rainfall is driving the high chance."),
     ("additions", "just_signal", DM, "Health teams should prepare for more cases."),
@@ -446,6 +460,8 @@ KNOWN_GAPS = {
     # an invented cause without a word from the list
     # each step reads the usual words for its claim; a rarer word passes
     "outcome_in_other_words": ("clearly_no_signal", DM, "A weak signal was detected."),
+    # the facts do not say that it is the number of samples that makes the result uncertain
+    "close_with_few_samples": ("few_samples", DM, "The chance was only just high enough."),
     "clear_in_other_words": ("just_signal", DM, "The result is conclusive."),
     "rise_in_other_words": ("just_signal", DM, "Cases are expected to climb past the outbreak threshold."),
     "advice_in_other_words": ("just_signal", DM, "Resources could be sent to Bokeo."),

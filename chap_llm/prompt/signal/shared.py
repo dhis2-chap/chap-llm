@@ -46,9 +46,11 @@ def case_of(facts: dict[str, Any]) -> Case:
     signal, chance, rule = facts["signal"], facts["chance"], facts["threshold_rule"]
     levels = facts.get("levels") or []
     outcome = {True: "signal", False: "no_signal", None: "not_judged"}[signal["raised"]]
-    conditions = {outcome, f"strategy:{rule['strategy']}"}
-    # without a threshold, the reply may name the method but not say that a threshold was set
-    conditions.add(f"{'set_with' if chance else 'not_set_with'}:{rule['strategy']}")
+    conditions = {outcome}
+    if rule is None:  # several levels and none judged: each has its own rule, so none is given
+        conditions.add("no_rule")
+    else:
+        conditions |= _rule_conditions(rule, judged=chance is not None)
     if chance is not None:
         conditions.add("judged")
         if chance.get("level") is not None:
@@ -65,10 +67,22 @@ def case_of(facts: dict[str, Any]) -> Case:
         conditions.add("all_samples")
     if 0 in percents:
         conditions.add("no_samples")
+    # "2024-W03" is a week, "2010-08" a month
+    conditions.add("weekly" if facts["forecast"]["period"][5].isalpha() else "monthly")
+    conditions |= {f"caveat:{code}" for code in facts["caveats"]}
+    return Case(frozenset(conditions))
+
+
+def _rule_conditions(rule: dict[str, Any], judged: bool) -> set[str]:
+    strategy = rule["strategy"]
+    # without a threshold, the reply may name the method but not say that a threshold was set
+    conditions = {f"strategy:{strategy}", f"{'set_with' if judged else 'not_set_with'}:{strategy}"}
+    if not judged:
+        conditions.add("rule_without_threshold")
     requested, used = rule.get("baseline_years_requested"), rule["baseline_years_used"]
     if used == 0:
         conditions.add("no_years")
-    elif chance is None:
+    elif not judged:
         conditions.add("too_few_years")
     else:
         conditions.add("years")
@@ -76,10 +90,7 @@ def case_of(facts: dict[str, Any]) -> Case:
             conditions.add("all_years")
         elif used < requested:
             conditions.add("fewer_years")
-    # "2024-W03" is a week, "2010-08" a month
-    conditions.add("weekly" if facts["forecast"]["period"][5].isalpha() else "monthly")
-    conditions |= {f"caveat:{code}" for code in facts["caveats"]}
-    return Case(frozenset(conditions))
+    return conditions
 
 
 OUTPUT_RULES = """\
@@ -126,11 +137,11 @@ def common_rules(case: Case) -> str:
   threshold. It does not make an outbreak impossible. Write it as the chance the model gives,
   with its number, and not as no chance at all."""),
         ("margin:just_reached", """\
-- just_reached: say that the chance was only just high enough."""),
+- just_reached: say that the chance was high enough, but that the result is uncertain."""),
         ("margin:clearly_reached", """\
 - clearly_reached: say that the chance was clearly above the chance needed."""),
         ("margin:just_below", """\
-- just_below: say that the chance was just below the chance needed."""),
+- just_below: say that the chance was not high enough, but that the result is uncertain."""),
         ("margin:clearly_below", """\
 - clearly_below: say that the chance was clearly below the chance needed."""),
         ("signal", """\
@@ -170,12 +181,12 @@ _CAVEATS = {
     "signal_not_outbreak": "the signal is a warning, not a confirmed outbreak",
     "no_signal_not_safe": "an outbreak can still happen without a signal",
     "not_judged": "no outbreak threshold could be computed, so nothing was judged",
-    "near_limit": "the chance was close to the chance needed, so a small change could have\n  turned the result",
+    "near_limit": "the result is uncertain: a somewhat different forecast could have given\n  another result",
     "short_baseline": "the threshold comes from few years of past data, so it is less reliable",
     "level_not_judged": "another level of the signal policy has no threshold",
     "backtest_signal": "this comes from a test on past data, not from a live forecast",
     "default_policy": "the signal policy is a default, not one the country has set",
-    "thresholds_unvalidated": "the limit for what counts as close is provisional",
+    "thresholds_unvalidated": "the limit between a clear and an uncertain result is provisional",
 }
 
 
@@ -199,15 +210,21 @@ def fact_glossary(case: Case) -> str:
   reached. It was not reached."""),
         ("judged", """\
 - chance: percent is the chance the model gives that the cases go above the outbreak
-  threshold. needed_percent is the chance the signal policy asks for. margin is how close
-  the two are, already judged by code."""),
+  threshold. needed_percent is the chance the signal policy asks for. margin is how clear
+  the result is, already judged by code. The number of forecast samples counts too, so do
+  not judge it from the two percentages."""),
         ("judged", """\
 - threshold_rule: how the outbreak threshold was set. The outbreak threshold is the number
   of cases that counts as more than normal for this place and time of year."""),
-        ("not_judged", """\
+        ("rule_without_threshold", """\
 - threshold_rule: the method the signal policy uses for an outbreak threshold. Here it could
-  not give one. An outbreak threshold is the number of cases that counts as more than normal
-  for a place and time of year."""),
+  not give one."""),
+        ("no_rule", """\
+- threshold_rule: null, because no level of the signal policy could be judged and each level
+  has its own method."""),
+        ("not_judged", """\
+- An outbreak threshold is the number of cases that counts as more than normal for a place
+  and time of year."""),
         *((f"caveat:{code}", f"- caveat {code}: {meaning}.") for code, meaning in _CAVEATS.items()),
     )
 
@@ -238,6 +255,9 @@ def threshold_rules(case: Case) -> str:
   at the same time of year, and just before and after it, in past years."""),
         ("not_judged", """\
 - There is no outbreak threshold here. Do not say that one was set, or what it is based on."""),
+        ("no_rule", """\
+- The facts do not give the method. Name no method, and say nothing about how many years of
+  past data there were."""),
         ("years", """\
 - Say how many years of past data the threshold is based on (baseline_years_used)."""),
         ("all_years", """\

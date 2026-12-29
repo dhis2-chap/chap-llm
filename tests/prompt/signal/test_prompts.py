@@ -71,23 +71,31 @@ PARTS = {
 }
 # The same, for the audiences that are told about the threshold rule or about every level.
 SOME_AUDIENCES_PARTS = {
-    "percentile method": (("epidemiologist", "district_health_officer"), lambda f: f["threshold_rule"]["strategy"] == "percentile"),
-    "seasonal method": (("epidemiologist", "district_health_officer"), lambda f: f["threshold_rule"]["strategy"] == "seasonal"),
-    "C-SUM method": (("epidemiologist", "district_health_officer"), lambda f: f["threshold_rule"]["strategy"] == "c_sum"),
+    "percentile method": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "strategy") == "percentile"),
+    "seasonal method": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "strategy") == "seasonal"),
+    "C-SUM method": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "strategy") == "c_sum"),
     "Fewer years were used than requested": (("epidemiologist", "district_health_officer"), lambda f: f["chance"] and f["threshold_rule"]["baseline_years_used"] < (f["threshold_rule"]["baseline_years_requested"] or 0)),
-    "there were no usable years": (("epidemiologist", "district_health_officer"), lambda f: f["threshold_rule"]["baseline_years_used"] == 0),
+    "there were no usable years": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "baseline_years_used") == 0),
     # with no threshold, the reply must not say that one was set or what it is based on
     "Say that the outbreak threshold was set with": (("epidemiologist", "district_health_officer"), lambda f: f["chance"]),
     "Say how many years of past data the threshold is based on": (("epidemiologist", "district_health_officer"), lambda f: f["chance"]),
     "There is no outbreak threshold here": (("epidemiologist", "district_health_officer"), lambda f: not f["chance"]),
     "that this was not enough to compute": (
-        ("epidemiologist", "district_health_officer"), lambda f: not f["chance"] and f["threshold_rule"]["baseline_years_used"] > 0),
+        ("epidemiologist", "district_health_officer"), lambda f: not f["chance"] and (_rule(f, "baseline_years_used") or 0) > 0),
+    # several levels and none judged: each has its own rule, so the facts give none
+    "Name no method, and say nothing about how many years": (("epidemiologist", "district_health_officer"), lambda f: f["threshold_rule"] is None),
+    "The method the signal policy uses": (
+        ("epidemiologist", "district_health_officer"), lambda f: not f["chance"] and f["threshold_rule"] is not None),
     "Go through every level": (("epidemiologist",), lambda f: "levels" in f and f["chance"]),
     "None of them could be judged": (("epidemiologist",), lambda f: "levels" in f and not f["chance"]),
     "A level whose reached is null": (
         ("epidemiologist",), lambda f: f["chance"] and any(level["reached"] is None for level in f.get("levels", []))),
-    "ordinal number followed by the word percentile": (("epidemiologist",), lambda f: f["threshold_rule"]["strategy"] == "percentile"),
+    "ordinal number followed by the word percentile": (("epidemiologist",), lambda f: _rule(f, "strategy") == "percentile"),
 }
+
+
+def _rule(facts, key):
+    return (facts["threshold_rule"] or {}).get(key)
 
 
 def _entries(facts):

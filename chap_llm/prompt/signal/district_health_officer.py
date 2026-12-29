@@ -21,21 +21,22 @@ _HOW_HIGH = "- Do not say how high the outbreak threshold is or what is added to
 def _prompt(case: Case) -> str:
     summary = case.sentence(
         "One or two plain sentences:",
-        ("signal", "that a signal was raised, for which place and period, and how close it was."),
-        ("no_signal", "that no signal was raised, for which place and period, and how close it was."),
+        ("signal", "that a signal was raised, for which place and period, and how clear the result was."),
+        ("no_signal", "that no signal was raised, for which place and period, and how clear the result was."),
         ("not_judged", "that it could not be judged whether there is a signal, and for which place and period."),
     )
     shows = case.sentence(
         ("level_reached", "The level the signal was raised at."),
         ("level_not_reached", "The level the chance is about, and that it was not reached."),
-        ("judged", "The chance the model gives, the chance needed for a signal, and how close they were."),
+        ("judged", "The chance the model gives, the chance needed for a signal, and how clear the result was."),
         ("signal", "That a signal is a warning, not a confirmed outbreak."),
         ("no_signal", "That an outbreak can still happen without a signal."),
         ("not_judged", "That no outbreak threshold could be computed, so nothing was judged, and that this says nothing about the risk of an outbreak."),
     )
     threshold = case.sentence(
         ("judged", "The method behind the outbreak threshold, in plain words."),
-        ("not_judged", "The method the signal policy uses for an outbreak threshold, in plain words."),
+        ("rule_without_threshold", "The method the signal policy uses for an outbreak threshold, in plain words."),
+        ("no_rule", "One sentence: that no outbreak threshold could be computed for this place and period."),
         ("years", "How many years of past data it is based on."),
         ("fewer_years", "How many years were requested."),
         ("too_few_years", "How many years of past data there were, and that they were not enough for a threshold."),

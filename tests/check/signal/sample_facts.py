@@ -29,6 +29,8 @@ _NO_SIGNAL = ["no_signal_not_safe"]
 _CASES: dict[str, dict[str, Any]] = {
     "clear_signal": dict(raised=True, chance=_chance(72, 50, "clearly_reached"), caveats=_SIGNAL),
     "just_signal": dict(raised=True, chance=_chance(53, 50, "just_reached"), caveats=[*_SIGNAL, "near_limit"]),
+    # with 10 samples, 30 points is not enough to be clear
+    "few_samples": dict(raised=True, chance=_chance(80, 50, "just_reached"), caveats=[*_SIGNAL, "near_limit"]),
     "at_the_limit": dict(raised=True, chance=_chance(50, 50, "just_reached"), caveats=[*_SIGNAL, "near_limit"]),
     "just_no_signal": dict(raised=False, chance=_chance(47, 50, "just_below"), caveats=[*_NO_SIGNAL, "near_limit"]),
     "decimal_no_signal": dict(raised=False, chance=_chance(49.5, 50, "just_below"), caveats=[*_NO_SIGNAL, "near_limit"]),
@@ -72,7 +74,7 @@ _CASES: dict[str, dict[str, Any]] = {
         levels=[_level("monitor", False, 47, 50, "just_below"), _level("action", None, None, 50, None)],
     ),
     "two_levels_not_judged": dict(
-        raised=None, chance=None, rule=_rule(used=0), caveats=["not_judged"],
+        raised=None, chance=None, rule=None, caveats=["not_judged"],
         levels=[_level("monitor", None, None, 50, None), _level("action", None, None, 50, None)],
     ),
 }
@@ -81,8 +83,9 @@ EXAMPLES = tuple(_CASES)
 
 def signal_facts(example: str, audience: str = "epidemiologist") -> dict[str, Any]:
     case = _CASES[example]
-    rule = dict(case.get("rule") or _rule())
-    if audience != "epidemiologist":
+    rule = case.get("rule", _rule())
+    rule = rule and dict(rule)
+    if rule and audience != "epidemiologist":
         rule.pop("percentile", None)
         rule.pop("std_multiplier", None)
     # the limits for "just" are not used when nothing was judged
