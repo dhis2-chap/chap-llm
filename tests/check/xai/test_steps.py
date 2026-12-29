@@ -105,6 +105,13 @@ KNOWN_GAPS = {
     "the_drop_caused_cases": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and the drop caused fewer cases in Bokeo."),
     # a number written as a word
     "number_in_words": ("multistep", "epidemiologist", "The other 11 inputs", "The other twelve inputs"),
+    # a reversed direction in a clause that also mentions a driver with the other direction
+    # without its period ("past cases"): the clause is skipped, since it cannot be read
+    "reversed_beside_a_driver_without_its_period": ("multistep", "district_health_officer", "Rainfall pushed it down.",
+                                                    "Past cases and rainfall pushed the forecast up."),
+    # a direction given with "the former" or "the latter" is not read
+    "reversed_with_the_former": ("multistep", "district_health_officer", "Rainfall pushed it down.",
+                                 "Of rainfall and humidity, the former pushed it up."),
 }
 
 
@@ -457,6 +464,13 @@ CORRECT = {
     "was_not_contracted": (NO_DRIVER, "It wasn't possible to identify any input that clearly drove this forecast."),
     "nothing": (NO_DRIVER, "Nothing clearly drove this forecast."),
     "no_variable": (NO_DRIVER, "No single variable stood out."),
+    # 32b, eval 2026-12-29 (FINDINGS section 27): the clause split cut the names off "the former"
+    "the_former_and_the_latter": (MULTI_DHO, "The model relied on cases in 2009-04 to 2010-12 and temperature, with the "
+                                  "former pushing the forecast up and the latter pushing it down. Rainfall pushed it down."),
+    # 32b, same run: "past cases" (no period) is the driver with the other direction in the same clause
+    "a_driver_without_its_period_beside_another": (MULTI_DHO, "The model leaned on past cases and temperature, with past "
+                                                   "cases pushing the forecast up and temperature pushing it down. Cases "
+                                                   "in 2009-04 to 2010-12 pushed it up. Rainfall pushed it down."),
 }
 
 # id: (facts, text, the step that must fail)
@@ -470,6 +484,9 @@ WRONG = {
     "population_given_a_direction": (MINI_DHO, "Rainfall and temperature pushed it down. Population pushed it up.", "drivers"),
     "pushed_up_by_wind": (MINI_DHO, "Rainfall and temperature pushed it down. The forecast was pushed up by wind.", "drivers"),
     "a_range_missing_a_period": (PERIODS_2_TO_4, "Rainfall in forecast periods 2 and 4 pushed the forecast up.", "drivers"),
+    # still caught: the clause mentions only drivers with one direction, with or without a period
+    "reversed_beside_a_driver_of_the_same_direction": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Past rainfall "
+                                                       "and temperature pushed the forecast up.", "directions"),
 }
 
 

@@ -184,6 +184,13 @@ class Input:
         return (self.key_words <= words(text) and self.periods <= periods(text)
                 and self.ordinals <= ordinals(text) and self.steps <= forecast_steps(text))
 
+    def named_loosely_in(self, text: str) -> bool:
+        """The name's key words are in the text, with or without its period, forecast period,
+        ordinal or number: "past cases" for "cases in 2009-04 to 2010-12". Looser than
+        ``named_in``, so it may find a mention that is not this input: used only to skip a
+        clause, never to fail a reply."""
+        return bool(self.key_words) and self.key_words <= words(text)
+
     def named_closely_in(self, text: str) -> bool:
         """``named_in``, and a name with a period, forecast period, ordinal or more than one
         word must also be written as one phrase, so another name cannot lend it its period: "rainfall in
