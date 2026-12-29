@@ -50,7 +50,7 @@ def case_of(facts: dict[str, Any]) -> Case:
     if rule is None:  # several levels and none judged: each has its own rule, so none is given
         conditions.add("no_rule")
     else:
-        conditions |= _rule_conditions(rule, judged=chance is not None)
+        conditions |= _rule_conditions(rule, judged=chance is not None, short="short_baseline" in facts["caveats"])
     if chance is not None:
         conditions.add("judged")
         if chance.get("level") is not None:
@@ -73,7 +73,7 @@ def case_of(facts: dict[str, Any]) -> Case:
     return Case(frozenset(conditions))
 
 
-def _rule_conditions(rule: dict[str, Any], judged: bool) -> set[str]:
+def _rule_conditions(rule: dict[str, Any], judged: bool, short: bool) -> set[str]:
     strategy = rule["strategy"]
     # without a threshold, the reply may name the method but not say that a threshold was set
     conditions = {f"strategy:{strategy}", f"{'set_with' if judged else 'not_set_with'}:{strategy}"}
@@ -89,7 +89,8 @@ def _rule_conditions(rule: dict[str, Any], judged: bool) -> set[str]:
         if requested is None:
             conditions.add("all_years")
         elif used < requested:
-            conditions.add("fewer_years")
+            # C-SUM can never use every year at the turn of the year: then nothing is missing
+            conditions.add("fewer_years" if short else "all_usable_years")
     return conditions
 
 
@@ -266,6 +267,9 @@ def threshold_rules(case: Case) -> str:
         ("fewer_years", """\
 - Fewer years were used than requested. Give both numbers in one sentence: first the years
   used, then the years requested (baseline_years_requested)."""),
+        ("all_usable_years", """\
+- No past data is missing: at this time of year the method cannot use every year that was
+  requested. Do not write how many years were requested, or that there were too few."""),
         ("too_few_years", """\
 - Say how many years of past data there were (baseline_years_used), and that this was not
   enough to compute an outbreak threshold."""),

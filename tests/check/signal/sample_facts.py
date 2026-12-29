@@ -50,6 +50,9 @@ _CASES: dict[str, dict[str, Any]] = {
                      caveats=_SIGNAL),
     "c_sum": dict(raised=False, chance=_chance(4, 50, "clearly_below"), rule=_rule("c_sum", 1.96, 5, 5),
                   caveats=_NO_SIGNAL),
+    # chap-core can use no more than 4 of the 5 years here, so there is no short_baseline
+    "c_sum_january": dict(raised=False, chance=_chance(4, 50, "clearly_below"), rule=_rule("c_sum", 1.96, 5, 4),
+                          period="2010-01", caveats=_NO_SIGNAL),
     "weekly": dict(raised=True, chance=_chance(72, 50, "clearly_reached"), period="2024-W03", caveats=_SIGNAL),
     "two_levels_lower": dict(
         raised=True, level="monitor", chance=_chance(81, 50, "clearly_reached", "monitor"), caveats=_SIGNAL,

@@ -74,7 +74,10 @@ SOME_AUDIENCES_PARTS = {
     "percentile method": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "strategy") == "percentile"),
     "seasonal method": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "strategy") == "seasonal"),
     "C-SUM method": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "strategy") == "c_sum"),
-    "Fewer years were used than requested": (("epidemiologist", "district_health_officer"), lambda f: f["chance"] and f["threshold_rule"]["baseline_years_used"] < (f["threshold_rule"]["baseline_years_requested"] or 0)),
+    "Fewer years were used than requested": (("epidemiologist", "district_health_officer"), lambda f: "short_baseline" in f["caveats"] and f["threshold_rule"]["baseline_years_requested"]),
+    "Do not write how many years were requested": (("epidemiologist", "district_health_officer"), lambda f: (
+        f["chance"] and "short_baseline" not in f["caveats"]
+        and f["threshold_rule"]["baseline_years_used"] < (f["threshold_rule"]["baseline_years_requested"] or 0))),
     "there were no usable years": (("epidemiologist", "district_health_officer"), lambda f: _rule(f, "baseline_years_used") == 0),
     # with no threshold, the reply must not say that one was set or what it is based on
     "Say that the outbreak threshold was set with": (("epidemiologist", "district_health_officer"), lambda f: f["chance"]),

@@ -175,6 +175,17 @@ REPLIES: dict[tuple[str, str], tuple[str, ...]] = {
         "The C-SUM method takes the mean over the month and its neighbours in 5 past years and adds 1.96 standard deviations.",
         "An outbreak may still occur without a signal.",
     ),
+    ("c_sum_january", EPI): (
+        "No signal was raised for Bokeo in January 2010.",
+        "The chance was 4%, clearly below the 50% needed.",
+        "The threshold was set with the C-SUM method: the average number of cases in the same month and the months just before and after it, plus 1.96 standard deviations. It is based on 4 years of past data.",
+        "An outbreak can still happen without a signal.",
+    ),
+    ("c_sum_january", DHO): (
+        "No signal was raised for Bokeo in January 2010, and the result was clear.",
+        "The model gives a 4% chance that cases go above the outbreak threshold, clearly below the 50% needed. An outbreak can still happen.",
+        "The threshold was set with the C-SUM method, from the average number of cases around the same time of year. It is based on 4 years of past data.",
+    ),
     ("weekly", EPI): (
         "A signal was raised for Bokeo for week 3 of 2024.",
         "Two weeks ahead, the model gives a 72% chance against a 50% chance needed.",

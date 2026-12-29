@@ -216,6 +216,24 @@ def test_short_baseline(level, short):
     assert ("short_baseline" in facts_of(level)["caveats"]) == short
 
 
+@pytest.mark.parametrize("period,requested,used,short", [
+    ("2010-01", 5, 4, False), ("2010-12", 5, 4, False),    # chap-core can use no more than 4 of 5
+    ("2010-01", 5, 3, True), ("2010-12", 5, 3, True),
+    ("2010-02", 5, 4, True), ("2010-11", 5, 4, True),
+    ("2010-01", None, 4, False), ("2010-01", None, 3, True), ("2010-02", None, 4, True),
+    ("2010-W01", 5, 4, False), ("2010-W52", 5, 4, False), ("2010-W02", 5, 4, True), ("2010-W12", 5, 4, True),
+])
+def test_with_c_sum_one_year_less_is_complete_at_the_turn_of_the_year(period, requested, used, short):
+    level = make_level(rule=CSumRule(std_multiplier=1.96, baseline_years_requested=requested), used=used)
+    assert ("short_baseline" in facts_of(level, period=period, last_data_period=None)["caveats"]) == short
+
+
+@pytest.mark.parametrize("rule", [PercentileRule(quantile=0.75, baseline_years_requested=5), SEASONAL])
+def test_other_rules_can_use_every_year_in_january(rule):
+    facts = facts_of(make_level(rule=rule, used=4), period="2010-01", last_data_period=None)
+    assert "short_baseline" in facts["caveats"]
+
+
 def test_near_limit_and_short_baseline_are_about_the_level_in_chance_only():
     facts = facts_of(make_level("monitor", 0.95), make_level("action", 0.45, used=2))
     assert not {"near_limit", "short_baseline"} & set(facts["caveats"])
