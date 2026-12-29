@@ -309,19 +309,21 @@ Explains one forecast for one place and period: did it raise a signal, at which 
 | `result_type`, `audience`, `model` | as for XAI | all |
 | `forecast` | `{location, period, horizon}` | all |
 | `signal` | `{raised, level}`: `raised` is `true`, `false` or `None` (not judged); `level` is the level's name, `None` without a signal or when the policy has one level | all |
-| `chance` | `{percent, needed_percent, margin}` for the level the signal carries, or without a signal the judged level closest to being reached. `margin` is `"clearly_reached"`, `"just_reached"`, `"just_below"` or `"clearly_below"`: "just" means close to the chance needed, see "Margin" below. `None` when not judged | all |
+| `chance` | `{level, percent, needed_percent, margin}` for the level the signal carries, or without a signal the judged level closest to being reached (a level "just" missed goes first, then the fewest percentage points missing). `margin` is `"clearly_reached"`, `"just_reached"`, `"just_below"` or `"clearly_below"`: "just" means close to the chance needed, see "Margin" below. `level` is that level's name when the policy has several, also without a signal, else `None`. The whole key is `None` when not judged | all |
 | `levels` | every level as `{name, reached, percent, needed_percent, margin}`, only when the policy has more than one | epidemiologist |
-| `threshold_rule` | `{strategy, percentile or std_multiplier, baseline_years_requested, baseline_years_used}` for the level in `chance` (when not judged, the first level) | all (`percentile` and `std_multiplier` only for the epidemiologist) |
+| `threshold_rule` | `{strategy, percentile or std_multiplier, baseline_years_requested, baseline_years_used}` for the level in `chance`. When not judged: the rule of the only level, or `None` with several levels, since each has its own rule | all (`percentile` and `std_multiplier` only for the epidemiologist) |
 | `caveats` | caveat codes, below, except `zero_threshold` | all |
 | `caveats_code_only` | `["zero_threshold"]` when it applies, else `[]`. Never in the prompt: the LLM must not know it | all |
 
-Percentages are whole numbers, unless rounding would hide which side of the limit the chance is on (50 of 101 samples is 49.5%, not 50%); then they have one decimal, or more if one is not enough.
+Percentages are whole numbers, unless rounding would hide which side of the limit the chance is on (50 of 101 samples is 49.5%, not 50%) or turn a chance into 0% or 100% (996 of 1000 samples is 99.6%); then they have one decimal, or more if one is not enough.
 
-**Margin:** the chance is "just" reached or missed when it is less than 10 percentage points, or less than two standard errors if that is more, from the chance needed. The standard error is `sqrt(needed * (1 - needed) / n_samples)`. So with 100 samples and 50% needed the limit is 10 points, and with 10 samples 32 points. A distance of exactly the limit is "clearly" (allow for floating-point error: `0.6 - 0.5 < 0.1`). Both numbers are provisional (`TODO(expert group)`).
+**Margin:** the chance is "just" reached or missed when it is less than 10 percentage points, or less than two standard errors if that is more, from the chance needed. The standard error is `sqrt(needed * (1 - needed) / n_samples)`. So with 100 samples and 50% needed the limit is 10 points, and with 10 samples 32 points. A distance of exactly the limit is "clearly" (allow for floating-point error: `0.6 - 0.5 < 0.1`). Near 0% or 100% the 10 points shrink to the room there is: with 95% needed, a chance of 100% is "clearly" reached (with enough samples). A chance equal to the chance needed is always "just". With few samples "just" does not mean that the two percentages are near each other (80% with 50% needed and 10 samples), so the caveats for the district health officer and the decision maker say that the result is uncertain, not close. Both numbers are provisional (`TODO(expert group)`).
 
 **The threshold rule for the decision maker:** the reply is a two-sentence summary, so code writes how an outbreak was defined as the first caveat (code `threshold_rule`, from the facts key), as evaluation does with `alert_policy`. It replaces `short_baseline` for that audience, so it must carry that warning whenever `short_baseline` applies.
 
-Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years), `zero_threshold` (in `caveats_code_only`: the threshold is 0 or lower, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just"). `near_limit`, `short_baseline` and `zero_threshold` are about the level in `chance` only, the same level as `threshold_rule`.
+**Not judged:** when no complete past year is known yet, or the place has too few past values for that time of year (seasonal needs two years). `near_limit`, `short_baseline`, `zero_threshold` and `thresholds_unvalidated` are then left out, since there is no threshold to describe.
+
+Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years), `zero_threshold` (in `caveats_code_only`: the threshold is below 1, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just"). `near_limit`, `short_baseline` and `zero_threshold` are about the level in `chance` only, the same level as `threshold_rule`.
 
 ## Decisions
 
@@ -432,7 +434,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [X] Result type as a parameter: registries per result type, so XAI and signals are added as new files
 - [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
-- [X] `load_signal()` (contract: `contracts/signal.py`)
-- [ ] Signal facts, prompts and check steps
+- [X] `load_signal()` and signal facts
+- [ ] Signal prompts and check steps
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
 - [X] `load_xai()`, XAI facts, prompts and check steps (adapter merged in #20; facts in #21; prompts and check in #22; integration in #23)
