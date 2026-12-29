@@ -32,7 +32,7 @@ Rules:
   "summary": "One or two plain sentences: what the model leaned on for this forecast, and which way; if main_drivers is empty, say instead that no input clearly drove this forecast; if it is null, that the explanation cannot say which inputs mattered most.",
   "sections": [
     {{"heading": "What drove this forecast", "body": "Every main driver by its name, in the order given, and whether it pushed the forecast up or down; if main_drivers is empty, say instead that no input clearly drove this forecast; if it is null, that the explanation cannot say which inputs mattered most."}},
-    {{"heading": "How sure we can be", "body": "How many runs were compared; if there are main drivers and more than one run, that every run agreed on them (otherwise do not say the runs agreed); only if the fit is weak, that the explanation is only partial; and that it shows what the model relied on, not what causes outbreaks. The other limitations are added separately in fixed wording, so do not list them here."}}
+    {{"heading": "How sure we can be", "body": "How many runs were compared; if there are main drivers and more than one run, that every run agreed on them (otherwise do not say the runs agreed); only if the fit is weak, that the explanation is only partial (never call it reliable or complete); and that it shows what the model relied on, not what causes outbreaks. The other limitations are added separately in fixed wording, so do not list them here."}}
   ]
 }}
 Use exactly these two section headings, in this order.

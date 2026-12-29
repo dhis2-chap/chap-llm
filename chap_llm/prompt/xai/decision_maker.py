@@ -26,7 +26,8 @@ Rules:
   their directions (if main_drivers is empty, say instead that no input clearly
   drove this forecast; if it is null, that the explanation cannot say which inputs
   mattered most), say in plain words how far to
-  trust this (if there are main drivers and more than one run, that every run agreed
+  trust this, using only what the facts give and no verdict such as reliable
+  (if there are main drivers and more than one run, that every run agreed
   on them; otherwise do not say the runs agreed; and only if the fit is weak, that
   the explanation is only partial), and say that this shows what the model relied
   on, not what causes outbreaks.

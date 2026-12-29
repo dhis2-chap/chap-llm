@@ -29,7 +29,8 @@ COMMON_RULES = """\
   cases.
 - The direction is about this forecast, not about the input. Do not say whether the
   input itself was high or low, and do not turn it into a general rule (never "more
-  rain means fewer cases").
+  rain means fewer cases"). Never put a level word such as higher, lower, more, less,
+  warmer or wetter before an input: name it exactly as in main_drivers.
 - Do not say whether the forecast is an increase or a decrease: the directions are
   about each input's effect on this forecast, not about the forecast's level.
 - Never state or compare how large an effect was, apart from this: the main drivers
@@ -50,7 +51,10 @@ COMMON_RULES = """\
 - A count (n_unreliable_inputs, n_unreliable) that is null means not judged, never
   zero or none: do not mention inputs without a reliable effect at all.
 - Call the explanation partial only when surrogate_fit.status is weak, never for
-  another reason. Never call it full, complete or reliable.
+  another reason. A good fit is not a verdict on the explanation: never call the
+  explanation reliable, trustworthy, accurate, full or complete, whatever the fit. If
+  the fit is good and you mention it, say only what it means: the simple summary
+  closely matched what the model did around this forecast.
 - declared_by_model null means it is not known whether the model uses that input:
   do not say that the model uses it or that it does not.
 - Refer to the location only by the name given in the facts.
