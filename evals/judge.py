@@ -227,6 +227,13 @@ def _explanation(record: dict[str, Any]) -> dict[str, Any]:
                        result_type=result_type_of(record)).explanation.model_dump()
 
 
+def judge_explanation(client: LLMClient, facts: dict[str, Any], explanation: dict[str, Any],
+                      result_type: str = "evaluation") -> dict[str, Any]:
+    """One judge call on one reply: ``status`` and, when ok, the ``statements``. Also used by
+    ``evals.judge_check``, which judges replies that are not in a run folder."""
+    return _one_judgement(client, facts, explanation, result_type)
+
+
 def _one_judgement(client: LLMClient, facts: dict[str, Any], explanation: dict[str, Any],
                    result_type: str = "evaluation") -> dict[str, Any]:
     system, user = judge_messages(facts, explanation, result_type)
