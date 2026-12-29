@@ -1,0 +1,449 @@
+{
+  "model": null,
+  "model_name": "chapkit_simple_multistep_model",
+  "model_config": {
+    "user_option_values": {},
+    "additional_continuous_covariates": [
+      "rainfall",
+      "mean_temperature"
+    ]
+  },
+  "location": "Bokeo",
+  "horizon": 2,
+  "params": {
+    "granularity": 10,
+    "num_perturbations": 300,
+    "surrogate_name": "ridge",
+    "segmenter_name": "uniform",
+    "sampler_name": "background",
+    "weighter_name": "pairwise",
+    "last_n": null
+  },
+  "csv": "lao_admin1_monthly_names.csv",
+  "history": {
+    "first_period": "1998-01",
+    "last_period": "2010-12",
+    "n_periods": 156
+  },
+  "model_version": "0.1.5",
+  "training_id": "b50717ad60c344808c5a62284594c2a1",
+  "seed": 3,
+  "seconds": 1105.0,
+  "metrics": {
+    "r2": 0.2972722467489788,
+    "n_eff": 299.81994646228907,
+    "delta_eloss": 100.61706197902635,
+    "auc_top_k": 374.84015876952253,
+    "auc_bottom_k": 274.2230967904962
+  },
+  "coefficients": [
+    [
+      "mean_temperature_lag_0",
+      -0.6444400960732486
+    ],
+    [
+      "mean_relative_humidity_lag_9",
+      -0.18880596962874252
+    ],
+    [
+      "mean_relative_humidity_lag_3",
+      0.14703495350568963
+    ],
+    [
+      "mean_temperature_lag_5",
+      -0.12846069745844435
+    ],
+    [
+      "rainfall_lag_8",
+      0.11017795236954808
+    ],
+    [
+      "disease_cases_lag_8",
+      0.09243193227168266
+    ],
+    [
+      "mean_temperature_lag_1",
+      0.0908819100197761
+    ],
+    [
+      "disease_cases_lag_0",
+      -0.0878976497593873
+    ],
+    [
+      "rainfall_fut_2",
+      -0.08415529611857137
+    ],
+    [
+      "mean_relative_humidity_lag_1",
+      0.06194362420095001
+    ],
+    [
+      "rainfall_fut_1",
+      0.055462637437249114
+    ],
+    [
+      "rainfall_lag_9",
+      0.05524764088703325
+    ],
+    [
+      "disease_cases_lag_7",
+      0.050491036893407594
+    ],
+    [
+      "disease_cases_lag_2",
+      0.04764456196760709
+    ],
+    [
+      "disease_cases_lag_4",
+      0.04412870868336215
+    ],
+    [
+      "disease_cases_lag_6",
+      0.04380059146875317
+    ],
+    [
+      "disease_cases_lag_5",
+      0.041038857804629764
+    ],
+    [
+      "mean_temperature_lag_8",
+      0.03945946666394361
+    ],
+    [
+      "mean_temperature_lag_9",
+      -0.03906839788158809
+    ],
+    [
+      "mean_relative_humidity_lag_0",
+      0.038183268798538714
+    ],
+    [
+      "mean_temperature_lag_7",
+      0.03420559891236327
+    ],
+    [
+      "mean_relative_humidity_fut_2",
+      0.03414262240390542
+    ],
+    [
+      "mean_relative_humidity_lag_8",
+      0.030983443431503888
+    ],
+    [
+      "rainfall_lag_0",
+      0.030470771531214306
+    ],
+    [
+      "mean_relative_humidity_lag_6",
+      -0.028267982531471718
+    ],
+    [
+      "mean_temperature_lag_6",
+      -0.027340562041058673
+    ],
+    [
+      "rainfall_lag_6",
+      -0.027277816855834948
+    ],
+    [
+      "mean_relative_humidity_lag_5",
+      0.026845524782964102
+    ],
+    [
+      "population",
+      0.026563265919956513
+    ],
+    [
+      "rainfall_lag_2",
+      0.02561057169161395
+    ],
+    [
+      "rainfall_lag_3",
+      -0.025597681656061376
+    ],
+    [
+      "rainfall_lag_4",
+      -0.025460323061138972
+    ],
+    [
+      "mean_temperature_lag_2",
+      0.02465102389352859
+    ],
+    [
+      "disease_cases_lag_1",
+      0.02396017851243063
+    ],
+    [
+      "mean_relative_humidity_lag_4",
+      -0.023581237265995432
+    ],
+    [
+      "mean_relative_humidity_lag_7",
+      0.02233432623478331
+    ],
+    [
+      "disease_cases_lag_9",
+      -0.0212807068140004
+    ],
+    [
+      "rainfall_lag_7",
+      -0.017914184099057155
+    ],
+    [
+      "disease_cases_lag_3",
+      -0.015902184345221948
+    ],
+    [
+      "rainfall_lag_5",
+      0.013684265607590347
+    ],
+    [
+      "mean_relative_humidity_fut_1",
+      0.010539372054202736
+    ],
+    [
+      "mean_temperature_fut_1",
+      0.009735419150266614
+    ],
+    [
+      "mean_temperature_lag_4",
+      0.006485435370640037
+    ],
+    [
+      "rainfall_lag_1",
+      -0.00432998158242287
+    ],
+    [
+      "mean_temperature_lag_3",
+      -0.00423747079122136
+    ],
+    [
+      "mean_relative_humidity_lag_2",
+      0.0040538459116224645
+    ],
+    [
+      "mean_temperature_fut_2",
+      -0.0009784256448802505
+    ]
+  ],
+  "segment_periods": {
+    "disease_cases": [
+      [
+        0,
+        "2009-04",
+        "2010-12"
+      ],
+      [
+        1,
+        "2008-01",
+        "2009-03"
+      ],
+      [
+        2,
+        "2006-10",
+        "2007-12"
+      ],
+      [
+        3,
+        "2005-07",
+        "2006-09"
+      ],
+      [
+        4,
+        "2004-04",
+        "2005-06"
+      ],
+      [
+        5,
+        "2003-01",
+        "2004-03"
+      ],
+      [
+        6,
+        "2001-10",
+        "2002-12"
+      ],
+      [
+        7,
+        "2000-07",
+        "2001-09"
+      ],
+      [
+        8,
+        "1999-04",
+        "2000-06"
+      ],
+      [
+        9,
+        "1998-01",
+        "1999-03"
+      ]
+    ],
+    "mean_relative_humidity": [
+      [
+        0,
+        "2009-04",
+        "2010-12"
+      ],
+      [
+        1,
+        "2008-01",
+        "2009-03"
+      ],
+      [
+        2,
+        "2006-10",
+        "2007-12"
+      ],
+      [
+        3,
+        "2005-07",
+        "2006-09"
+      ],
+      [
+        4,
+        "2004-04",
+        "2005-06"
+      ],
+      [
+        5,
+        "2003-01",
+        "2004-03"
+      ],
+      [
+        6,
+        "2001-10",
+        "2002-12"
+      ],
+      [
+        7,
+        "2000-07",
+        "2001-09"
+      ],
+      [
+        8,
+        "1999-04",
+        "2000-06"
+      ],
+      [
+        9,
+        "1998-01",
+        "1999-03"
+      ]
+    ],
+    "mean_temperature": [
+      [
+        0,
+        "2009-04",
+        "2010-12"
+      ],
+      [
+        1,
+        "2008-01",
+        "2009-03"
+      ],
+      [
+        2,
+        "2006-10",
+        "2007-12"
+      ],
+      [
+        3,
+        "2005-07",
+        "2006-09"
+      ],
+      [
+        4,
+        "2004-04",
+        "2005-06"
+      ],
+      [
+        5,
+        "2003-01",
+        "2004-03"
+      ],
+      [
+        6,
+        "2001-10",
+        "2002-12"
+      ],
+      [
+        7,
+        "2000-07",
+        "2001-09"
+      ],
+      [
+        8,
+        "1999-04",
+        "2000-06"
+      ],
+      [
+        9,
+        "1998-01",
+        "1999-03"
+      ]
+    ],
+    "rainfall": [
+      [
+        0,
+        "2009-04",
+        "2010-12"
+      ],
+      [
+        1,
+        "2008-01",
+        "2009-03"
+      ],
+      [
+        2,
+        "2006-10",
+        "2007-12"
+      ],
+      [
+        3,
+        "2005-07",
+        "2006-09"
+      ],
+      [
+        4,
+        "2004-04",
+        "2005-06"
+      ],
+      [
+        5,
+        "2003-01",
+        "2004-03"
+      ],
+      [
+        6,
+        "2001-10",
+        "2002-12"
+      ],
+      [
+        7,
+        "2000-07",
+        "2001-09"
+      ],
+      [
+        8,
+        "1999-04",
+        "2000-06"
+      ],
+      [
+        9,
+        "1998-01",
+        "1999-03"
+      ]
+    ]
+  },
+  "model_declares": {
+    "target": "disease_cases",
+    "required_covariates": [],
+    "allow_free_additional_continuous_covariates": true,
+    "additional_continuous_covariates": [
+      "rainfall",
+      "mean_temperature"
+    ]
+  },
+  "chap_core_version": "2.11.0.dev0"
+}

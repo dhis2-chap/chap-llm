@@ -40,6 +40,13 @@ INPUTS: dict[str, Input] = {
     # Synthetic, from the minimalist files (scripts/make_synthetic_xai.py):
     "xai_synthetic_no_main_driver": Input("xai", XAI / "synthetic_no_main_driver", dataset=_SUBSET),  # empty list
     "xai_synthetic_too_few_features": Input("xai", XAI / "synthetic_too_few_features", dataset=_SUBSET),
+    # More places and horizon 2 (scripts/run_lime.py). The files hold their own periods, so no dataset:
+    "xai_minimalist_savannakhet": Input("xai", XAI / "minimalist_savannakhet"),  # good fit, 2 drivers, both down
+    "xai_minimalist_vientiane": Input("xai", XAI / "minimalist_vientiane"),  # good fit, 2 drivers, both down
+    "xai_minimalist_bokeo_h2": Input("xai", XAI / "minimalist_bokeo_h2"),  # horizon 2, 1 driver: forecast-period weather
+    "xai_multistep_savannakhet": Input("xai", XAI / "multistep_savannakhet"),  # weak fit, old cases up
+    "xai_multistep_vientiane_capital": Input("xai", XAI / "multistep_vientiane_capital"),  # good fit, old cases up
+    "xai_multistep_bokeo_h2": Input("xai", XAI / "multistep_bokeo_h2"),  # horizon 2, weak fit, 1 driver
 }
 
 

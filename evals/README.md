@@ -39,8 +39,8 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
 
   `lao_large` keeps its name, because earlier runs are recorded under it.
 
-  The XAI inputs are LIME results for one forecast (Bokeo, 1 month ahead): a folder of
-  seed files plus the CSV the run used (`tests/data/xai/README.md`). The edge cases read
+  The XAI inputs are LIME results for one forecast (one place, 1 or 2 months ahead): a folder of
+  seed files, plus the CSV the run used for the two oldest runs (`tests/data/xai/README.md`). The edge cases read
   fewer seeds of the same real files, give them a declared input list, or are synthetic
   copies (`scripts/make_synthetic_xai.py`):
 
@@ -54,6 +54,12 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
   | `xai_minimalist_declared_not_covered` | `minimalist_example_uv` | declared inputs add humidity, which the explanation gives no weight (`declared_inputs_not_explained`) |
   | `xai_synthetic_no_main_driver` | `minimalist_example_uv` | synthetic: drivers judged, none qualifies (empty list, `no_main_driver`) |
   | `xai_synthetic_too_few_features` | `minimalist_example_uv` | synthetic: 4 features with weight, nothing judged (`too_few_features`) |
+  | `xai_minimalist_savannakhet` | `minimalist_example_uv` | another place: good fit, 2 main drivers, both down |
+  | `xai_minimalist_vientiane` | `minimalist_example_uv` | another place: good fit, 2 main drivers, both down |
+  | `xai_minimalist_bokeo_h2` | `minimalist_example_uv` | 2 months ahead: 1 main driver, forecast-period temperature, up |
+  | `xai_multistep_savannakhet` | Simple Multistep | another place: weak fit, past cases up, temperature down |
+  | `xai_multistep_vientiane_capital` | Simple Multistep | another place: good fit, past cases up, rainfall down |
+  | `xai_multistep_bokeo_h2` | Simple Multistep | 2 months ahead: weak fit, 1 main driver |
 - `--audiences`: default all three.
 - `--repeats`: replies per case (default 5).
 - `--temperature`: for local writers (default 0, the production setting). Claude rejects
