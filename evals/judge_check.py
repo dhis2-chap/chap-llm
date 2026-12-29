@@ -25,7 +25,8 @@ is an upper bound.
 What it cannot measure: kinds of error code cannot plant, such as "overstates trust" in new
 words or a statement "not in the facts". Those still need people (FINDINGS section 27).
 
-Writes <run>/judge_check/calls.jsonl (resumable) and report.md (holds reply text: keep it
+Writes <run>/judge_check/calls.jsonl (resumable, per judge and judge prompt version; the
+report counts only the tasks of the current run) and report.md (holds reply text: keep it
 in runs/). Only approved example inputs are judged.
 """
 
@@ -46,8 +47,10 @@ from chap_llm.check.xai.drivers import direction_in
 from chap_llm.check.xai.text import main_drivers, sentences
 from chap_llm.llm.client import LLMClient, OpenAICompatibleClient
 from evals.inputs import INPUTS
-from evals.judge import (MAX_TOKENS, current_judgements, judge_explanation, judge_schema, read_judgements)
-from evals.result_types import Input, facts_for
+from evals.judge import (MAX_TOKENS, counted_judgements, current_judgements, judge_explanation, judge_prompt_version,
+                         judge_schema, read_judgements)
+from evals.report import newest_inputs
+from evals.result_types import Input, facts_for, result_type_of
 from evals.run import read_jsonl, read_records, require_approved_for_claude
 from evals.writers import Writer, parse_writers, writer_config
 
@@ -238,12 +241,20 @@ def _explanation(record: dict[str, Any]) -> dict[str, Any]:
     return {"summary": reply.get("summary") or "", "sections": reply.get("sections") or []}
 
 
+def _reply(record: dict[str, Any]) -> tuple:
+    """One reply: input version, audience, writer and repeat (as the judge keys it)."""
+    return record["input"], record["input_sha256"], record["audience"], record["writer"], record["repeat"]
+
+
 def judged_replies(run_dir: Path, judge_writer: Writer) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """(reply record, judgement) for every reply the current judge prompt judged, ok."""
-    records = {(r["writer"], r["audience"], r["input"], r["repeat"]): r for r in read_records(run_dir)}
+    """(reply record, judgement) for every XAI reply to the newest version of its input that
+    the current judge prompt judged, ok: the judgements the judge report counts."""
+    records = [r for r in read_records(run_dir) if result_type_of(r) == "xai"]
+    by_reply = {_reply(r): r for r in newest_inputs(records)}
+    judgements = [j for j in current_judgements(read_judgements(run_dir), judge_writer) if result_type_of(j) == "xai"]
     out = []
-    for j in current_judgements(read_judgements(run_dir), judge_writer):
-        record = records.get((j["writer"], j["audience"], j["input"], j["repeat"]))
+    for j in counted_judgements(judgements, records):
+        record = by_reply.get(_reply(j))
         if j["status"] == "ok" and record is not None and record["input"] in INPUTS:
             out.append((record, j))
     return out
@@ -283,6 +294,16 @@ def _key(task: dict[str, Any]) -> tuple:
     return (task["part"], task["kind"], task["writer"], task["audience"], task["input"], task["repeat"])
 
 
+def current_calls(rows: list[dict[str, Any]], todo: list[dict[str, Any]], judge: str, prompt: str) -> list[dict[str, Any]]:
+    """The last call of each task in ``todo`` by this judge with this judge prompt: older
+    prompts, other judges and tasks of an earlier, larger run are left out, and a failed call
+    tried again counts once, by its last result."""
+    wanted = {_key(t) for t in todo}
+    last = {_key(r): r for r in rows if r.get("judge") == judge and r.get("judge_prompt") == prompt
+            and _key(r) in wanted}
+    return list(last.values())
+
+
 def tasks(run_dir: Path, judge_writer: Writer, per_kind: int, n_clean: int, n_stability: int) -> list[dict[str, Any]]:
     """Every judge call to make: planted copies, clean copies, and the stability sample."""
     judged = judged_replies(run_dir, judge_writer)
@@ -312,16 +333,18 @@ def tasks(run_dir: Path, judge_writer: Writer, per_kind: int, n_clean: int, n_st
 
 
 def run(run_dir: Path, judge_writer: Writer, client: LLMClient, todo: list[dict[str, Any]]) -> None:
+    """Judge every task not judged yet, ok, by this judge with the current judge prompt."""
     path = run_dir / "judge_check" / CALLS
     path.parent.mkdir(exist_ok=True)
-    done = {_key(t) for t in read_jsonl(path)[0] if t.get("status") == "ok"}
+    prompt = judge_prompt_version("xai")
+    done = {_key(c) for c in current_calls(read_jsonl(path)[0], todo, judge_writer.name, prompt) if c.get("status") == "ok"}
     for t in todo:
         if _key(t) in done:
             continue
         facts = facts_for(INPUTS[t["input"]], t["audience"])
         outcome = judge_explanation(client, facts, t["explanation"], "xai")
         with path.open("a") as f:
-            f.write(json.dumps(t | {"judge": judge_writer.name, **outcome}) + "\n")
+            f.write(json.dumps(t | {"judge": judge_writer.name, "judge_prompt": prompt, **outcome}) + "\n")
         print(f"{t['part']} {t['kind']} {t['writer']} {t['audience']} {t['input']}: {outcome['status']}", flush=True)
 
 
@@ -422,6 +445,8 @@ def main(argv: list[str] | None = None) -> None:
     if len(judges) != 1:
         parser.error("--judge takes exactly one model name")
     judge_writer = judges[0]
+    if not judged_replies(args.run_dir, judge_writer):
+        parser.error(f"no XAI replies in {args.run_dir} judged by {judge_writer.name} with the current judge prompt")
     todo = tasks(args.run_dir, judge_writer, args.per_kind, args.clean, args.stability)
     inputs: dict[str, Input] = {t["input"]: INPUTS[t["input"]] for t in todo}
     require_approved_for_claude(inputs, [judge_writer])
@@ -429,7 +454,8 @@ def main(argv: list[str] | None = None) -> None:
         config = writer_config(judge_writer, 0.0, judge_schema("xai"), max_tokens=MAX_TOKENS)
         with OpenAICompatibleClient(config) as client:
             run(args.run_dir, judge_writer, client, todo)
-    calls = [c for c in read_jsonl(args.run_dir / "judge_check" / CALLS)[0] if c.get("judge") == judge_writer.name]
+    calls = current_calls(read_jsonl(args.run_dir / "judge_check" / CALLS)[0], todo, judge_writer.name,
+                          judge_prompt_version("xai"))
     text = report(summarise(calls), layer1_agreement(judged_replies(args.run_dir, judge_writer)),
                   args.run_dir, judge_writer.name)
     (args.run_dir / "judge_check" / "report.md").write_text(text)

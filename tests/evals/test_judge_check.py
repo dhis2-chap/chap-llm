@@ -8,7 +8,8 @@ import pytest
 
 from chap_llm.check import check_reply
 from evals.inputs import INPUTS
-from evals.judge_check import (PLANTS, Planted, found, report, run, spread, summarise)
+from evals.judge import judge_prompt_version
+from evals.judge_check import (PLANTS, Planted, current_calls, found, judged_replies, report, run, spread, summarise)
 from evals.result_types import facts_for
 from evals.writers import Writer
 
@@ -134,3 +135,62 @@ def test_run_is_resumable(tmp_path):
 def test_spread_takes_items_evenly():
     assert spread(list(range(10)), 3) == [0, 4, 9]
     assert spread([1, 2], 5) == [1, 2]
+
+
+TODO = [{"part": "clean", "kind": "unchanged", "writer": "w", "audience": AUDIENCE, "input": "xai_minimalist",
+         "repeat": 1, "explanation": CLEAN}]
+
+
+def saved_calls(run_dir):
+    return [json.loads(line) for line in (run_dir / "judge_check" / "calls.jsonl").read_text().splitlines()]
+
+
+def test_a_second_judge_on_the_same_run_is_judged_too(tmp_path):
+    judge = FakeJudge()
+    run(tmp_path, Writer("first", "claude"), judge, TODO)
+    run(tmp_path, Writer("second", "claude"), judge, TODO)
+    assert judge.calls == 2
+    assert len(current_calls(saved_calls(tmp_path), TODO, "second", judge_prompt_version("xai"))) == 1
+
+
+def test_calls_with_another_judge_prompt_are_judged_again_and_not_counted(tmp_path):
+    (tmp_path / "judge_check").mkdir()
+    old = TODO[0] | {"judge": "judge", "judge_prompt": "old", "status": "ok", "statements": []}
+    (tmp_path / "judge_check" / "calls.jsonl").write_text(json.dumps(old) + "\n")
+    judge = FakeJudge()
+    run(tmp_path, Writer("judge", "claude"), judge, TODO)
+    assert judge.calls == 1
+    counted = current_calls(saved_calls(tmp_path), TODO, "judge", judge_prompt_version("xai"))
+    assert [c["judge_prompt"] for c in counted] == [judge_prompt_version("xai")]
+
+
+def test_only_the_tasks_of_this_run_count_and_a_retried_call_counts_once():
+    prompt = judge_prompt_version("xai")
+    task = TODO[0] | {"judge": "judge", "judge_prompt": prompt}
+    rows = [task | {"status": "error", "statements": None}, task | {"status": "ok", "statements": []},
+            task | {"repeat": 2, "status": "ok", "statements": []}]  # a task of an earlier, larger run
+    counted = current_calls(rows, TODO, "judge", prompt)
+    assert [(c["repeat"], c["status"]) for c in counted] == [(1, "ok")]
+    assert summarise(counted)["failed_calls"] == 0
+
+
+def test_judged_replies_keep_only_xai_replies_to_the_newest_input_version(tmp_path):
+    judge = Writer("claude-sonnet-5-5", "claude")
+    reply = json.dumps(CLEAN)
+
+    def record(sha, result_type="xai", text=reply):
+        return {"input": "xai_minimalist", "input_sha256": sha, "audience": AUDIENCE, "writer": "qwen2.5:14b",
+                "repeat": 1, "status": "ok", "failed_steps": [], "reply": text, "result_type": result_type}
+
+    def judgement(sha, n_errors, result_type="xai"):
+        return (record(sha, result_type) | {"judge": judge.name, "judge_prompt": judge_prompt_version(result_type),
+                                            "statements": [statement("Wrong.")] * n_errors})
+
+    old, new = record("old-hash"), record("new-hash", text=reply.replace("both", "each"))
+    evaluation = record("new-hash", "evaluation") | {"input": "small"}
+    (tmp_path / "replies.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [old, new, evaluation]))
+    (tmp_path / "judgements.jsonl").write_text("".join(
+        json.dumps(j) + "\n" for j in [judgement("new-hash", 1), judgement("old-hash", 0),
+                                         judgement("new-hash", 0, "evaluation") | {"input": "small"}]))
+    pairs = judged_replies(tmp_path, judge)
+    assert [(r["input_sha256"], len(j["statements"])) for r, j in pairs] == [("new-hash", 1)]
