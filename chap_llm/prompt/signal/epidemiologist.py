@@ -55,8 +55,8 @@ def _rules(case: Case) -> str:
 def _prompt(case: Case) -> str:
     summary = case.sentence(
         "One or two plain sentences:",
-        ("signal", "that a signal was raised, for which place and period, and how clear the result was."),
-        ("no_signal", "that no signal was raised, for which place and period, and how clear the result was."),
+        ("signal", "that a signal was raised, for which place and period, and how clear it was that the chance reached the chance needed."),
+        ("no_signal", "that no signal was raised, for which place and period, and how clear it was that the chance stayed below the chance needed."),
         ("not_judged", "that it could not be judged whether there is a signal, and for which place and period."),
     )
     decision = case.sentence(
@@ -79,7 +79,6 @@ def _prompt(case: Case) -> str:
         ("signal", "A signal is a warning, not a confirmed outbreak."),
         ("no_signal", "An outbreak can still happen without a signal."),
         ("not_judged", "This says nothing about the risk of an outbreak."),
-        "The other limitations are added separately in fixed wording, so do not list them here.",
     )
     return f"""\
 You explain one result of a disease-forecasting model to an epidemiologist: whether one

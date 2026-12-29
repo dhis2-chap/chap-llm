@@ -170,7 +170,8 @@ def common_rules(case: Case) -> str:
 - Do not give advice or say what anyone should do.
 - Never write a number of cases. The facts do not have one.
 - The codes in "caveats" are turned into fixed sentences by code and added to your reply
-  separately. Do not write a "caveats" field, and do not contradict them.
+  separately. Do not write a "caveats" field, do not contradict them, and do not write
+  limitations of your own: only the ones the JSON structure below asks for.
 - Write plain, full sentences. Never copy field names or codes with underscores into the
   text, and never write lists of "name: value" pairs.
 - Write signal, never "alert" in any form. Write the model, never "system", for what made

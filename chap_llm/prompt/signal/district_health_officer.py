@@ -21,8 +21,8 @@ _HOW_HIGH = "- Do not say how high the outbreak threshold is or what is added to
 def _prompt(case: Case) -> str:
     summary = case.sentence(
         "One or two plain sentences:",
-        ("signal", "that a signal was raised, for which place and period, and how clear the result was."),
-        ("no_signal", "that no signal was raised, for which place and period, and how clear the result was."),
+        ("signal", "that a signal was raised, for which place and period, and how clear it was that the chance reached the chance needed."),
+        ("no_signal", "that no signal was raised, for which place and period, and how clear it was that the chance stayed below the chance needed."),
         ("not_judged", "that it could not be judged whether there is a signal, and for which place and period."),
     )
     shows = case.sentence(
@@ -41,7 +41,6 @@ def _prompt(case: Case) -> str:
         ("fewer_years", "How many years were requested."),
         ("too_few_years", "How many years of past data there were, and that they were not enough for a threshold."),
         ("no_years", "There were no usable years of past data."),
-        "The other limitations are added separately in fixed wording, so do not list them here.",
     )
     return f"""\
 You explain one result of a disease-forecasting model to a district health officer. The
