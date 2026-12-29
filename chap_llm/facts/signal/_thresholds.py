@@ -14,7 +14,8 @@ ours only until the expert group decides it.
 THRESHOLDS_VALIDATED = False
 
 # A chance closer to the chance needed than this is "just" reached or missed, as a share
-# (0.10 = 10 percentage points). Exactly this far away is "clearly".
+# (0.10 = 10 percentage points). Exactly this far away is "clearly". Less when there is less
+# room: with 95% needed, a chance can be at most 5 points above it.
 # TODO(expert group): decide the distance.
 JUST_DISTANCE = 0.10
 

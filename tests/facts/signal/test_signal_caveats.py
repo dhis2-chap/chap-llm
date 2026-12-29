@@ -73,7 +73,7 @@ def test_with_several_levels_the_threshold_rule_names_the_one_it_is_about(monito
     [make_level("monitor", None), make_level("action", None, rule=SeasonalRule(std_multiplier=2))],
 ])
 def test_when_nothing_was_judged_the_sentence_names_no_level_and_no_strategy(levels):
-    """The decision maker facts do not say how many levels there are, so it must fit both."""
+    """The same sentence is used for one level and for several, so it must fit both."""
     assert sentences(make_signal(*levels))[0] == (
         THRESHOLD_RULE_CODE,
         "Under the signal policy, an outbreak means more cases than a threshold set from past cases, "
@@ -91,6 +91,13 @@ def test_the_threshold_rule_replaces_short_baseline_for_the_decision_maker_only(
 
 def test_short_baseline_stays_without_a_threshold_rule_in_the_facts():
     assert caveat_sentences(["short_baseline"], DM, {}) == [("short_baseline", CAVEAT_TEXTS["short_baseline"][DM])]
+
+
+@pytest.mark.parametrize("audience,says_close", [("epidemiologist", True), ("district_health_officer", False), (DM, False)])
+def test_with_few_samples_no_sentence_contradicts_the_percentages(audience, says_close):
+    """80% with 50% needed is "just" with 10 samples. Only who is told about the samples may read "close"."""
+    text = dict(sentences(make_signal(make_level(chance=0.8), n_samples=10), audience))["near_limit"]
+    assert ("close" in text) == ("samples" in text) == says_close
 
 
 @pytest.mark.parametrize("name", CASES)

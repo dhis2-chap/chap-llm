@@ -59,6 +59,14 @@ def test_nothing_judged_is_not_the_same_as_no_signal():
     assert facts["caveats"] == ["not_judged", "backtest_signal", "default_policy"]
 
 
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_with_several_levels_and_none_judged_no_level_gives_the_rule(audience):
+    """The levels may have different rules, so the first one's would be told as the policy's."""
+    facts = facts_of(make_level("monitor", None), make_level("action", None, rule=SEASONAL), audience=audience)
+    assert facts["threshold_rule"] is None
+    assert facts["caveats"] == ["not_judged", "backtest_signal", "default_policy"]
+
+
 # ── privacy ───────────────────────────────────────────────────────────────────
 
 
@@ -109,6 +117,8 @@ def test_the_chance_is_about_the_level_the_signal_carries(name, level, percent):
     ((0.4, 0.5), (0.3, 0.8), "monitor"),    # the mild level is closest
     ((0.5, 0.6), (0.4, 0.5), "monitor"),    # equally close, also with float noise: the least severe
     ((None, 0.5), (0.1, 0.5), "action"),   # a level without a threshold is not judged
+    ((0.42, 0.5), (0.0, 0.05), "monitor"),    # just missed, though the other misses fewer points
+    ((0.0, 0.05), (0.42, 0.5), "action"),
 ])
 def test_without_a_signal_the_chance_is_about_the_closest_judged_level(monitor, action, level, audience):
     facts = facts_of(
@@ -119,6 +129,15 @@ def test_without_a_signal_the_chance_is_about_the_closest_judged_level(monitor, 
     assert facts["signal"] == {"raised": False, "level": None}
     assert facts["chance"]["level"] == level
     assert facts["threshold_rule"]["baseline_years_used"] == {"monitor": 4, "action": 5}[level]
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_a_close_miss_is_not_hidden_by_a_level_with_fewer_points_missing(audience):
+    """With 50 samples 12 points below 50% is "just"; 10 points below 94% is "clearly"."""
+    facts = facts_of(
+        make_level("monitor", 0.38), make_level("action", 0.84, needed=0.94), n_samples=50, audience=audience)
+    assert (facts["chance"]["level"], facts["chance"]["margin"]) == ("monitor", "just_below")
+    assert "near_limit" in facts["caveats"]
 
 
 # ── the margin ────────────────────────────────────────────────────────────────
@@ -135,6 +154,14 @@ def test_without_a_signal_the_chance_is_about_the_closest_judged_level(monitor, 
     (0.75, 0.5, 16, "clearly_reached"),     # exactly two standard errors
     (0.25, 0.5, 16, "clearly_below"),
     (0.95, 1.0, 10, "just_below"),          # no standard error at 100% needed: 10 points
+    (1.0, 0.95, 1000, "clearly_reached"),   # less than 10 points of room: all of it is "clearly"
+    (0.99, 0.95, 1000, "just_reached"),
+    (0.0, 0.05, 1000, "clearly_below"),
+    (0.01, 0.05, 1000, "just_below"),
+    (0.86, 0.95, 1000, "just_below"),       # the other side has room for 10 points
+    (1.0, 0.95, 10, "just_reached"),        # but 10 samples cannot tell
+    (1.0, 1.0, 1000, "just_reached"),       # equal is never "clearly above"
+    (0.0, 0.0, 1000, "just_reached"),
 ])
 def test_the_margin(chance, needed, n_samples, margin):
     assert classify_margin(chance, needed, n_samples) == margin

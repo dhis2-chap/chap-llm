@@ -30,22 +30,31 @@ _TOL = 1e-9
 
 def explained_level(result: SignalResult) -> Optional[LevelResult]:
     """The level ``chance`` is about: the one the signal carries, or without a signal the
-    judged level closest to being reached (fewest percentage points missing; the least severe
-    of equals). None when no level could be judged."""
+    judged level closest to being reached: a level that was "just" missed before one that was
+    clearly missed, so a close miss is never hidden; then the fewest percentage points
+    missing; then the least severe. None when no level could be judged."""
     if result.level_reached is not None:
         return result.level_reached
-    judged = [level for level in result.levels if level.chance is not None]
-    # rounded, so float noise does not decide between two equal distances
-    return min(judged, key=lambda level: round(level.chance_needed - level.chance, 9), default=None)
+
+    def distance(level: LevelResult) -> tuple[bool, float]:
+        margin = classify_margin(level.chance, level.chance_needed, result.n_samples)
+        # rounded, so float noise does not decide between two equal distances
+        return margin != "just_below", round(level.chance_needed - level.chance, 9)
+
+    return min((level for level in result.levels if level.chance is not None), key=distance, default=None)
 
 
 def classify_margin(chance: float, needed: float, n_samples: int) -> str:
     """ "clearly_reached", "just_reached", "just_below" or "clearly_below". "just" is closer to
     the chance needed than the larger of ``JUST_DISTANCE`` and ``JUST_STANDARD_ERRORS``
-    standard errors; exactly that far away is "clearly"."""
+    standard errors; exactly that far away is "clearly". With 95% needed a chance can be at
+    most 5 points above it, so ``JUST_DISTANCE`` is never more than the room on that side:
+    else no signal could be clear. A chance equal to the chance needed is always "just"."""
+    room = 1 - needed if chance >= needed else needed
     standard_error = sqrt(needed * (1 - needed) / n_samples)
-    limit = max(t.JUST_DISTANCE, t.JUST_STANDARD_ERRORS * standard_error)
-    just = abs(chance - needed) < limit - _TOL
+    limit = max(min(t.JUST_DISTANCE, room), t.JUST_STANDARD_ERRORS * standard_error)
+    distance = abs(chance - needed)
+    just = distance < limit - _TOL or distance <= _TOL
     if chance >= needed:
         return "just_reached" if just else "clearly_reached"
     return "just_below" if just else "clearly_below"
@@ -180,7 +189,9 @@ def build_signal_facts(result: SignalResult, audience: str) -> dict[str, Any]:
             {"name": each.name, "reached": each.reached, **_chance_facts(each, result.n_samples)}
             for each in result.levels
         ]
-    facts["threshold_rule"] = _rule_facts(level or result.levels[0], aud)
+    # each level has its own rule, so with several levels and none judged there is not one to give
+    rule_level = level or (None if several_levels else result.levels[0])
+    facts["threshold_rule"] = _rule_facts(rule_level, aud) if rule_level else None
     facts["caveats"] = _caveats(result, level, chance and chance["margin"])
     # caveats.CODE_ONLY_KEY, written out here because caveats.py imports this package
     zero_threshold = level is not None and level.threshold < 1  # an outbreak is more cases than the threshold
