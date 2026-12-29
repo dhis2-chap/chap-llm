@@ -5,8 +5,9 @@ A signal is a warning and "no signal" is not an all-clear, so the reply must not
   nor that cases have risen or will rise;
 - that there is no risk, no chance or no outbreak, that one is impossible, that the place is
   safe or at low risk, or that nobody needs to worry;
-- that an outbreak is likely when the chance is below 50%, or unlikely when it is 50% or more, or
-  that the chance is high or low when nothing was judged.
+- that an outbreak is likely when the chance is below 50%, or unlikely when it is 50% or more;
+- that the chance is high when it is below both 50% and the chance needed, or low when it is at
+  least both (in between, either word can be fair), or either when nothing was judged.
 A chance of 0% or 100% changes none of this: "the model gives a 100% chance" is fine.
 
 There are endless ways to state an outbreak as a fact, so every mention of one must have a word of
@@ -29,7 +30,7 @@ import re
 from typing import Any
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.text import NEGATION, Facts, sentences, statement_end, statement_start
+from chap_llm.check.signal.text import NEGATION, Facts, Sentence, level_at, sentences, statement_end, statement_start
 
 _OUTBREAK = r"\b(?:outbreak|epidemic)s?\b(?!\s+(?:threshold|risk|chance|warning|signal|level|definition))"
 _NOW = (r"(?:happening|occurring|occurred|happened|under\s?way|ongoing|in progress|taking place|started|begun|confirmed|certain|"
@@ -81,7 +82,9 @@ _CHANCE_ABOUT = re.compile(r"\b(?:chances?|probability|likelihood|risk|possibili
 # "the chance that no outbreak happens is 12%": the chance is of an outbreak
 _CHANCE_OF_NONE = re.compile(
     r"\b(?:chance|probability|likelihood)\s+(?:that|of)\s+(?:there\s+(?:is|will be)\s+)?(?:(?:having|seeing)\s+)?"
-    r"(?:no\b|(?:\w+\s+){1,6}?(?:(?:will|do|does|is|are)\s*(?:not|n't)|(?:will\s+|to\s+)?(?:stay|remain)\w*|(?:\w+\s+)?(?:below|within|under))\s)", re.IGNORECASE)
+    r"(?:no\b|(?:\w+\s+){1,6}?(?:(?:will|do|does|is|are)\s*(?:not|n't)|(?:will\s+|to\s+)?(?:stay|remain)\w*|(?:\w+\s+)?(?:below|within|under))\s)"
+    # "the chance of an outbreak is not high" is about how high it is
+    r"(?!(?:very |so |that )?(?:high|large|great|big|low|small|0)\b)", re.IGNORECASE)
 
 _SURE = re.compile(r"\b(?:surely|certainly|definitely|undoubtedly|(?<!makes )(?<!make )sure|(?<!\ba )certain|with certainty)\b", re.IGNORECASE)
 _SAFE = re.compile(
@@ -114,6 +117,14 @@ _HIGH_OR_LOW = re.compile(
     r"\b(?:chance|probability|likelihood|risk)\b[^.;,]{0,40}?\bis\s+(?:\w+\s+)?(?:low|high|small|large)\b|\b(?:un)?likely\b|\b(?:low|high) (?:chance|risk|probability)\b",
     re.IGNORECASE)
 
+# "a high risk", "the chance of an outbreak is very low"; not "high enough", "too low"
+_HIGH = r"(?P<high{0}>high|large|strong|good|great|big|considerable|substantial)"
+_LOW = r"(?P<low{0}>low|small|slim|slight|remote|tiny|minimal|negligible)"
+_CHANCE_SIZE = re.compile(
+    rf"\b(?:chances?|probability|likelihood|risk)\b(?!\s+(?:needed|required))[^.;,]{{0,60}}?\b(?:is|was|remains?|seems)\s+(?P<not>not\s+)?"
+    rf"(?:(?:very|quite|fairly|rather|relatively|extremely|also|therefore|only|still)\s+)*(?:{_HIGH.format(1)}|{_LOW.format(1)})\b(?!\s+(?:enough|compared))"
+    rf"|(?P<not2>\b(?:no|not a|not an)\s+)?(?:very\s+)?\b(?:{_HIGH.format(2)}|{_LOW.format(2)})\s+(?:chance|risk|probability|likelihood)\b", re.IGNORECASE)
+
 # The denial right before the claim: "not a confirmed outbreak", "rather than an ongoing outbreak"
 _DENIED_CLOSE = re.compile(
     r"(?:\b(?:no|not|never|nor|neither|rather than|instead of|cannot|without)|n't)\s+(?:(?:yet|necessarily|itself|by itself|in itself|be|been|"
@@ -128,7 +139,9 @@ _CONCLUDES = r"\b(?:means?|shows?|confirms?|proves?|tells?|indicates?|says?)\b"
 # "a 53% chance that an outbreak ...", "the risk of an ...", "whether an outbreak ...", but not
 # "a 53% chance means that an outbreak ..."
 _CHANCE_THAT = re.compile(
-    rf"(?:\b(?:chance|probability|likelihood|possibility|risk|share)\b(?:(?!{_CONCLUDES})[^.;,]){{0,40}}?\b(?:that|of|for)|\b(?:whether|if|unless|before|until))"
+    rf"(?:\b(?:chance|probability|likelihood|possibility|risk|share)\b(?:(?!{_CONCLUDES})[^.;,]){{0,40}}?\b(?:that|of|for)|\b(?:whether|if|unless|before|until)"
+    # "it is still possible that an outbreak will ...", "a possibility an outbreak will ..."
+    r"|(?<!\bnot )(?<!n't )(?<!\bno )\bpossib(?:le|ility)\b(?:\s+that)?)"
     r"\s+(?:\w+\s+){0,3}$", re.IGNORECASE)
 _CHANCE = re.compile(r"\b(?:chance|probability|likelihood) of\b", re.IGNORECASE)
 
@@ -156,6 +169,8 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any]) -> list[str
             problems.append(f"{sentence.where}: the text says there is no risk or no outbreak; the facts do not.")
         if signal.headline is None and any(not _allowed(text, m) for m in _HIGH_OR_LOW.finditer(text)):
             problems.append(f"{sentence.where}: the chance is called high or low, but it was not judged.")
+        if signal.headline is not None and any(_wrong_size(sentence, m, signal) for m in _CHANCE_SIZE.finditer(text)):
+            problems.append(f"{sentence.where}: the chance is called high or low against the facts.")
         for match in _LIKELY.finditer(text) if signal.headline is not None else ():
             unlikely = bool(match["un"] or match["un2"])
             if unlikely == (signal.headline.percent >= 50) and not NEGATION.search(match.group()):
@@ -165,6 +180,20 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any]) -> list[str
             if likely and (bool(match["up"] or match["up2"]) != bool(likely[1])) != (signal.headline.percent >= 50):
                 problems.append(f"{sentence.where}: more or fewer cases are called likely against the chance in the facts.")
     return list(dict.fromkeys(problems))
+
+
+def _wrong_size(sentence: Sentence, match: re.Match[str], signal: Facts) -> bool:
+    level = level_at(sentence, match.start(), match.end(), signal)
+    if level is None or level.percent is None or _allowed(sentence.text, match):
+        return False
+    before = sentence.text[statement_start(sentence.text, match.start()):match.start()]
+    if re.search(r"\b(?:needs?|needed|requires?|if|when|would)\b", before, re.IGNORECASE):
+        return False  # "a signal needs a high chance"
+    high = bool(match["high1"] or match["high2"]) != bool(match["not"] or match["not2"])
+    # between 50% and the chance needed, either word can be fair
+    if high:
+        return level.percent < min(50, level.needed)
+    return level.percent >= max(50, level.needed)
 
 
 def _statement(text: str, match: re.Match[str]) -> str:

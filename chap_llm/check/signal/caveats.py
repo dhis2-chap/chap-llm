@@ -39,4 +39,6 @@ def check_caveats(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
 
 
 def _denied(text: str, match: re.Match[str]) -> bool:
-    return bool(NEGATION.search(text[statement_start(text, match.start()):statement_end(text, match.end())]))
+    statement = text[statement_start(text, match.start()):statement_end(text, match.end())]
+    # "says nothing about the current situation"
+    return bool(NEGATION.search(statement) or re.search(r"\b(?:nothing|nobody)\b", statement, re.IGNORECASE))

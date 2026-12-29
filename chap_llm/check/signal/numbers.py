@@ -30,8 +30,9 @@ _IN_WORDS = re.compile(
     r"\bhalf\b|\bnil\b|\bdecades?\b|\bdozens?\b|\bmany (?:past |previous )?years\b|\b(?:quartile|decile|quintile)s?\b|\b(?:a|1|one|2|3)[- ](?:third|quarter)s?\b"
     r"|\b(?:one|\d+)(?: chance)? in (?:every )?\d{1,3}\b(?!%)", re.IGNORECASE)
 _NO_YEARS = re.compile(
-    r"\b(?:no|without(?: any)?) (?:(?:usable|reported|available|past|previous) )*(?:years|past data|data from past)\b"
+    r"\b(?:no|without(?: any)?) (?:(?:usable|reported|available|past|previous) )*(?:years|past data|data from past)\b(?!(?:\s+of past data)?\s+(?:is|are|was|were)\s+missing)"
     r"|\b0 (?:\w+ )?years\b", re.IGNORECASE)
+_NONE_MISSING = re.compile(r"\bno (?:\w+ ){0,3}?(?:years|data) (?:is|are|was|were) missing\b", re.IGNORECASE)
 _TOO_FEW_YEARS = re.compile(
     r"\b(?:too (?:little|few|short)|not (?:long )?enough|no enough|insufficient) (?:(?:usable|available|past|previous|years of) )*(?:data|years)\b", re.IGNORECASE)
 _FEWER_YEARS = re.compile(r"\bfewer (?:past )?years\b", re.IGNORECASE)
@@ -100,6 +101,8 @@ def _wrong_words(sentence: Sentence, facts: dict[str, Any], signal: Facts):
     text, rule = sentence.text, facts["threshold_rule"]
     if _IN_WORDS.search(text):
         yield "a number is written as a fraction or in words such as decade; use the numbers in the facts."
+    if _NONE_MISSING.search(text) and (signal.headline is None or "short_baseline" in facts["caveats"]):
+        yield "the text says no past data is missing, but the facts do not."
     if rule is not None:
         yield from _wrong_words_on_years(text, rule, signal)
     # no rule: no level could be judged. "Not enough past data" is true then, the rest is not known

@@ -5,7 +5,11 @@ the distance that contradicts ``margin``: "narrowly" or "close to" when it was c
 above", "clearly" or "far from" when it was just. When nothing was judged, any of these is
 rejected. The reply does not have to say how close it was: the caveat ``near_limit`` does.
 
-"Above the outbreak threshold" is about cases, not about the chance, so it is not read.
+"Above the outbreak threshold" is about cases, so it is not read, unless the chance itself is said
+to be above it ("the chance is above the threshold"): then the reader takes it for the chance needed.
+
+The prompt asks for "the result is uncertain" when the margin is "just", so a clear result may not
+be called uncertain, nor a close one certain.
 """
 
 from __future__ import annotations
@@ -14,14 +18,23 @@ import re
 from typing import Any
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.text import NEGATION, Facts, Sentence, level_at, sentences, statement_end, statement_start
+from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, Sentence, level_at, sentences, statement_end, statement_start
 
 # "cases go above the outbreak threshold", "more than normal": about cases
 _ABOUT_CASES = re.compile(
-    r"\b(?:above|over|exceed\w*|pass\w*|cross\w*|surpass\w*|reach\w*|higher than|more than|greater than|below|under)\s+"
+    r"\b(?P<side>above|over|exceed\w*|pass\w*|cross\w*|surpass\w*|reach\w*|higher than|more than|greater than|below|under)\s+"
     r"(?:the\s+|this\s+|that\s+|its\s+|an?\s+)?(?:(?:outbreak\s+)?threshold(?!\s+(?:of\s+)?(?:\d|needed|required))|"
     r"(?:what is\s+)?(?:normal|usual|expected)|(?:past\s+)?\d+(?:\.\d+)?\s*(?:past\s+)?(?:years?|months?|weeks?|periods?|standard)|the (?:mean|average))\b"
     r"|\bstandard deviations? (?:above|over)\b", re.IGNORECASE)
+
+# "the chance (of 72%) is above the threshold", "a 72% chance, above the threshold"
+_CHANCE_IS = re.compile(
+    r"\b(?:chance|probability|likelihood)(?:\s+of\s+\d+(?:\.\d+)?%|\s*\(\d+(?:\.\d+)?%\))?"
+    r"(?:,\s*(?:which\s+(?:is|was)\s+)?|\s+(?:(?:is|was|has|had|did|does|remains?|stays?|stayed|falls?|fell|comes?|came|goes|went)\s+)?)(?:(?:not|also|clearly|well|just|only|far|slightly)\s+)*$", re.IGNORECASE)
+# "the chance was sufficient", "the chance is too low"
+_VERDICT = re.compile(
+    r"\b(?:chance|probability|likelihood)\b(?!\s+(?:needed|required))[^.;,]{0,40}?\b(?:is|was)\s+(?P<not>not\s+)?(?:(?:also|therefore|just|only|clearly|much|far|more than)\s+)*"
+    r"(?:(?P<enough>sufficient|enough|adequate)|(?P<short>insufficient|inadequate|too (?:low|small)))\b", re.IGNORECASE)
 
 _ABOVE = r"(?:above|beyond|over|exceed\w*|surpass\w*|pass(?:ed|es|ing)?|cross(?:ed|es|ing)?|higher than|greater than|larger than|more than|cleared|top(?:s|ped))"
 _AT = r"(?:high enough|enough (?:for|to raise|to reach|to trigger)|sufficient (?:for|to)|reach(?:ed|es|ing)?|met|meets?|meeting|satisf(?:y|ies|ied)|fulfil(?:s|led)?|equal(?:s|led|ed)?|exactly|at least)"
@@ -51,6 +64,11 @@ _FAR = re.compile(
     rf"|\b{_CLEAR_RESULT}\s+(?:signal|result|warning|outcome|answer|decision)\b"
     rf"|\b(?:signal|result|warning|outcome|answer|decision)\s+(?:is|was)\s+(?:(?:very|quite|therefore|also)\s+)?{_CLEAR_RESULT}\b"
     r"|\b(?:wide|large|good|huge|solid|big|clear|comfortable|considerable|substantial|significant) (?:margin|gap|difference)\b", re.IGNORECASE)
+_THE_RESULT = r"\b(?:result|outcome|decision|answer)\s+(?:is|was|remains?)\s+(?:(?:therefore|also|still|very|quite|somewhat|rather|however)\s+)*"
+_UNCERTAIN = re.compile(
+    rf"{_THE_RESULT}(?:uncertain|not (?:\w+ )?certain)\b|\buncertain (?:result|outcome|decision|answer)\b|\bgone either way\b", re.IGNORECASE)
+_CERTAIN = re.compile(
+    rf"{_THE_RESULT}(?:completely |absolutely )?certain\b|\b(?:no|little|without(?: any)?) uncertainty\b(?! (?:about|over) (?:an? |the )?outbreak)", re.IGNORECASE)
 _NOT_BEFORE = re.compile(r"(?:\bnot|n't)\s+(?:very |so |that |come |particularly |an? )*$", re.IGNORECASE)
 _NOT_CLOSE = re.compile(r"\bnot\s+(?:very |so |that )?(?:close|clear|firm|robust|strong)\b", re.IGNORECASE)
 
@@ -60,10 +78,38 @@ def check_margin(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     problems: list[str] = []
     for sentence in sentences(explanation, signal):
         # the comma keeps "just" or "well" before it from being read with what follows
-        sentence = Sentence(sentence.where, _ABOUT_CASES.sub(" THRESHOLD, ", sentence.text), sentence.before)
-        found = [*_wrong_side(sentence, signal), *_wrong_distance(sentence, signal)]
+        sentence = Sentence(sentence.where, _ABOUT_CASES.sub(_without_cases, sentence.text), sentence.before)
+        found = [*_wrong_side(sentence, signal), *_wrong_verdict(sentence, signal),
+                 *_wrong_distance(sentence, signal), *_wrong_certainty(sentence, signal)]
         problems += [f"{sentence.where}: {problem}" for problem in dict.fromkeys(found)]
     return problems
+
+
+def _without_cases(match: re.Match[str]) -> str:
+    if match["side"] and re.search(r"threshold$", match.group(), re.IGNORECASE) and _CHANCE_IS.search(match.string[:match.start()]):
+        return f"{match['side']} the limit"
+    return " THRESHOLD, "
+
+
+def _wrong_verdict(sentence: Sentence, signal: Facts):
+    for match in _VERDICT.finditer(sentence.text):
+        if _CONDITION.search(sentence.text[statement_start(sentence.text, match.start()):match.start()]):
+            continue
+        level = level_at(sentence, match.start(), match.end(), signal)
+        if level is None or level.percent is None:
+            yield "the chance is compared with the chance needed, but it was not judged."
+        elif (bool(match["enough"]) != bool(match["not"])) != (level.percent >= level.needed):
+            yield "the chance is put on the wrong side of the chance needed."
+
+
+def _wrong_certainty(sentence: Sentence, signal: Facts):
+    """The result is that of the whole forecast, or of a level in the sentence: one that fits is enough."""
+    margins = [level.margin for level in (signal.headline, *(signal.levels.get(w) for w in LEVEL.findall(sentence.text)))
+               if level is not None and level.margin is not None]
+    if _UNCERTAIN.search(sentence.text) and margins and not any(m.startswith("just") for m in margins):
+        yield "the result is called uncertain, but it was clear."
+    if _CERTAIN.search(sentence.text) and not any(m.startswith("clearly") for m in margins):
+        yield "the result is called certain, against the facts."
 
 
 def _wrong_side(sentence: Sentence, signal: Facts):

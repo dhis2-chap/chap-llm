@@ -105,6 +105,37 @@ CORRECT_SENTENCES = [
     ("just_no_signal", DM, "The chance was not high enough, but the result is uncertain."),
     ("few_samples", DM, "A somewhat different forecast could have given another result."),
     ("two_levels_not_judged", DHO, "There is not enough past data for an outbreak threshold."),
+    # high, low, sufficient and the threshold, on the right side
+    ("clear_signal", DM, "The chance of an outbreak is high."),
+    ("clear_signal", DM, "The chance is above the threshold."),
+    ("clear_signal", DM, "The chance was sufficient."),
+    ("clear_signal", DM, "The chance of cases going above the threshold is 72%."),
+    ("clearly_no_signal", DM, "The chance of an outbreak is not high."),
+    ("clearly_no_signal", DM, "The chance is below the threshold."),
+    ("clearly_no_signal", DM, "The chance was too low to raise a signal."),
+    ("clearly_no_signal", DM, "The chance was not high enough."),
+    ("clearly_no_signal", DM, "A signal needs a high chance."),
+    ("clearly_no_signal", DM, "A low chance does not mean that an outbreak cannot happen."),
+    ("clearly_no_signal", DM, "The model gives a 4% chance that cases go above the threshold."),
+    ("two_levels_only_severe", DM, "The chance was high enough for the action level."),
+    ("two_levels_no_signal", EPI, "The action level has a low chance."),
+    ("two_levels_no_signal", EPI, "For the monitor level the result is uncertain."),
+    # an outbreak that is possible
+    ("clearly_no_signal", DM, "It is still possible that an outbreak will happen."),
+    ("just_no_signal", DHO, "It is possible that an outbreak will still happen."),
+    ("clearly_no_signal", DM, "There is still a possibility an outbreak will occur."),
+    # not judged, in other words
+    ("not_judged", DM, "No signal decision could be made."),
+    ("not_judged", DM, "No signal judgement was possible."),
+    ("not_judged", DM, "An outbreak threshold is the number of cases that counts as more than normal for a place and time of year."),
+    # levels: the name after the number, and levels without a name
+    ("two_levels_lower", EPI, "The chance was 81% (monitor) and 35% (action)."),
+    ("two_levels_no_signal", EPI, "The chance was 47% (monitor level) and 12% (action level)."),
+    ("two_levels_one_not_judged", EPI, "Another level of the signal policy could not be judged."),
+    ("two_levels_no_signal", DM, "The chance is for the closest level."),
+    ("just_signal", DM, "This result comes from a test on past data and says nothing about the current situation."),
+    ("c_sum_january", EPI, "No past data is missing."),
+    ("c_sum_january", DHO, "No years of past data are missing."),
     ("just_signal", DM, "The forecast looks two months ahead."),
     # no signal is not an all-clear
     ("clearly_no_signal", DM, "This does not mean there is no risk of an outbreak."),
@@ -419,6 +450,38 @@ WRONG_SENTENCES = [
     ("numbers", "two_levels_not_judged", EPI, "There were only 2 years of past data."),
     ("numbers", "two_levels_not_judged", EPI, "The signal policy uses the 75th percentile."),
     ("margin", "few_samples", DM, "The chance was clearly above the chance needed."),
+    # high or low against the chance
+    ("certainty", "clearly_no_signal", DM, "There is a high risk of an outbreak."),
+    ("certainty", "clearly_no_signal", DM, "The chance of an outbreak is very high."),
+    ("certainty", "clear_signal", DM, "The chance of an outbreak is very low."),
+    ("certainty", "clear_signal", DM, "The chance of an outbreak is not high."),
+    ("certainty", "full_chance", DM, "The chance of an outbreak was low."),
+    ("certainty", "two_levels_no_signal", EPI, "The action level has a high chance."),
+    ("certainty", "clearly_no_signal", DM, "It is not possible that an outbreak will happen."),
+    # the chance against "the threshold", or enough or not
+    ("margin", "clearly_no_signal", DM, "The chance is above the threshold."),
+    ("margin", "clearly_no_signal", DM, "The chance exceeded the threshold."),
+    ("margin", "clearly_no_signal", DM, "The chance of 4% was above the outbreak threshold."),
+    ("margin", "clearly_no_signal", DM, "The chance was sufficient."),
+    ("margin", "clear_signal", DM, "The chance is below the threshold."),
+    ("margin", "clear_signal", DM, "The chance is not above the threshold."),
+    ("margin", "clear_signal", DM, "The chance was insufficient."),
+    ("margin", "clear_signal", DM, "The chance fell below the threshold."),
+    ("margin", "clearly_no_signal", DM, "The chance was more than enough."),
+    ("margin", "clear_signal", DM, "The chance was not enough."),
+    ("margin", "not_judged", DM, "The chance was sufficient."),
+    # certain or uncertain against the margin
+    ("margin", "full_chance", DM, "The result is uncertain and could have gone either way."),
+    ("margin", "clearly_no_signal", DM, "The result is uncertain."),
+    ("margin", "just_signal", DM, "The result is certain."),
+    ("margin", "just_signal", DM, "There is no uncertainty in the result."),
+    ("threshold_rule", "clear_signal", DHO, "In plain words, it is the 5-year average for this time of year."),
+    ("threshold_rule", "clear_signal", DHO, "This is the historical average."),
+    ("threshold_rule", "not_judged", DM, "The outbreak threshold is the number of cases reported in past years."),
+    ("signal", "two_levels_no_signal", DM, "Only the lower level was reached."),
+    ("signal", "two_levels_no_signal", DM, "Another level of the signal policy could not be judged."),
+    ("numbers", "short_history", DHO, "No past data is missing."),
+    ("numbers", "two_levels_not_judged", DHO, "No past data is missing."),
     # causes, advice and changes the facts do not have
     ("additions", "just_signal", DM, "Heavy rainfall is driving the high chance."),
     ("additions", "just_signal", DM, "Health teams should prepare for more cases."),
@@ -444,6 +507,15 @@ def test_the_method_and_the_years_must_be_given(old, new):
     summary, shows, threshold = REPLIES["clear_signal", DHO]
     assert old in threshold
     assert failed("clear_signal", DHO, (summary, shows, threshold.replace(old, new))) == ["threshold_rule"]
+
+
+@pytest.mark.parametrize("sentence,problems", [
+    ("The number of years of past data used was 5.", []),
+    ("The policy looks at past years, 5 months at a time.", ["numbers", "threshold_rule"]),
+])
+def test_the_years_may_come_before_their_number(sentence, problems):
+    summary, shows, _ = REPLIES["clear_signal", DHO]
+    assert failed("clear_signal", DHO, (summary, shows, f"The threshold was set with the percentile method. {sentence}")) == problems
 
 
 # ── what the check does not get right ─────────────────────────────────────────
@@ -485,6 +557,7 @@ KNOWN_FALSE_FAILURES = {
     "risk_is_not_zero": ("clearly_no_signal", DM, "The lack of a signal does not mean that the risk is zero."),
     "percentile_explained": ("clear_signal", EPI, "The threshold is the value that 75% of past values are below."),
     "two_levels_needed_compared": ("two_levels_only_severe", EPI, "The monitor level needs a higher chance (80%) than the action level (30%)."),
+    "needed_compared_with_given": ("clear_signal", DM, "The chance needed is lower than the chance given."),
     "country_named": ("just_signal", DM, "Bokeo is a province in Laos."),
 }
 

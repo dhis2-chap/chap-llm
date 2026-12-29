@@ -20,8 +20,8 @@ from typing import Any, Optional
 from chap_llm.check.parse import Explanation
 from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, sentences, statement_end, statement_start
 
-# "signal policy" and "signal threshold" are not a signal
-_SIGNAL = r"\b(?:signals?|alarms?|alerts?)\b(?!\s+(?:polic|threshold|level))"
+# "signal policy", "signal threshold" and "signal decision" are not a signal
+_SIGNAL = r"\b(?:signals?|alarms?|alerts?)\b(?!\s+(?:polic|threshold|level|decision|judge?ment|assessment))"
 _CLAIM = re.compile(
     # "a signal for PLACE was just raised"
     rf"{_SIGNAL}(?:(?!\bsignals?\b)[^.;:]){{0,90}}?\b(?:raised|issued|triggered|generated|given|sent|activated|produced|warranted)\b"
@@ -53,6 +53,7 @@ _NOT_SAME = re.compile(r"\b(?:not|rather than|differ\w*|unlike|instead of)\b[^,;
 _NOT_JUDGED = re.compile(
     r"(?:\b(?:no|not|cannot|unable|impossible|never|neither)\b|n't\b)(?:\s+\w+){0,4}?\s+"
     r"(?:(?:judged?|assess(?:ed)?|determined?|decided?|evaluated?|computed?|calculated?|established?|worked out)|(?P<weak>known|say|tell))\b"
+    r"|\bno (?:signal )?(?:decision|judge?ment|assessment)\b[^.;,]{0,15}?\b(?:possible|made|given|reached)\b"
     r"|\b(?P<weak2>(?:unknown|unclear) (?:if|whether)|no judge?ment)\b", re.IGNORECASE)
 _ABOUT_SIGNAL = re.compile(r"\b(?:signals?|forecast|chance|levels?|threshold|it|this|PLACE|result)\b", re.IGNORECASE)
 
@@ -70,7 +71,7 @@ _TWO_LEVELS = re.compile(
 _EVERY_LEVEL = re.compile(
     rf"\b(both|all|every|each|neither|no|none)\b(?:\s+(?:of\s+)?(?:the\s+)?(?:\d+\s+)?(?:signal\s+)?levels?)?\s+{_STATE}(?:\s+\w+){{0,2}}?\s+{_REACHED}\b",
     re.IGNORECASE)
-_ANY_LEVEL = re.compile(rf"\b(?:one|some) (?:of the )?levels?\s+{_STATE}\s+(?!not\b)(?:\w+\s+)?{_REACHED}\b", re.IGNORECASE)
+_ANY_LEVEL = re.compile(rf"\b(?:one|some|another|lower|higher|closest|first|next|other) (?:of the )?levels?\s+{_STATE}\s+(?!not\b)(?:\w+\s+)?{_REACHED}\b", re.IGNORECASE)
 _AT_ALL_LEVELS = re.compile(rf"\b{_REACHED}\s+(?:\w+\s+){{0,3}}?at (?:both|all|every|each)\s+(?:\w+\s+)?levels?\b", re.IGNORECASE)
 _SIGNAL_AT = re.compile(
     rf"{_SIGNAL}[^.;:]{{0,60}}?\b(?:at|of|on|to|for|carries|reach\w*)\s+(?:the\s+)?(LEVELX[A-Z])\b|\b(LEVELX[A-Z])(?:[- ]level)?\s+signal\b"
@@ -83,7 +84,7 @@ _LEVEL_NAMED = re.compile(
     r"\b([A-Za-z-]+)[ -](?=levels?\b)|\blevels?\s+(?:(?:called|named)\s+)?[\"'“]([A-Za-z -]+)[\"'”]|\blevels?\s+(\d+)"
     rf"|\bsignals?\s+(?:is|was)\s+(?:\w+\s+)?({_SEVERITY})\b|\b({_SEVERITY})\s+signal\b", re.IGNORECASE)
 _ORDINARY = set("""a an the this that these those its of at one each every any no neither other both all which same signal needed
-required necessary only single and or in to by on for with not reached judged it chance probability outbreak normal usual
+required necessary only single another closest higher lower first next remaining and or in to by on for with not reached judged it chance probability outbreak normal usual
 policy what per whichever such certain given national district local is was""".split())
 
 _WORDS = {True: "a signal was raised", False: "no signal was raised", None: "it could not be judged"}
@@ -146,7 +147,8 @@ def _says_not_judged(text: str, match: re.Match[str], signal: Facts) -> bool:
         return any(level.reached is not None for level in named)
     if signal.raised is not None:  # the caveat level_not_judged: another level has no threshold
         in_sentence = [signal.levels[word] for word in LEVEL.findall(text) if word in signal.levels]
-        if any(level.reached is None for level in in_sentence) or re.search(r"\b(?:another|other|one)\b", statement, re.IGNORECASE):
+        if any(level.reached is None for level in in_sentence) or (
+                signal.level_not_judged and re.search(r"\b(?:another|other|one)\b", statement, re.IGNORECASE)):
             return False
     return bool(_ABOUT_SIGNAL.search(statement))
 

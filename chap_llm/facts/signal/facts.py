@@ -112,7 +112,7 @@ def _years_requested(level: LevelResult) -> Optional[int]:
 # C-SUM needs the period before and after too, so chap-core can never use the first year for the
 # first period of a year, nor the last year for the last one. Week 52 is not the last week of
 # every year, but the contract does not say which years were used, so it always counts as last.
-_ONE_YEAR_LESS_WITH_C_SUM = ("01", "12", "W01", "W52")
+_ONE_YEAR_LESS_WITH_C_SUM = ("01", "12", "W01", "W52", "S01", "S52")  # S: weeks from Sunday
 
 
 def has_short_baseline(level: LevelResult, period: str) -> bool:

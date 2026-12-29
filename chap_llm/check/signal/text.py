@@ -20,6 +20,7 @@ from typing import Any, Optional
 from chap_llm.check.parse import Explanation, text_fields
 
 LEVEL = re.compile(r"\bLEVELX[A-Z]\b")
+_LEVEL_BESIDE = re.compile(r"^\s*\((?:(?:for|at)\s+)?(?:the\s+)?(LEVELX[A-Z])(?:\s+level)?\)")
 
 # Where one statement ends and the next begins. A negation counts only inside its own statement.
 BOUNDARY = re.compile(
@@ -67,6 +68,7 @@ class Facts:
     signal_level: Optional[str]     # the word for the level the signal carries
     levels: dict[str, Level]        # word -> level; only the levels these facts name
     every_level: bool               # whether ``levels`` is the whole policy (epidemiologist)
+    level_not_judged: bool          # with a judged level: whether another one was not judged
     names: tuple[tuple[re.Pattern[str], str], ...]  # (how a name is written, what replaces it), in order
 
     @classmethod
@@ -86,6 +88,7 @@ class Facts:
         return cls(
             raised=raised, headline=headline, signal_level=word.get(facts["signal"]["level"]),
             levels={word[name]: level for name, level in by_name.items()}, every_level=every_level,
+            level_not_judged="level_not_judged" in facts["caveats"],
             names=tuple(names),
         )
 
@@ -192,12 +195,13 @@ def statement_end(text: str, position: int) -> int:
 
 
 def level_at(sentence: Sentence, start: int, end: int, facts: Facts) -> Optional[Level]:
-    """The level the text between start and end is about: the one named in it, else the last one
-    named before it, else the next one in the sentence, else the one in the sentence before.
+    """The level the text between start and end is about: the one named in it, else the one in
+    brackets right after it ("81% (monitor)"), else the last one named before it, else the next one in the sentence, else the one in the sentence before.
     Without any of these it is the level in ``chance``."""
     inside = LEVEL.findall(sentence.text[start:end])
     before = LEVEL.findall(sentence.text[:start])
     after = LEVEL.findall(sentence.text[end:])
+    beside = _LEVEL_BESIDE.findall(sentence.text[end:])
     earlier = set(LEVEL.findall(sentence.before))
-    word = (inside[:1] or before[-1:] or after[:1] or (list(earlier) if len(earlier) == 1 else []) or [None])[0]
+    word = (inside[:1] or beside or before[-1:] or after[:1] or (list(earlier) if len(earlier) == 1 else []) or [None])[0]
     return facts.levels[word] if word in facts.levels else facts.headline

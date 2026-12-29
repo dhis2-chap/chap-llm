@@ -222,6 +222,7 @@ def test_short_baseline(level, short):
     ("2010-02", 5, 4, True), ("2010-11", 5, 4, True),
     ("2010-01", None, 4, False), ("2010-01", None, 3, True), ("2010-02", None, 4, True),
     ("2010-W01", 5, 4, False), ("2010-W52", 5, 4, False), ("2010-W02", 5, 4, True), ("2010-W12", 5, 4, True),
+    ("2010-S01", 5, 4, False), ("2010-S52", 5, 4, False), ("2010-S01", 5, 3, True), ("2010-S12", 5, 4, True),
 ])
 def test_with_c_sum_one_year_less_is_complete_at_the_turn_of_the_year(period, requested, used, short):
     level = make_level(rule=CSumRule(std_multiplier=1.96, baseline_years_requested=requested), used=used)
