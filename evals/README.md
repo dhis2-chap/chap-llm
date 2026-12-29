@@ -218,6 +218,23 @@ The reports: errors per reply per writer and audience, errors by type, and (full
 only) an example per type and every `other` and `not_in_facts` statement to read by
 hand. `--report-only` rewrites the reports without calling the judge.
 
+## Checking the judge without people (XAI)
+
+```
+uv run python -m evals.judge_check evals/runs/2026-12-29_xai_bigger --judge anthropic:claude-sonnet-5-5
+```
+
+Measures the judge on errors whose answer code knows, from a judged run folder: errors planted
+by code into replies that passed both layers (in wordings the writers really used; numbers are
+left out, since layer 1 owns them), the same replies unchanged (false alarms), and a sample
+judged again (stability). A planted error counts as found only when the judge flags that
+sentence. It also gives, with no judge call, how often the judge flagged a reply the output
+check failed. Limits (bigger-eval plan, FINDINGS section 27): at least 90% of planted wrong
+meanings found, at most 5% false alarms, at least 90% the same answer. It cannot measure what
+code cannot plant ("overstates trust" in new words, "not in the facts"): that still needs
+people's labels. Writes `<run>/judge_check/calls.jsonl` (resumable) and `report.md` (holds
+reply text: keep it in runs/). About 190 judge calls with the defaults.
+
 ## The overview of all runs
 
 ```
