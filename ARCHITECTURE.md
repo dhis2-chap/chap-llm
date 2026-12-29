@@ -440,6 +440,6 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
 - [X] `load_signal()`, signal facts, prompts and check steps
-- [ ] Signals in the eval harness, and a first run on real replies (CLIM-2382)
+- [x] Signals in the eval harness, and a first run on real replies (CLIM-2382)
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
 - [X] `load_xai()`, XAI facts, prompts and check steps (adapter merged in #20; facts in #21; prompts and check in #22; integration in #23)

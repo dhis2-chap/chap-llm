@@ -129,7 +129,9 @@ def common_rules(case: Case) -> str:
         ("judged", """\
 - Give both percentages: chance.percent is the chance the model gives, and
   chance.needed_percent is the chance needed for a signal. Write each with a percent sign
-  and never swap them."""),
+  and never swap them.
+- The word threshold is only for the outbreak threshold, which is a number of cases. Never
+  call the chance needed a threshold: write the chance needed."""),
         ("all_samples", """\
 - A chance this high means that all of the model's forecast samples are above the outbreak
   threshold. It does not make an outbreak certain. Write it as the chance the model gives."""),

@@ -59,6 +59,7 @@ PARTS = {
     "A signal is a warning, not a confirmed outbreak": lambda f: f["signal"]["raised"] is True,
     "No signal does not mean that the place is safe": lambda f: f["signal"]["raised"] is False,
     "Give both percentages": lambda f: f["chance"] is not None,
+    "Never call the chance needed a threshold": lambda f: f["chance"] is not None,
     "signal.level": lambda f: f["signal"]["level"] is not None,
     "Name it, and say that it was not reached": lambda f: f["signal"]["raised"] is False and f["chance"]["level"] is not None,
     "It does not make an outbreak certain": lambda f: _chances(f) & {100},
@@ -145,6 +146,14 @@ def test_the_prompt_has_no_fact_and_no_example_value(audience):
 def test_the_method_is_not_described_beyond_the_facts(audience):
     """The percentile can be the middle one, and the number of standard deviations can be zero."""
     assert not re.search(r"high value|extra allowance", everything(audience))
+
+
+@pytest.mark.parametrize("example,audience", CASES)
+def test_a_section_description_can_be_copied_without_harm(example, audience):
+    """14B copied "That an outbreak can still happen without a signal." under "What this does not show"."""
+    structure = re.search(r"\{.*\}", prompt(example, audience).split("JSON structure:")[1]).group()
+    bodies = " ".join(section["body"] for section in json.loads(structure)["sections"])
+    assert not re.search(r"(?:^|[.:] )that\b", bodies, re.IGNORECASE)
 
 
 def test_the_decision_maker_is_told_to_leave_the_threshold_rule_out():

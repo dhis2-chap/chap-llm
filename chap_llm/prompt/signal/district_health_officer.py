@@ -27,20 +27,20 @@ def _prompt(case: Case) -> str:
     )
     shows = case.sentence(
         ("level_reached", "The level the signal was raised at."),
-        ("level_not_reached", "The level the chance is about, and that it was not reached."),
+        ("level_not_reached", "The level the chance is about. It was not reached."),
         ("judged", "The chance the model gives, the chance needed for a signal, and how clear the result was."),
-        ("signal", "That a signal is a warning, not a confirmed outbreak."),
-        ("no_signal", "That an outbreak can still happen without a signal."),
-        ("not_judged", "That no outbreak threshold could be computed, so nothing was judged, and that this says nothing about the risk of an outbreak."),
+        ("signal", "A signal is a warning, not a confirmed outbreak."),
+        ("no_signal", "An outbreak can still happen without a signal."),
+        ("not_judged", "No outbreak threshold could be computed, so nothing was judged. This says nothing about the risk of an outbreak."),
     )
     threshold = case.sentence(
         ("judged", "The method behind the outbreak threshold, in plain words."),
         ("rule_without_threshold", "The method the signal policy uses for an outbreak threshold, in plain words."),
-        ("no_rule", "One sentence: that no outbreak threshold could be computed for this place and period."),
+        ("no_rule", "One sentence: no outbreak threshold could be computed for this place and period."),
         ("years", "How many years of past data it is based on."),
         ("fewer_years", "How many years were requested."),
         ("too_few_years", "How many years of past data there were, and that they were not enough for a threshold."),
-        ("no_years", "That there were no usable years of past data."),
+        ("no_years", "There were no usable years of past data."),
         "The other limitations are added separately in fixed wording, so do not list them here.",
     )
     return f"""\
