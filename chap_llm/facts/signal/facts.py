@@ -109,20 +109,13 @@ def _years_requested(level: LevelResult) -> Optional[int]:
     return getattr(level.rule, "baseline_years_requested", None)
 
 
-# C-SUM needs the period before and after too, so chap-core can never use the first year for the
-# first period of a year, nor the last year for the last one. Week 52 is not the last week of
-# every year, but the contract does not say which years were used, so it always counts as last.
-_ONE_YEAR_LESS_WITH_C_SUM = ("01", "12", "W01", "W52", "S01", "S52")  # S: weeks from Sunday
-
-
-def has_short_baseline(level: LevelResult, period: str) -> bool:
-    """Fewer past years than the rule requests, or than ``MIN_BASELINE_YEARS`` when it
-    requests no number. One year less is complete for C-SUM at the turn of the year."""
-    requested = _years_requested(level)
-    expected = t.MIN_BASELINE_YEARS if requested is None else requested
-    if level.rule.strategy == "c_sum" and period[5:] in _ONE_YEAR_LESS_WITH_C_SUM:
-        expected -= 1
-    return level.baseline_years_used < expected
+def has_short_baseline(level: LevelResult) -> bool:
+    """Fewer past years than the rule requests, or than ``MIN_BASELINE_YEARS`` when it requests no
+    number. Not when C-SUM used every year it could: no past data is missing then."""
+    expected = level.baseline_years_possible
+    if expected is None:
+        expected = _years_requested(level)
+    return level.baseline_years_used < (t.MIN_BASELINE_YEARS if expected is None else expected)
 
 
 def _rule_facts(level: LevelResult, audience: Audience) -> dict[str, Any]:
@@ -151,7 +144,7 @@ def _caveats(result: SignalResult, level: Optional[LevelResult], margin: Optiona
         codes = ["signal_not_outbreak" if result.raised else "no_signal_not_safe"]
         if margin in ("just_reached", "just_below"):
             codes.append("near_limit")
-        if has_short_baseline(level, result.period):
+        if has_short_baseline(level):
             codes.append("short_baseline")
         if any(other.chance is None for other in result.levels):
             codes.append("level_not_judged")

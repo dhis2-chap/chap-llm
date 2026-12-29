@@ -13,10 +13,11 @@ model that does not see all of them. That step still covers a name at the start 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from typing import Any, Optional
 
 from chap_llm.check.parse import Explanation, text_fields
-from chap_llm.check.signal.text import Facts, name_pattern, sentences
+from chap_llm.check.signal.text import Facts, Sentence, name_pattern, sentences
 
 _MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
            "november", "december"]
@@ -56,8 +57,11 @@ def dates(text: str) -> tuple[set[Date], str]:
     return found, text
 
 
-def without_dates(text: str) -> str:
-    return dates(text)[1]
+def sentences_without_dates(explanation: Explanation, facts: Facts) -> Iterator[Sentence]:
+    """``sentences``, with every date as the word DATE. For the steps that look for words such as
+    "may": in "the forecast for May 2010 raised a signal" it is no word of doubt."""
+    for sentence in sentences(explanation, facts):
+        yield Sentence(sentence.where, dates(sentence.text)[1], dates(sentence.before)[1])
 
 
 # Capitalised inside a sentence without being a name.

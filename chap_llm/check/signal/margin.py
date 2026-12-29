@@ -18,7 +18,8 @@ import re
 from typing import Any
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, Sentence, level_at, sentences, statement_end, statement_start
+from chap_llm.check.signal.period import sentences_without_dates
+from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, Sentence, level_at, statement_end, statement_start
 
 # "cases go above the outbreak threshold", "more than normal": about cases
 _ABOUT_CASES = re.compile(
@@ -76,7 +77,7 @@ _NOT_CLOSE = re.compile(r"\bnot\s+(?:very |so |that )?(?:close|clear|firm|robust
 def check_margin(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     signal = Facts.read(facts)
     problems: list[str] = []
-    for sentence in sentences(explanation, signal):
+    for sentence in sentences_without_dates(explanation, signal):
         # the comma keeps "just" or "well" before it from being read with what follows
         sentence = Sentence(sentence.where, _ABOUT_CASES.sub(_without_cases, sentence.text), sentence.before)
         found = [*_wrong_side(sentence, signal), *_wrong_verdict(sentence, signal),

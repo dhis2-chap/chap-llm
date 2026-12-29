@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
@@ -110,19 +111,19 @@ def _needs_older_cases(history: pd.DataFrame, params: ThresholdParams) -> bool:
 
 def _judge_split(
     history: pd.DataFrame, period_ids: list[str], level: SignalLevel
-) -> tuple[dict[tuple[str, str], float], dict[tuple[str, int], int]]:
-    """One level's thresholds for the forecasts made at one time, by (location, period id), and
-    the past years behind them, by (location, calendar month or week)."""
+) -> tuple[dict[tuple[str, str], float], dict[tuple[str, int], int], frozenset[int]]:
+    """One level's thresholds for the forecasts made at one time, by (location, period id); the
+    past years behind them, by (location, calendar month or week); and ``_turn_of_the_year``."""
     params = level.threshold_params
     if history.empty:
-        return {}, {}
+        return {}, {}, frozenset()
     season_column(history["time_period"])  # raises for periods it cannot read, before the except below
     try:
         baseline = _baseline(history, params)
     except ValueError:  # filter_to_baseline: no complete year to look at yet
-        return {}, {}
+        return {}, {}, frozenset()
     if baseline.empty:
-        return {}, {}
+        return {}, {}, _turn_of_the_year(history, params)
 
     table = get_threshold_strategy(params.type)().compute(
         history[["location", "time_period", "disease_cases"]], period_ids, params
@@ -133,7 +134,19 @@ def _judge_split(
         "season": season_column(baseline["time_period"])[1],
         "year": extract_year(baseline["time_period"]),
     })
-    return thresholds, years.groupby(["location", "season"])["year"].nunique().to_dict()
+    years_used = years.groupby(["location", "season"])["year"].nunique().to_dict()
+    return thresholds, years_used, _turn_of_the_year(history, params)
+
+
+def _turn_of_the_year(history: pd.DataFrame, params: ThresholdParams) -> frozenset[int]:
+    """The calendar months or weeks where C-SUM can use one year less than requested: the first,
+    since the period before it is outside the first year, and the last of the last year."""
+    if params.type != "c_sum" or params.baseline_years is None:
+        return frozenset()
+    if season_column(history["time_period"])[0] == "month":
+        return frozenset({1, 12})
+    # 28 December is always in the last week of its year, which is 52 or 53
+    return frozenset({1, date(last_complete_year(history), 12, 28).isocalendar().week})
 
 
 def _raise_unknown(cell: Cell, forecast_cells: Iterable[Cell]) -> None:
@@ -245,13 +258,14 @@ def load_signals(
         season = int(season_column(pd.Series([period_id]))[1][0])
         last_period = last_reported[split].get(location)
         level_results = []
-        for level, (thresholds, years_used) in zip(levels, judged[split]):
+        for level, (thresholds, years_used, one_year_less) in zip(levels, judged[split]):
             threshold = thresholds.get((location, period_id), np.nan)
             known = bool(np.isfinite(threshold))
             level_results.append(LevelResult(
                 name=level.name,
                 rule=_rule(level.threshold_params),
                 baseline_years_used=years_used.get((location, season), 0),
+                baseline_years_possible=level.threshold_params.baseline_years - (season in one_year_less) if one_year_less else None,
                 threshold=float(threshold) if known else None,
                 chance=float(np.mean(values > threshold)) if known else None,
                 chance_needed=level.alarm_threshold,

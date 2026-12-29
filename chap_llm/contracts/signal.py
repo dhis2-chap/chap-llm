@@ -106,6 +106,10 @@ class LevelResult(BaseModel):
     # the period before and after it have one too: chap-core drops the others (always the first
     # year for January and the last for December).
     baseline_years_used: int = Field(ge=0)
+    # the most years C-SUM could use here when a number is requested: one fewer than requested for
+    # the first and the last period of a year, since the one before or after it is outside. None
+    # for the other rules, and when no number is requested or there was no past data.
+    baseline_years_possible: Optional[int] = Field(default=None, ge=0)
     threshold: Optional[float] = None  # in cases; None if it could not be computed
     chance: Optional[Share] = None   # share of forecast samples above the threshold; None without one
     chance_needed: Share             # chap-core's alarm_threshold
@@ -120,6 +124,12 @@ class LevelResult(BaseModel):
         if requested is not None and self.baseline_years_used > requested:
             raise ValueError(
                 f"Level {self.name!r} uses {self.baseline_years_used} past years, more than the {requested} requested."
+            )
+        possible = self.baseline_years_possible
+        if possible is not None and not (requested is not None and self.baseline_years_used <= possible <= requested):
+            raise ValueError(
+                f"Level {self.name!r}: {possible} possible past years does not fit {self.baseline_years_used} used "
+                f"and {requested} requested."
             )
         return self
 

@@ -22,8 +22,8 @@ import re
 from typing import Any, Optional
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.period import without_dates
-from chap_llm.check.signal.text import Facts, Sentence, level_at, sentences
+from chap_llm.check.signal.period import sentences_without_dates
+from chap_llm.check.signal.text import Facts, Sentence, level_at
 
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:,\d{3})*(?:\.\d+)?")
 _IN_WORDS = re.compile(
@@ -47,6 +47,7 @@ _NO_SAMPLES = re.compile(rf"\b(?:none|no){_SAMPLES}|\bno (?:forecast )?sample\b"
 # Words that end what is said about a number: "53%, above the ..." says nothing more on the 53%.
 _NEXT_PART = re.compile(
     r"[,;:().]|\b(?:and|but|while|so|which|where|compared|against|versus|above|below|over|under|exceed\w*|than|short|just|"
+    r"met|meets?|meeting|reach\w*|satisf\w+|fulfil\w*|clear(?:s|ed)|pass(?:es|ed)|surpass\w*|equal\w*|match\w*|beat\w*|enough|sufficient|"
     r"because|that(?! (?:(?:is|was) (?:needed|required)|the (?:signal )?policy)))\b", re.IGNORECASE)
 _NEEDED = re.compile(
     r"\b(?:need(?:ed|s)?|requir(?:ed|es?|ement|ing)|necessary|minimum|limit|cut-?off|call(?:s|ed) for|ask(?:s|ed) for|"
@@ -87,8 +88,7 @@ def check_numbers(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     signal = Facts.read(facts)
     problems: list[str] = []
     given: set[str] = set()
-    for sentence in sentences(explanation, signal):
-        sentence = Sentence(sentence.where, without_dates(sentence.text), sentence.before)
+    for sentence in sentences_without_dates(explanation, signal):
         found = [*_wrong_numbers(sentence, facts, signal, given), *_wrong_words(sentence, facts, signal)]
         problems += [f"{sentence.where}: {problem}" for problem in dict.fromkeys(found)]
     if signal.headline is not None:
@@ -144,6 +144,8 @@ def _wrong_numbers(sentence: Sentence, facts: dict[str, Any], signal: Facts, giv
         said_until = match.end()
         if after.startswith("%"):
             own = _until(_NEXT_PART, after[1:])
+            if text[next_number:].partition("%")[0].replace(".", "").isdigit():
+                own = _NEEDED_RIGHT_BEFORE.sub("", own)  # "... the required 50%": said of the next number
             needed = _is_needed(before, own)
             level = level_at(sentence, match.start(), match.end() + 1 + len(own), signal)
             if _NEEDED_AFTER.search(own):

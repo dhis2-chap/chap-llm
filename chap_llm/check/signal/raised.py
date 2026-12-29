@@ -18,7 +18,8 @@ import re
 from typing import Any, Optional
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, sentences, statement_end, statement_start
+from chap_llm.check.signal.period import sentences_without_dates
+from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, statement_end, statement_start
 
 # "signal policy", "signal threshold" and "signal decision" are not a signal
 _SIGNAL = r"\b(?:signals?|alarms?|alerts?)\b(?!\s+(?:polic|threshold|level|decision|judge?ment|assessment))"
@@ -95,7 +96,7 @@ def check_signal(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     said: set[Optional[bool]] = set()
     problems: list[str] = []
     level_named = signal.signal_level is None
-    for sentence in sentences(explanation, signal):
+    for sentence in sentences_without_dates(explanation, signal):
         text = sentence.text
         level_named = level_named or signal.signal_level in text
         said |= set(_claims(text, signal))

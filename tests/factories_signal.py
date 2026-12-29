@@ -3,14 +3,14 @@
 from chap_llm.contracts.signal import LevelResult, PercentileRule, SignalResult
 
 
-def make_level(name="signal", chance=0.72, *, needed=0.5, quantile=0.75, requested=5, used=5, threshold=40.0, rule=None):
+def make_level(name="signal", chance=0.72, *, needed=0.5, quantile=0.75, requested=5, used=5, possible=None, threshold=40.0, rule=None):
     """One level. ``chance=None`` makes a level that could not be judged (no threshold)."""
     if chance is None:
         threshold, used = None, 0
     return LevelResult(
         name=name,
         rule=rule or PercentileRule(quantile=quantile, baseline_years_requested=requested),
-        baseline_years_used=used, threshold=threshold, chance=chance, chance_needed=needed,
+        baseline_years_used=used, baseline_years_possible=possible, threshold=threshold, chance=chance, chance_needed=needed,
     )
 
 

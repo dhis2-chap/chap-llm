@@ -4,6 +4,8 @@ The wordings follow what 14B models write, and were tried in batches the pattern
 A row in WRONG_* names the step that must catch it.
 """
 
+import calendar
+
 import pytest
 
 from chap_llm.check import check_reply
@@ -48,6 +50,36 @@ def test_the_sample_facts_look_like_the_real_ones(example, case, audience):
     assert sample == real
 
 
+MONTHS = {f"2010-{number:02d}": name for number, name in enumerate(calendar.month_name) if number}
+
+
+def in_month(example: str, audience: str, period: str) -> tuple[dict, tuple[str, ...]]:
+    """The sample facts and reply for another month."""
+    facts = signal_facts(example, audience)
+    facts["forecast"]["period"] = period
+    return facts, tuple(text.replace("August", MONTHS[period]).replace("2010-08", period) for text in REPLIES[example, audience])
+
+
+@pytest.mark.parametrize("period", MONTHS)
+def test_the_month_changes_nothing(period):
+    """May is also a word of doubt, and March a verb."""
+    for example, audience in REPLIES:
+        if signal_facts(example, audience)["forecast"]["period"] != "2010-08":
+            continue
+        facts, reply = in_month(example, audience, period)
+        assert failed_steps(facts, reply) == [], (example, audience)
+    for step, example, wrong in [
+        ("signal", "clearly_no_signal", "The forecast for {} 2010 raised a signal."),
+        ("signal", "clear_signal", "In {} 2010 no signal was raised."),
+        ("certainty", "clearly_no_signal", "Cases will go above the outbreak threshold in {} 2010."),
+        ("certainty", "clear_signal", "Bokeo faces an epidemic in {}."),
+        ("margin", "clear_signal", "The chance for {} 2010 was below the 50% needed."),
+        ("threshold_rule", "not_judged", "The outbreak threshold for {} 2010 was set with the percentile method."),
+    ]:
+        facts, (summary,) = in_month(example, DM, period)
+        assert step in failed_steps(facts, (f"{summary} {wrong.format(MONTHS[period])}",)), wrong
+
+
 def test_every_example_has_a_correct_reply():
     assert {example for example, _ in REPLIES} == set(EXAMPLES)
 
@@ -66,6 +98,9 @@ CORRECT_SUMMARIES = [
     ("just_signal", "A signal was raised for Bokeo in August 2010. The probability is 53 percent, while 50 percent is required."),
     ("just_signal", "A signal was raised for Bokeo in August 2010. The 50% needed was narrowly exceeded by the 53% chance."),
     ("just_signal", "For August 2010, the model has generated a signal for Bokeo. The likelihood is 53%, narrowly surpassing the 50% threshold."),
+    ("just_signal", "A signal was raised for Bokeo in August 2010. The 53% chance met the required 50%."),
+    ("just_signal", "A signal was raised for Bokeo in August 2010. The chance of 53% was enough for the required 50%."),
+    ("clearly_no_signal", "No signal was raised for Bokeo in August 2010. The 4% chance did not meet the required 50%."),
     ("clearly_no_signal", "The chance of an outbreak in Bokeo in August 2010 was 4%, which was not enough to raise a signal, since 50% was needed."),
     ("clearly_no_signal", "No signal has been raised for Bokeo in August 2010 since the chance of 4% does not meet the 50% needed."),
     ("clearly_no_signal", "Bokeo did not receive a signal for August 2010. The chance is 4%, while at least 50% is needed."),
@@ -499,6 +534,16 @@ def test_wrong_sentences_fail(step, example, audience, sentence):
     assert step in with_sentence(example, audience, sentence)
 
 
+@pytest.mark.parametrize("example,summary", [
+    ("just_signal", "A signal was raised for Bokeo in August 2010. The 50% chance met the required 53%."),
+    ("just_signal", "A signal was raised for Bokeo in August 2010. The 50% chance satisfied the minimum of 53%."),
+    ("clearly_no_signal", "No signal was raised for Bokeo in August 2010. The 50% chance did not meet the required 4%."),
+    ("clearly_no_signal", "No signal was raised for Bokeo in August 2010. The 50% chance did not reach the 4% needed."),
+])
+def test_swapped_chances_fail(example, summary):
+    assert "numbers" in with_summary(example, DM, summary)
+
+
 @pytest.mark.parametrize("old,new", [
     ("the percentile method, which looks for", "a method that looks for"),
     ("It is based on 5 years of past data.", "It is based on past data."),
@@ -536,6 +581,10 @@ KNOWN_GAPS = {
     "close_with_few_samples": ("few_samples", DM, "The chance was only just high enough."),
     "clear_in_other_words": ("just_signal", DM, "The result is conclusive."),
     "rise_in_other_words": ("just_signal", DM, "Cases are expected to climb past the outbreak threshold."),
+    "safe_with_not_much": ("clearly_no_signal", DM, "There is not much risk of an outbreak."),
+    "safe_with_should_not": ("clearly_no_signal", DM, "An outbreak should not happen."),
+    "change_over_time": ("clear_signal", DM, "The chance of an outbreak has increased."),
+    "one_chance_for_two_levels": ("two_levels_lower", EPI, "The monitor and action levels had chances of 35% and 35%."),
     "advice_in_other_words": ("just_signal", DM, "Resources could be sent to Bokeo."),
     "reason_for_no_judgement": ("not_judged", DM, "The model failed for this place."),
     # the method step reads names of methods, not what is said about them
@@ -558,6 +607,12 @@ KNOWN_FALSE_FAILURES = {
     "percentile_explained": ("clear_signal", EPI, "The threshold is the value that 75% of past values are below."),
     "two_levels_needed_compared": ("two_levels_only_severe", EPI, "The monitor level needs a higher chance (80%) than the action level (30%)."),
     "needed_compared_with_given": ("clear_signal", DM, "The chance needed is lower than the chance given."),
+    "two_levels_then_their_chances": ("two_levels_lower", EPI, "The chances for the monitor and action levels were 81% and 35%, respectively."),
+    "chance_with_a_decimal": ("decimal_no_signal", DM, "There is a chance of 49.5% that an outbreak will occur in Bokeo."),
+    "abbreviation": ("seasonal", EPI, "The threshold is the mean plus 2 SD."),
+    "method_with_a_capital": ("clear_signal", EPI, "It uses the Percentile method."),
+    "months_beside": ("c_sum", EPI, "It is based on the mean of the previous month, the same month and the next month."),
+    "threshold_level": ("clear_signal", DM, "The chance is above the threshold level."),
     "country_named": ("just_signal", DM, "Bokeo is a province in Laos."),
 }
 

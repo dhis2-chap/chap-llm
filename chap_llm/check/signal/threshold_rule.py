@@ -15,7 +15,8 @@ import re
 from typing import Any
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.text import NEGATION, Facts, sentences, statement_end, statement_start
+from chap_llm.check.signal.period import sentences_without_dates
+from chap_llm.check.signal.text import NEGATION, Facts, statement_end, statement_start
 
 STATED_BY_CODE = ("decision_maker",)
 
@@ -45,7 +46,7 @@ _NOT_REALLY = re.compile(
 
 def check_threshold_rule(explanation: Explanation, facts: dict[str, Any], audience: str) -> list[str]:
     signal = Facts.read(facts)
-    found = [sentence.text for sentence in sentences(explanation, signal)]
+    found = [sentence.text for sentence in sentences_without_dates(explanation, signal)]
     text = " ".join(found)
     rule = facts["threshold_rule"]
     strategy = rule["strategy"] if rule else None

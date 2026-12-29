@@ -30,7 +30,8 @@ import re
 from typing import Any
 
 from chap_llm.check.parse import Explanation
-from chap_llm.check.signal.text import NEGATION, Facts, Sentence, level_at, sentences, statement_end, statement_start
+from chap_llm.check.signal.period import sentences_without_dates
+from chap_llm.check.signal.text import NEGATION, Facts, Sentence, level_at, statement_end, statement_start
 
 _OUTBREAK = r"\b(?:outbreak|epidemic)s?\b(?!\s+(?:threshold|risk|chance|warning|signal|level|definition))"
 _NOW = (r"(?:happening|occurring|occurred|happened|under\s?way|ongoing|in progress|taking place|started|begun|confirmed|certain|"
@@ -149,7 +150,7 @@ _CHANCE = re.compile(r"\b(?:chance|probability|likelihood) of\b", re.IGNORECASE)
 def check_certainty(explanation: Explanation, facts: dict[str, Any]) -> list[str]:
     signal = Facts.read(facts)
     problems: list[str] = []
-    for sentence in sentences(explanation, signal):
+    for sentence in sentences_without_dates(explanation, signal):
         text = sentence.text
         # "an outbreak has a 100% chance of happening" holds the word "happening", but gives a chance
         certain = any(not (NEGATION.search(m.group()) or _CHANCE.search(m.group()) or _allowed(text, m)) for m in _CERTAIN.finditer(text))
