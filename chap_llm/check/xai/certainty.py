@@ -56,7 +56,7 @@ from chap_llm.check.xai.text import CONTRAST_PHRASE, HEDGE, NEGATION, NOT_WHAT_C
 _GOOD_FIT = re.compile(
     r"\b(?:good|strong|close|excellent|high|tight)\s+fit\b"
     r"|\bfit\s+(?:is|was)\s+(?:(?:very|quite|also|so|clearly|still)\s+)?(?:good|strong|excellent)\b"
-    r"|\bclosely\s+matched\s+what\s+the\s+model\s+did\b",
+    r"|\bsummary\s+closely\s+matched\s+what\s+the\s+model\s+did\b",  # not "less closely matched"
     re.IGNORECASE,
 )
 _WEAK_FIT = re.compile(

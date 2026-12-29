@@ -293,6 +293,8 @@ def test_the_epidemiologist_must_give_the_r2():
     ("minimalist", "The fit is weak.", False),
     ("minimalist", "The fit is good: the simple summary closely matched what the model did around this forecast.", True),
     ("multistep", "The fit is weak, so the explanation is only partial.", True),
+    ("multistep", "The fit is weak, so the simple summary less closely matched what the model did around this forecast.", True),
+    ("multistep", "The simple summary only partly closely matched what the model did.", True),
     # a general rule, not this fit
     ("minimalist", "When the fit is weak, the summary misses much of what the model did; here the R² is 0.95.", True),
 ])
