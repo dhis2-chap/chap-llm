@@ -27,6 +27,13 @@ SECTION_HEADINGS: dict[str, dict[str, tuple[str, ...]]] = {
         "district_health_officer": ("What drove this forecast", "How sure we can be"),
         "decision_maker": (),
     },
+    # One forecast judged against a signal policy. For the decision maker, code states how
+    # the threshold was set, as a caveat.
+    "signal": {
+        "epidemiologist": ("Signal decision", "How the threshold was set", "What this does not show"),
+        "district_health_officer": ("What the forecast shows", "How the threshold was set"),
+        "decision_maker": (),
+    },
 }
 
 

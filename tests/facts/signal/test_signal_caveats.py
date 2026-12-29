@@ -58,6 +58,13 @@ def test_the_decision_maker_first_gets_the_threshold_rule(level, text):
     assert sentences(make_signal(level))[0] == (THRESHOLD_RULE_CODE, text)
 
 
+def test_c_sum_in_january_is_not_told_as_missing_data():
+    level = make_level(rule=CSumRule(std_multiplier=2, baseline_years_requested=5), used=4, possible=4)
+    assert sentences(make_signal(level))[0][1] == (
+        "An outbreak was defined as more cases than a threshold set from the average number of cases around the "
+        "same time of year, using 4 years of past data.")
+
+
 @pytest.mark.parametrize("monitor,action,level", [
     (0.8, 0.3, "monitor"),    # a signal at the lower level
     (0.3, 0.1, "monitor"),    # no signal: the level closest to being reached

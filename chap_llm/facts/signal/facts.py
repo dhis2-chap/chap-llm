@@ -110,10 +110,12 @@ def _years_requested(level: LevelResult) -> Optional[int]:
 
 
 def has_short_baseline(level: LevelResult) -> bool:
-    """Fewer past years than the rule requests, or than ``MIN_BASELINE_YEARS`` when it
-    requests no number."""
-    requested = _years_requested(level)
-    return level.baseline_years_used < (t.MIN_BASELINE_YEARS if requested is None else requested)
+    """Fewer past years than the rule requests, or than ``MIN_BASELINE_YEARS`` when it requests no
+    number. Not when C-SUM used every year it could: no past data is missing then."""
+    expected = level.baseline_years_possible
+    if expected is None:
+        expected = _years_requested(level)
+    return level.baseline_years_used < (t.MIN_BASELINE_YEARS if expected is None else expected)
 
 
 def _rule_facts(level: LevelResult, audience: Audience) -> dict[str, Any]:

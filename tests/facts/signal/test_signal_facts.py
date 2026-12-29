@@ -216,6 +216,19 @@ def test_short_baseline(level, short):
     assert ("short_baseline" in facts_of(level)["caveats"]) == short
 
 
+@pytest.mark.parametrize("requested,possible,used,short", [
+    (5, 4, 4, False),       # January: chap-core can use no more than 4 of 5
+    (5, 4, 3, True),
+    (5, 5, 4, True),        # any other month
+    (5, None, 4, True),
+    (None, None, 4, True),  # no number requested: the same minimum in January as in February
+    (None, None, 5, False),
+])
+def test_c_sum_is_not_short_when_it_used_every_year_it_could(requested, possible, used, short):
+    level = make_level(rule=CSumRule(std_multiplier=1.96, baseline_years_requested=requested), used=used, possible=possible)
+    assert ("short_baseline" in facts_of(level)["caveats"]) == short
+
+
 def test_near_limit_and_short_baseline_are_about_the_level_in_chance_only():
     facts = facts_of(make_level("monitor", 0.95), make_level("action", 0.45, used=2))
     assert not {"near_limit", "short_baseline"} & set(facts["caveats"])

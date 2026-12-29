@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, TypeVar, get_args
 
-# The kind of Chap result being explained. "signal" is not built yet (only its contract).
+# The kind of Chap result being explained.
 # This is the single place the value is defined.
 ResultType = Literal["evaluation", "xai", "signal"]
 

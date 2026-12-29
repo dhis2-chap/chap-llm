@@ -212,6 +212,7 @@ chap_llm/check/
     evaluation/
         steps.py          the evaluation steps: numbers, counts, statuses, names, policy
         numbers.py, counts.py, policy.py   steps that read evaluation fields (bands, outbreak counts, signal policy)
+    xai/, signal/         the steps of the other result types, each with its own steps.py
 ```
 
 `check_reply` parses the reply first. If that passes, it runs the check steps for the result type, chosen in a small registry in `checker.py`, and reports every problem at once. When the reply is ok, it attaches the caveats written by code.
@@ -295,7 +296,7 @@ Caveat codes (sentences per audience in `facts/xai/caveats.py`): `single_forecas
 
 Explains one forecast for one place and period: did it raise a signal, at which level, and how close was it? A forecast that raised no signal is explained too.
 
-**Contract** (`contracts/signal.py`, factory `tests/factories_signal.py`): `SignalResult` holds the forecast (model, place, period, horizon, number of samples), where it comes from (`backtest` or `live`) and one `LevelResult` per level of the signal policy: the threshold rule (percentile, seasonal or C-SUM), the past years used, the threshold, the chance and the chance needed. `reached`, `level_reached` and `raised` follow chap-core's rule (`signal_service.raise_signals_for_prediction`). `raised` is `None` when no level has a threshold: not judged, which is not "no signal".
+**Contract** (`contracts/signal.py`, factory `tests/factories_signal.py`): `SignalResult` holds the forecast (model, place, period, horizon, number of samples), where it comes from (`backtest` or `live`) and one `LevelResult` per level of the signal policy: the threshold rule (percentile, seasonal or C-SUM), the past years used, the most C-SUM could use, the threshold, the chance and the chance needed. `reached`, `level_reached` and `raised` follow chap-core's rule (`signal_service.raise_signals_for_prediction`). `raised` is `None` when no level has a threshold: not judged, which is not "no signal".
 
 - **The threshold never goes to the LLM.** It is a number of cases, and can equal one past year's reported count (the 75th percentile of five values is the fourth of them). That a threshold is 0 is a case count too, so `zero_threshold` goes in `caveats_code_only`.
 - **The outcome is not in the contract,** also for a backtest: the explanation must not know more than the forecast did.
@@ -323,7 +324,11 @@ Percentages are whole numbers, unless rounding would hide which side of the limi
 
 **Not judged:** when no complete past year is known yet, or the place has too few past values for that time of year (seasonal needs two years). `near_limit`, `short_baseline`, `zero_threshold` and `thresholds_unvalidated` are then left out, since there is no threshold to describe.
 
-Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years), `zero_threshold` (in `caveats_code_only`: the threshold is below 1, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just"). `near_limit`, `short_baseline` and `zero_threshold` are about the level in `chance` only, the same level as `threshold_rule`.
+**Prompt:** the system prompt is put together per forecast, from the parts that apply to its case (`prompt/signal/shared.py`, `case_of`): in the XAI eval runs the models copied prompt text for other cases. `SYSTEM_PROMPTS` holds the version with every part, for the prompt hash. The prompt holds no fact from the forecast. For "just" the reply is asked to say that the result is uncertain, not that the two chances are close, since that is wrong with few samples (see "Margin"). Without a threshold rule in the facts, the reply names no method and no number of years, and the check rejects both.
+
+**Check steps** (`check/signal/steps.py`): numbers in their right role, status words, place names, place and period, signal or not and at which level, closeness, certainty, threshold rule, caveats (a reply must not contradict one), and additions (causes, advice). A pattern check cannot catch every misleading sentence: of 60 varied wrong sentences written after it was built, 19 passed (2026-12-28). The core facts (outcome, place, period, both chances) are the strongest part. `KNOWN_GAPS` and `KNOWN_FALSE_FAILURES` are in `tests/check/signal/test_steps.py`. No reply from a real LLM has been checked yet.
+
+Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed outbreak), `no_signal_not_safe` (without one: an outbreak can still happen), `not_judged` (no threshold could be computed), `near_limit` (margin "just"), `short_baseline` (fewer past years than requested, or fewer than 5 when the rule requests no number: seasonal always, percentile and C-SUM when set to all years; not when C-SUM used every year it could, `baseline_years_possible` in the contract: it also needs the period before and after, so when a number of years is requested it can use one less for the first and the last month or week of the year), `zero_threshold` (in `caveats_code_only`: the threshold is below 1, so a single case counts as an outbreak), `level_not_judged` (another level has no threshold), `backtest_signal` (from a test on past data, not a live signal), `default_policy` (chap-llm's default policy, not one the country set), `thresholds_unvalidated` (the limits for "just"). `near_limit`, `short_baseline` and `zero_threshold` are about the level in `chance` only, the same level as `threshold_rule`.
 
 ## Decisions
 
@@ -434,7 +439,7 @@ See `QUESTIONS.md` (gitignored, local) for the full list. Key open items:
 - [X] Result type as a parameter: registries per result type, so XAI and signals are added as new files
 - [ ] `ExplanationResponse` built and returned (the model is in `contracts/response.py`)
 - [ ] Eval harness (deterministic → LLM-as-judge → human calibration)
-- [X] `load_signal()` and signal facts
-- [ ] Signal prompts and check steps
+- [X] `load_signal()`, signal facts, prompts and check steps
+- [ ] Signals in the eval harness, and a first run on real replies (CLIM-2382)
 - [X] LIME runs inspected (5 seeds) and XAI contract agreed — `contracts/xai.py`
 - [X] `load_xai()`, XAI facts, prompts and check steps (adapter merged in #20; facts in #21; prompts and check in #22; integration in #23)

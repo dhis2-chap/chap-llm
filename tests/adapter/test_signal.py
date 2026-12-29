@@ -235,6 +235,35 @@ def test_weeks(tmp_path, in_file, in_contract):
     assert [[level.reached for level in r.levels] for r in (first, second)] == [flags[k] for k in sorted(flags)]
 
 
+@pytest.mark.parametrize("params, possible", [  # for November, December, January
+    (c_sum(), [5, 4, 4]),
+    (c_sum(years=2), [2, 1, 1]),
+    (c_sum(years=None), [None] * 3),
+    (percentile(), [None] * 3),
+    (seasonal(), [None] * 3),
+])
+def test_c_sum_can_use_one_year_less_at_the_turn_of_the_year(gaps, params, possible):
+    results = load_signals(gaps, levels=[make_level(params)])
+    assert [r.levels[0].baseline_years_possible for r in results if r.location == "Gaps"] == possible
+
+
+@pytest.mark.parametrize("last_year, missing, period, used, possible", [
+    (2019, None, "2020-W52", 4, 4),          # 2019 ends with week 52
+    (2020, None, "2021-W52", 5, 5),          # 2020 has a week 53, so all five years count
+    (2020, "2018W52", "2021-W52", 4, 5),     # and one that is missing is missing
+    (2020, None, "2021-W01", 4, 4),
+])
+def test_the_last_week_of_the_year_can_be_52_or_53(tmp_path, last_year, missing, period, used, possible):
+    def weeks(year):
+        return [f"{year}W{w:02d}" for w in range(1, (53 if year in (2015, 2020) else 52) + 1)]
+
+    history = [w for year in range(last_year - 4, last_year + 1) for w in weeks(year) if w != missing]
+    path = write_backtest(tmp_path / "weeks.nc", {"A": {w: float(i % 7) for i, w in enumerate(history)}}, weeks(last_year + 1))
+    horizon = int(period[-2:])
+    (level,) = load_signal(path, "A", period, horizon, levels=[make_level(c_sum())]).levels
+    assert (level.baseline_years_used, level.baseline_years_possible) == (used, possible)
+
+
 @pytest.mark.parametrize("params, first, context, warns", [
     (percentile(), "2015-01", 72, False),            # 2016 to 2020 are all there
     (percentile(years=6), "2015-01", 72, False),     # 2015 to 2020 too
