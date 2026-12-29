@@ -146,6 +146,7 @@ def clauses(text: str) -> list[str]:
 
 # "past cases", "earlier rainfall": the name of a driver without its period
 _PAST_WORD = re.compile(r"\b(?:past|previous|prior|earlier|recent|historical|lagged)\s+", re.IGNORECASE)
+_IN_PAST_CASES = re.compile(r"\bin\s+$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,8 @@ class Input:
         clause, never to fail a reply. A bare word ("cases" in "the predicted cases") is not
         a mention, nor is a longer name ("past mean temperature")."""
         for past in _PAST_WORD.finditer(text):
+            if _IN_PAST_CASES.search(text[:past.start()]):
+                continue  # "in previous cases": instances, not the input
             after = re.findall(r"[^\W_]+", text[past.end():])[:len(self.key_words)]
             if self.key_words and words(" ".join(after)) == self.key_words:
                 return True
