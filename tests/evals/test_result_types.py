@@ -63,6 +63,22 @@ def test_each_xai_input_gives_the_facts_it_is_there_for(name, n_seeds, has_drive
         assert caveat in facts["caveats"]
 
 
+@pytest.mark.parametrize("name, horizon, drivers, fit", [
+    ("xai_minimalist_savannakhet", 1, [("temperature", "down"), ("rainfall", "down")], "good"),
+    ("xai_minimalist_vientiane", 1, [("temperature", "down"), ("rainfall", "down")], "good"),
+    ("xai_minimalist_bokeo_h2", 2, [("temperature in forecast period 2", "up")], "good"),
+    ("xai_multistep_savannakhet", 1, [("cases in 2009-04 to 2010-12", "up"), ("temperature", "down")], "weak"),
+    ("xai_multistep_vientiane_capital", 1, [("cases in 2009-04 to 2010-12", "up"), ("rainfall", "down")], "good"),
+    ("xai_multistep_bokeo_h2", 2, [("temperature in 2009-04 to 2010-12", "down")], "weak"),
+])
+def test_each_new_lime_run_gives_its_horizon_drivers_and_fit(name, horizon, drivers, fit):
+    facts = facts_for(XAI_INPUTS[name], "epidemiologist")
+    assert facts["n_seeds"] == 5 and facts["forecast"]["horizon"] == horizon
+    assert [(d["name"], d["direction"]) for d in facts["main_drivers"]] == drivers
+    assert facts["surrogate_fit"]["status"] == fit
+    assert ("weak_surrogate_fit" in facts["caveats"]) is (fit == "weak")
+
+
 @pytest.mark.parametrize("result_type", list(RESULT_TYPES))
 def test_the_judge_rules_explain_every_error_type(result_type):
     kind = RESULT_TYPES[result_type]
