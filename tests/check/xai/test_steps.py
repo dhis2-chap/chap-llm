@@ -272,6 +272,11 @@ def test_the_decision_maker_need_not_give_runs_or_a_weak_fit():
     assert check_certainty(summary("Rainfall pushed it down."), facts, "decision_maker") == []
 
 
+@pytest.mark.parametrize("text", ["The explanation is accurate.", "The explanation is accurate because the fit is good."])
+def test_the_explanation_is_never_called_accurate(text):
+    assert check_certainty(summary(text), xai_facts("minimalist", "decision_maker"), "decision_maker") != []
+
+
 def test_the_epidemiologist_must_give_the_r2():
     problems = check_certainty(summary("Rainfall pushed it down."), MULTI, "epidemiologist")
     assert problems == ["The reply does not give the R² of the fit (0.17)."]
@@ -282,6 +287,14 @@ def test_the_epidemiologist_must_give_the_r2():
     ("multistep", "It is a close fit.", False),
     ("minimalist", "It is a weak fit.", False),
     ("minimalist", "It is not a weak fit.", True),
+    # the adjective after "fit", and the prompt's own meaning of a good fit
+    ("multistep", "The fit is good.", False),
+    ("multistep", "The simple summary closely matched what the model did around this forecast.", False),
+    ("minimalist", "The fit is weak.", False),
+    ("minimalist", "The fit is good: the simple summary closely matched what the model did around this forecast.", True),
+    ("multistep", "The fit is weak, so the explanation is only partial.", True),
+    # a general rule, not this fit
+    ("minimalist", "When the fit is weak, the summary misses much of what the model did; here the R² is 0.95.", True),
 ])
 def test_the_fit_is_not_contradicted(example, text, ok):
     facts = xai_facts(example, "decision_maker")

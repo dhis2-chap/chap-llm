@@ -72,7 +72,7 @@ COPY_ERROR_RULES = [
     "Do not say that the model relied on no input, or on several inputs",
     "Call the explanation partial only when surrogate_fit.status is weak, never for another reason",
     "never call the explanation reliable, trustworthy, accurate, full or complete, whatever the fit",
-    "say only what it means: the simple summary closely matched what the model did around this forecast",
+    "If the fit is good, all it means is that the simple summary closely matched what the model did around this forecast",
     "Never put a level word such as higher, lower, more, less, warmer or wetter before an input",
     "Do not say whether the forecast is an increase or a decrease",
     "if main_drivers is empty, say instead that no input clearly drove this forecast",

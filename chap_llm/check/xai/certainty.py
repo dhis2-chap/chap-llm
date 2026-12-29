@@ -1,7 +1,9 @@
 """Output check, XAI step "certainty": the reply does not contradict how sure we can be.
 
-The reply must not contradict the fit: no "good fit" or "close fit" when it is weak, no
-"weak fit" or "poor fit" when it is good. A negated or hedged sentence ("not a good fit",
+The reply must not contradict the fit: no "good fit", "close fit", "the fit is good" or the
+prompt's own "the simple summary closely matched what the model did" when it is weak, no
+"weak fit", "poor fit" or "the fit is weak" when it is good. A general rule ("when the fit
+is weak, ...") is skipped. A negated or hedged sentence ("not a good fit",
 "a good fit would be needed to show more", see ``text.HEDGE``) is skipped, and so is a
 contrasted fit ("unlike a close fit, this weak fit ...") or one it falls short of ("far
 from a good fit").
@@ -10,7 +12,7 @@ Only "fit" counts, not "match": "the runs were a close match" is about the runs.
 The reply must not misstate how complete the explanation is:
 - "partial" (the explanation, the fit or "it" is partial, a partial explanation, it only
   partly captures ...) only with a weak fit: with a good fit nothing makes it partial;
-- never "full", "complete" or "reliable" for the explanation itself: the caveats written
+- never "full", "complete", "reliable", "trustworthy" or "accurate" for the explanation itself: the caveats written
   by code always limit it (one forecast, provisional rules). "The drivers are reliable"
   is not about the explanation and is left alone.
 A negated, hedged or contrasted sentence is skipped, as above ("not a full explanation",
@@ -49,8 +51,21 @@ from chap_llm.check.evaluation.numbers import numbers_in_text
 from chap_llm.check.parse import Explanation, text_fields
 from chap_llm.check.xai.text import CONTRAST_PHRASE, HEDGE, NEGATION, NOT_WHAT_CAUSES, sentences
 
-_GOOD_FIT = re.compile(r"\b(?:good|strong|close|excellent|high|tight)\s+fit\b", re.IGNORECASE)
-_WEAK_FIT = re.compile(r"\b(?:weak|poor|low|bad|loose)\s+fit\b", re.IGNORECASE)
+# "a good fit", "the fit is good", and the prompt's own meaning of a good fit ("the simple
+# summary closely matched what the model did")
+_GOOD_FIT = re.compile(
+    r"\b(?:good|strong|close|excellent|high|tight)\s+fit\b"
+    r"|\bfit\s+(?:is|was)\s+(?:(?:very|quite|also|so|clearly|still)\s+)?(?:good|strong|excellent)\b"
+    r"|\bclosely\s+matched\s+what\s+the\s+model\s+did\b",
+    re.IGNORECASE,
+)
+_WEAK_FIT = re.compile(
+    r"\b(?:weak|poor|low|bad|loose)\s+fit\b"
+    r"|\bfit\s+(?:is|was)\s+(?:(?:very|quite|also|so|clearly|still)\s+)?(?:weak|poor|bad)\b",
+    re.IGNORECASE,
+)
+# "when the fit is weak, ...": a general rule, not this fit
+_WHEN_FIT = re.compile(r"\b(?:when|whenever|once)\b[^,;]*?\bfit\s+(?:is|was)\b", re.IGNORECASE)
 # "far from a good fit", "falls short of a good fit": a fit it is not
 _SHORT_OF = re.compile(
     r"\b(?:far from|short of|less than|below|anything but)\s+(?:(?:a|an|the)\s+)?\w+\s+fit\b", re.IGNORECASE
@@ -68,7 +83,7 @@ _PARTIAL = re.compile(
 # not "for a complete explanation of the method, see ...", which is not about this one
 _WHOLE = re.compile(
     r"\bexplanation\s+(?:is|was)\s+(?:(?:fully|completely|entirely|therefore|thus|also|so)\s+)?"
-    r"(?:full|complete|reliable|trustworthy)\b"
+    r"(?:full|complete|reliable|trustworthy|accurate)\b"
     r"|\b(?:is|was|gives?|offers?|provides?)\s+(?:a\s+|the\s+)?(?:full|complete)\s+explanation\b",
     re.IGNORECASE,
 )
@@ -90,7 +105,7 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any], audience: s
             problems.append(f"The reply does not give the R² of the fit ({r2}).")
 
     contradicting = _GOOD_FIT if status == "weak" else _WEAK_FIT if status == "good" else None
-    stated = (_SHORT_OF.sub(" ", CONTRAST_PHRASE.sub(" ", s))
+    stated = (_WHEN_FIT.sub(" ", _SHORT_OF.sub(" ", CONTRAST_PHRASE.sub(" ", s)))
               for s in (NOT_WHAT_CAUSES.sub(" ", s) for s in every_sentence)
               if not NEGATION.search(s) and not HEDGE.search(s))
     stated = list(stated)
