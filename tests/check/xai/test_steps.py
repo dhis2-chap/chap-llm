@@ -105,6 +105,15 @@ KNOWN_GAPS = {
     "the_drop_caused_cases": ("minimalist", "district_health_officer", "Rainfall pushed it down too.", "Rainfall pushed the forecast down too, and the drop caused fewer cases in Bokeo."),
     # a number written as a word
     "number_in_words": ("multistep", "epidemiologist", "The other 11 inputs", "The other twelve inputs"),
+    # a reversed direction in a clause that also mentions a driver with the other direction
+    # without its period ("past cases"): the clause is skipped, since it cannot be read
+    "reversed_beside_a_driver_without_its_period": ("multistep", "district_health_officer", "Rainfall pushed it down.",
+                                                    "Past cases and rainfall pushed the forecast up."),
+    # "the former" or "the latter" is not read when the clause names drivers of both directions
+    "reversed_with_the_former_beside_both_directions": ("multistep", "district_health_officer",
+                                                        "Rainfall pushed it down.",
+                                                        "Of cases in 2009-04 to 2010-12 and rainfall, the former "
+                                                        "pushed it down."),
 }
 
 
@@ -433,6 +442,10 @@ TWO_TEMPERATURES = xai_facts("minimalist", "district_health_officer") | {"main_d
     {"name": "mean temperature", "direction": "up"},
     {"name": "temperature", "direction": "down"},
 ]}
+PERIOD_TEMPERATURES = xai_facts("minimalist", "district_health_officer") | {"main_drivers": [
+    {"name": "temperature in 2009-04 to 2010-12", "direction": "up"},
+    {"name": "mean temperature in 2011-01 to 2011-03", "direction": "down"},
+]}
 NUMBERED = xai_facts("minimalist", "district_health_officer") | {"main_drivers": [
     {"name": "soil moisture", "direction": "up"},
     {"name": "soil moisture (2)", "direction": "down"},
@@ -457,6 +470,14 @@ CORRECT = {
     "was_not_contracted": (NO_DRIVER, "It wasn't possible to identify any input that clearly drove this forecast."),
     "nothing": (NO_DRIVER, "Nothing clearly drove this forecast."),
     "no_variable": (NO_DRIVER, "No single variable stood out."),
+    # 32b, eval 2026-12-29 (FINDINGS section 27): the clause split cut the names off "the former"
+    "the_former_and_the_latter": (MULTI_DHO, "The model relied on cases from 2009-04 to 2010-12 and temperature to drive "
+                                  "this forecast, with the former pushing the forecast up and the latter pushing it "
+                                  "down. Rainfall pushed it down."),
+    # 32b, same run: "past cases" (no period) is the driver with the other direction in the same clause
+    "a_driver_without_its_period_beside_another": (MULTI_DHO, "The model leaned on past cases and temperature, with past "
+                                                   "cases pushing the forecast up and temperature pushing it down. Cases "
+                                                   "in 2009-04 to 2010-12 pushed it up. Rainfall pushed it down."),
 }
 
 # id: (facts, text, the step that must fail)
@@ -470,6 +491,42 @@ WRONG = {
     "population_given_a_direction": (MINI_DHO, "Rainfall and temperature pushed it down. Population pushed it up.", "drivers"),
     "pushed_up_by_wind": (MINI_DHO, "Rainfall and temperature pushed it down. The forecast was pushed up by wind.", "drivers"),
     "a_range_missing_a_period": (PERIODS_2_TO_4, "Rainfall in forecast periods 2 and 4 pushed the forecast up.", "drivers"),
+    # still caught: the clause mentions only drivers with one direction, with or without a period
+    "reversed_beside_a_driver_of_the_same_direction": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Past rainfall "
+                                                       "and temperature pushed the forecast up.", "directions"),
+    # "cases" for the forecast target is not a mention of the past-cases driver
+    "reversed_beside_the_predicted_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Rainfall pushed "
+                                            "the predicted cases up.", "directions"),
+    "reversed_beside_the_predicted_cases_passive": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. The "
+                                                    "predicted cases were pushed up by rainfall.", "directions"),
+    "reversed_beside_the_forecast_of_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. The forecast of "
+                                              "cases was pushed up by rainfall.", "directions"),
+    "reversed_beside_dengue_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Rainfall, which tracks "
+                                     "dengue cases, pushed the forecast up.", "directions"),
+    "reversed_in_any_case": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. In any case, rainfall pushed it "
+                             "up.", "directions"),
+    # "the former" is read when every driver the clause names has the same direction
+    "reversed_with_the_former": (MULTI_DHO, "Of rainfall and temperature, the former pushed it up.", "directions"),
+    "reversed_the_latter_more_strongly": (MULTI_DHO, "Rainfall and temperature, the latter more strongly, pushed the "
+                                          "forecast up.", "directions"),
+    # "the latter" about time points back to no driver
+    "reversed_in_the_latter_half": (MULTI_DHO, "Rainfall in the latter half of 2010 pushed the forecast up.",
+                                    "directions"),
+    # "in previous cases": instances, not the past-cases driver
+    "reversed_in_previous_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. In previous cases, rainfall "
+                                   "pushed the forecast up.", "directions"),
+    "reversed_as_in_past_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. As in past cases, rainfall "
+                                  "pushed the forecast up.", "directions"),
+    # "mean temperature" is another input, not a mention of "temperature", with periods too
+    "reversed_longer_name_with_periods": (PERIOD_TEMPERATURES, "Temperature in 2009-04 to 2010-12 pushed it up. Mean "
+                                          "temperature in 2011-01 to 2011-03 pushed the forecast up.", "directions"),
+    "reversed_longer_name": (TWO_TEMPERATURES, "Mean temperature pushed the forecast down. Temperature pushed it down.",
+                             "directions"),
+    # "the former" skips only the direction: an input that is not in the facts still fails
+    "invented_input_with_the_former": (MINI_DHO, "Rainfall and temperature pushed it down. Of humidity and wind, the "
+                                       "former pushed the forecast up.", "drivers"),
+    "direction_without_a_driver_with_the_latter": (NO_DRIVER, "Of rainfall and temperature, the latter pushed it "
+                                                   "down.", "drivers"),
 }
 
 

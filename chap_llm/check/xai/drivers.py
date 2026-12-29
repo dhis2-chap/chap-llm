@@ -57,10 +57,13 @@ has endless wordings, so a missed wording goes to the list below and to the eval
 is always a bug. Each fix gets a row in the sentence table in ``tests/check/xai/test_steps.py``.
 
 A clause is only read when it can be read with certainty: it must name inputs that all
-have the same direction in the facts, have direction words of one kind only ("up" or
-"down"), and have no negation ("did not push it up"), no hedge (``text.HEDGE``: "it is
-unclear whether humidity raised it") and no word about change between runs ("flipped",
-"varied between runs"). "Higher" and "lower" are not direction words:
+have the same direction in the facts, also counting a driver written without its period
+("past cases" for "cases in 2009-04 to 2010-12", ``text.Input.named_loosely_in``), have
+direction words of one kind only ("up" or "down"), and have no negation ("did not push it
+up"), no hedge (``text.HEDGE``: "it is unclear whether humidity raised it"), no word about
+change between runs ("flipped", "varied between runs") and no "the former" or "the latter"
+when it names drivers of both directions (which one is meant depends on names the clause
+split may have cut off). "Higher" and "lower" are not direction words:
 "temperature was higher" is about the input, not the forecast. "Up" and "down" in a
 phrasal verb ("showed up as a driver", "broken down by period") and "raise" about the
 signal ("a signal is raised") are not directions either, nor is a verb about trust ("the
@@ -79,8 +82,9 @@ pinned in ``KNOWN_FALSE_FAILURES`` in ``tests/check/xai/test_steps.py``):
   about the input's level ("more rainfall-driven", "less temperature data").
 
 What it does not catch:
-- a reversed direction in a clause that also names a driver with the other direction,
-  or that uses mixed direction words ("rainfall increased the forecast, lowering the chance
+- a reversed direction in a clause that also names a driver with the other direction
+  (also when written without its period after a past word: "past cases"), refers back
+  with "the former" or "the latter" while naming drivers of both directions, or uses mixed direction words ("rainfall increased the forecast, lowering the chance
   of none");
 - a driver named without its key words or its periods ("recent cases"), whose direction
   is then not checked;
@@ -259,6 +263,11 @@ def _movers(clause: str) -> list[str]:
     return parts
 
 
+# "the former pushed it up, the latter down": which driver is meant depends on the order
+# of the names before it, which the clause split loses
+_REFERS_BACK = re.compile(r"\bthe\s+(?:former|latter)\b", re.IGNORECASE)
+
+
 def _readable(clause: str) -> bool:
     return not NEGATION.search(clause) and not HEDGE.search(clause) and not _UNSTABLE.search(clause)
 
@@ -330,19 +339,35 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
         if level:
             problems.append(f"{where}: an input is said to be high or low (\"{level}\"); the facts give only "
                             "the direction of its effect on this forecast.")
-        statements = (s for c in clauses(text) for s in _statements(CONTRAST_PHRASE.sub(" ", c)))
-        for clause in statements:
+        # each statement with the drivers its whole clause names, before the split at "and"
+        statements = ((s, {d.direction for d in drivers if d.named_in(whole)})
+                      for c in clauses(text) for whole in [CONTRAST_PHRASE.sub(" ", c)] for s in _statements(whole))
+        for clause, whole_directions in statements:
             claimed = direction_in(clause)
             if claimed is None or not _readable(clause):
                 continue
+            movers = _movers(_OF_A_PLACE.sub(" ", clause))
             named = [d for d in drivers if d.named_in(clause)]
-            if named:
+            # "relied on cases ... and temperature to drive it, with the former pushing it up":
+            # the split may cut off the driver "the former" stands for. Only when the clause
+            # names drivers of both directions; otherwise any of them is reversed. Only for the
+            # direction: an input it stands for is still checked by check_drivers
+            refers_back = bool(_REFERS_BACK.search(clause)) and len(whole_directions) > 1
+            if named and not refers_back:
                 directions = {d.direction for d in named}
-                if len(directions) == 1 and claimed not in directions:
+                # "past cases and temperature ..., with past cases pushing it up": a driver
+                # written without its period ("past cases", ``named_loosely_in``) still shares
+                # the clause, so it is not read. Only where an input moving the forecast is
+                # named (``_movers``), not in "toward more cases than past cases showed". Not
+                # when a named driver has the same words ("cases in 2011-10 to 2011-12"): then
+                # the words are that driver, not another period of it
+                mentioned = directions | {d.direction for d in drivers
+                                          if any(d.named_loosely_in(part) for part in movers)
+                                          and not any(d.key_words == n.key_words for n in named)}
+                if len(directions) == 1 and mentioned == directions and claimed not in directions:
                     reversed_found = True
             # checked on its own: "rainfall and population pushed it down" gives population
             # a direction even though rainfall's is right
-            movers = _movers(_OF_A_PLACE.sub(" ", clause))
             if any(u.named_closely_in(part) for u in unreliable for part in movers):
                 unreliable_found = True
         if reversed_found:
