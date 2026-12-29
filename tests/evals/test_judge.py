@@ -378,6 +378,18 @@ def test_the_judge_is_not_told_that_a_threshold_is_zero(audience):
     assert "zero_threshold" not in prompt and "caveats_code_only" not in prompt
 
 
+@pytest.mark.parametrize("name, told", [
+    ("signal_c_sum_january", "no past data is"),  # 4 of 5 years, which is all C-SUM can use in January
+    ("signal_seasonal", "uses all the years"),
+    ("signal_short_history", None),  # 4 of 5 years, and one is missing
+    ("signal_clear", None),
+])
+def test_the_signal_judge_knows_when_the_years_of_past_data_need_explaining(name, told):
+    """The writer is told, so without it the judge would misread a reply about the past data."""
+    system, _ = judge_messages(facts_for(EVAL_INPUTS[name], "district_health_officer"), NO_REPLY, "signal")
+    assert [text for text in ("no past data is", "uses all the years") if text in system] == ([told] if told else [])
+
+
 @pytest.mark.parametrize("name, outcome", [("signal_clear", "true"), ("signal_clearly_none", "false"), ("signal_not_judged", "null")])
 def test_the_signal_judge_gets_only_the_glossary_for_this_forecast(name, outcome):
     """Three outcomes side by side would contradict each other."""

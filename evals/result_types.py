@@ -137,6 +137,14 @@ _SIGNAL_METHODS = """\
   time of year in past years (seasonal takes their average); c_sum takes the average of the cases
   at the same time of year and just before and after it.
 """
+_SIGNAL_ALL_YEARS = """\
+- threshold_rule.baseline_years_requested is null: the method uses all the years of past data
+  there are, and no number of years was requested.
+"""
+_SIGNAL_ALL_USABLE_YEARS = """\
+- threshold_rule.baseline_years_used is lower than baseline_years_requested, but no past data is
+  missing: at this time of year the method cannot use every year that was requested.
+"""
 _SIGNAL_RESULT = """\
 - percent is the share of the model's forecast samples above the outbreak threshold, so 100 means
   all of them and 0 none of them.
@@ -150,7 +158,13 @@ def _signal_glossary(case: signal_prompt.Case, audience: str = "epidemiologist")
     parts = [signal_prompt.fact_glossary(case)]
     if audience == "epidemiologist":  # only these facts have the levels and the method's setting
         parts.append(epidemiologist_glossary(case))
-    return "\n".join(part.rstrip("\n") for part in (*parts, _SIGNAL_METHODS, case.text("judged", _SIGNAL_RESULT)) if part) + "\n"
+    parts += [
+        _SIGNAL_METHODS,
+        case.text("all_years", _SIGNAL_ALL_YEARS),
+        case.text("all_usable_years", _SIGNAL_ALL_USABLE_YEARS),
+        case.text("judged", _SIGNAL_RESULT),
+    ]
+    return "\n".join(part.rstrip("\n") for part in parts if part) + "\n"
 
 
 RESULT_TYPES: dict[str, ResultType] = {
