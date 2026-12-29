@@ -350,11 +350,11 @@ def check_directions(explanation: Explanation, facts: dict[str, Any]) -> list[st
             if named and not _REFERS_BACK.search(clause):
                 directions = {d.direction for d in named}
                 # "past cases and temperature ..., with past cases pushing it up": a driver
-                # written without its period still shares the clause, so it is not read. Only
-                # where an input moving the forecast is named (``_movers``), so "the predicted
-                # cases" is not taken for past cases. Not when a named driver has the same
-                # words ("cases in 2011-10 to 2011-12"): then the words are that driver, not
-                # another period of it
+                # written without its period ("past cases", ``named_loosely_in``) still shares
+                # the clause, so it is not read. Only where an input moving the forecast is
+                # named (``_movers``), not in "toward more cases than past cases showed". Not
+                # when a named driver has the same words ("cases in 2011-10 to 2011-12"): then
+                # the words are that driver, not another period of it
                 mentioned = directions | {d.direction for d in drivers
                                           if any(d.named_loosely_in(part) for part in movers)
                                           and not any(d.key_words == n.key_words for n in named)}

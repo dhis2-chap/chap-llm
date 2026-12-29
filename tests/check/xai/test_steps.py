@@ -440,6 +440,10 @@ TWO_TEMPERATURES = xai_facts("minimalist", "district_health_officer") | {"main_d
     {"name": "mean temperature", "direction": "up"},
     {"name": "temperature", "direction": "down"},
 ]}
+PERIOD_TEMPERATURES = xai_facts("minimalist", "district_health_officer") | {"main_drivers": [
+    {"name": "temperature in 2009-04 to 2010-12", "direction": "up"},
+    {"name": "mean temperature in 2011-01 to 2011-03", "direction": "down"},
+]}
 NUMBERED = xai_facts("minimalist", "district_health_officer") | {"main_drivers": [
     {"name": "soil moisture", "direction": "up"},
     {"name": "soil moisture (2)", "direction": "down"},
@@ -490,7 +494,17 @@ WRONG = {
     # "cases" for the forecast target is not a mention of the past-cases driver
     "reversed_beside_the_predicted_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Rainfall pushed "
                                             "the predicted cases up.", "directions"),
-    # "mean temperature" is another input, not a mention of "temperature"
+    "reversed_beside_the_predicted_cases_passive": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. The "
+                                                    "predicted cases were pushed up by rainfall.", "directions"),
+    "reversed_beside_the_forecast_of_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. The forecast of "
+                                              "cases was pushed up by rainfall.", "directions"),
+    "reversed_beside_dengue_cases": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. Rainfall, which tracks "
+                                     "dengue cases, pushed the forecast up.", "directions"),
+    "reversed_in_any_case": (MULTI_DHO, "Cases in 2009-04 to 2010-12 pushed it up. In any case, rainfall pushed it "
+                             "up.", "directions"),
+    # "mean temperature" is another input, not a mention of "temperature", with periods too
+    "reversed_longer_name_with_periods": (PERIOD_TEMPERATURES, "Temperature in 2009-04 to 2010-12 pushed it up. Mean "
+                                          "temperature in 2011-01 to 2011-03 pushed the forecast up.", "directions"),
     "reversed_longer_name": (TWO_TEMPERATURES, "Mean temperature pushed the forecast down. Temperature pushed it down.",
                              "directions"),
     # "the former" skips only the direction: an input that is not in the facts still fails
