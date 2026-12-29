@@ -87,6 +87,10 @@ _CHANCE_OF_NONE = re.compile(
     # "the chance of an outbreak is not high" is about how high it is
     r"(?!(?:very |so |that )?(?:high|large|great|big|low|small|0)\b)", re.IGNORECASE)
 
+# "the chance of an outbreak was clearly below the chance needed": here the chance itself is below
+_CHANCE_IS_BELOW = re.compile(r"\w+\s+of\b(?!.*\b(?:that|which|where|when)\b).*\b(?:is|was)\s+(?:\w+\s+)?(?:below|under)\s$", re.IGNORECASE)
+_NOT_THE_NEEDED = re.compile(r"(?:the\s+|its\s+)?(?:normal|usual|average|expected|outbreak threshold)\b", re.IGNORECASE)
+
 _SURE = re.compile(r"\b(?:surely|certainly|definitely|undoubtedly|(?<!makes )(?<!make )sure|(?<!\ba )certain|with certainty)\b", re.IGNORECASE)
 _SAFE = re.compile(
     r"\bno\s+(?:\w+\s+){0,2}?(?:risk|danger|threat|concern|worry|need to worry|need for concern|(?:cause|reason) (?:for|to) \w+)\b"
@@ -164,7 +168,7 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any]) -> list[str
         claims = [m for m in _CASES_CLAIM.finditer(text) if not _allowed(text, m)]
         if any(not _cases_in_doubt(text, m) for m in claims):
             problems.append(f"{sentence.where}: more or fewer cases are stated as a fact; the forecast gives only a chance.")
-        if _CHANCE_OF_NONE.search(text):
+        if any(not _CHANCE_IS_BELOW.match(m.group()) or _NOT_THE_NEEDED.match(text[m.end():]) for m in _CHANCE_OF_NONE.finditer(text)):
             problems.append(f"{sentence.where}: the chance is given for no outbreak; in the facts it is the chance of one.")
         if any(not _allowed(text, m) for m in _SAFE.finditer(text)):
             problems.append(f"{sentence.where}: the text says there is no risk or no outbreak; the facts do not.")

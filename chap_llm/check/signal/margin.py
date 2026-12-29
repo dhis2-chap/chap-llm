@@ -19,7 +19,9 @@ from typing import Any
 
 from chap_llm.check.parse import Explanation
 from chap_llm.check.signal.period import sentences_without_dates
-from chap_llm.check.signal.text import LEVEL, NEGATION, Facts, Sentence, level_at, statement_end, statement_start
+from chap_llm.check.signal.text import (
+    LEVEL, NEGATION, Facts, Sentence, level_at, says_what_the_chance_is_of, statement_end, statement_start,
+)
 
 # "cases go above the outbreak threshold", "more than normal": about cases
 _ABOUT_CASES = re.compile(
@@ -116,6 +118,8 @@ def _wrong_certainty(sentence: Sentence, signal: Facts):
 def _wrong_side(sentence: Sentence, signal: Facts):
     text = sentence.text
     for match in _SIDE.finditer(text):
+        if says_what_the_chance_is_of(text, match):
+            continue
         start, end = statement_start(text, match.start()), statement_end(text, match.end())
         before, target = text[start:match.start()], text[match.end():end]
         needed_after, number = _NEEDED.search(target), _PERCENT.search(target)

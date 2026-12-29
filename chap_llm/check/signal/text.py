@@ -184,6 +184,14 @@ def sentences(explanation: Explanation, facts: Facts) -> Iterator[Sentence]:
             before = part
 
 
+def says_what_the_chance_is_of(text: str, match: re.Match[str]) -> bool:
+    """Whether "reaching" says what the chance is of ("a 43% chance of reaching the action level"),
+    and not that the level was reached. "The chance of reaching it was met" does say that."""
+    return (match.group().lower().startswith("reaching")
+            and bool(re.search(r"\b(?:chance|probability|likelihood)\s+of\s+$", text[:match.start()], re.IGNORECASE))
+            and not re.search(r"\b(?:is|was)\s+(?:met|reached|achieved)\b", text[match.end():statement_end(text, match.end())], re.IGNORECASE))
+
+
 def statement_start(text: str, position: int) -> int:
     """Where the statement around this position starts."""
     return max((m.end() for m in BOUNDARY.finditer(text, 0, position)), default=0)
