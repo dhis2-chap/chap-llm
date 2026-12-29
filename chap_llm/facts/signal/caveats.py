@@ -39,10 +39,12 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
         "district_health_officer": "The forecast could not be checked for a signal, because there is no outbreak threshold for this place and period; this does not mean the risk is low.",
         "decision_maker": "The forecast could not be checked for a signal, which does not mean the risk is low.",
     },
+    # Also with few forecast samples, when the two percentages can be far apart (80% with 50%
+    # needed and 10 samples). So only the epidemiologist, who is told about the samples, reads "close".
     "near_limit": {
         "epidemiologist": "The chance is close to the chance needed, given the number of forecast samples, so a somewhat different forecast could have given another result.",
-        "district_health_officer": "The chance is close to the chance needed, so a somewhat different forecast could have given another result.",
-        "decision_maker": "This was a close result, and a somewhat different forecast could have changed it.",
+        "district_health_officer": "The result is uncertain: a somewhat different forecast could have given another result.",
+        "decision_maker": "This result is uncertain, and a somewhat different forecast could have changed it.",
     },
     "short_baseline": {
         "epidemiologist": "The outbreak threshold rests on fewer years of past data than requested, or than a stable threshold needs, so it is less reliable.",
@@ -71,8 +73,8 @@ CAVEAT_TEXTS: dict[str, dict[str, str]] = {
     },
     "thresholds_unvalidated": {
         "epidemiologist": "The limits that decide whether a chance is described as close to the chance needed are provisional and not yet validated by experts.",
-        "district_health_officer": "The rules for calling a result close or clear are provisional and have not been checked by experts yet.",
-        "decision_maker": "The rules for calling a result close or clear have not been validated by experts yet.",
+        "district_health_officer": "The rules for calling a result clear or uncertain are provisional and have not been checked by experts yet.",
+        "decision_maker": "The rules for calling a result clear or uncertain have not been validated by experts yet.",
     },
 }
 
@@ -91,8 +93,8 @@ _SET_FROM = {
     "c_sum": "the average number of cases around the same time of year",
 }
 
-# When nothing could be judged. The facts do not say whether the policy has several levels, each
-# with its own rule, so this names no level and no strategy: it is true for one and for several.
+# When nothing could be judged. With several levels, each with its own rule, the facts give no
+# rule at all. So this names no level and no strategy: it is true for one level and for several.
 # It gives no years either: there is no threshold they could make less reliable.
 _RULE_NOT_JUDGED = (
     "Under the signal policy, an outbreak means more cases than a threshold set from past cases,"
@@ -109,7 +111,7 @@ def caveat_sentences(codes: list[str], audience: str, facts: dict[str, Any]) -> 
     already validated by ``build_caveats``.
     """
     sentences = []
-    if audience in THRESHOLD_RULE_STATED_BY_CODE and facts.get("threshold_rule"):
+    if audience in THRESHOLD_RULE_STATED_BY_CODE and "threshold_rule" in facts:
         if facts.get("chance") is None:
             sentence = _RULE_NOT_JUDGED
         else:
