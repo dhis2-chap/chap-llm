@@ -79,11 +79,15 @@ _PARTIAL = re.compile(
     r"|\b(?:explanation|fit)\s+(?:only\s+)?partly\s+(?:captures?|explains?|shows?)\b",
     re.IGNORECASE,
 )
-# "the explanation is full", "this gives a complete explanation", "the explanation is reliable";
-# not "for a complete explanation of the method, see ...", which is not about this one
+# "the explanation is full", "this gives a complete explanation", "the explanation is reliable",
+# "based on a good fit, so it is complete" (14b, 2026-12-29: "it" is the explanation);
+# not "for a complete explanation of the method, see ...", which is not about this one.
+# After "it" or "this" only full or complete: "it is reliable" can be about a driver's direction.
 _WHOLE = re.compile(
     r"\bexplanation\s+(?:is|was)\s+(?:(?:fully|completely|entirely|therefore|thus|also|so)\s+)?"
     r"(?:full|complete|reliable|trustworthy|accurate)\b"
+    r"|\b(?:it|this)\s+(?:is|was)\s+(?:(?:fully|completely|entirely|therefore|thus|also|so)\s+)?"
+    r"(?:full|complete)\b"
     r"|\b(?:is|was|gives?|offers?|provides?)\s+(?:a\s+|the\s+)?(?:full|complete)\s+explanation\b",
     re.IGNORECASE,
 )
