@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from chap_core.assessment.evaluation import Evaluation
@@ -23,6 +24,7 @@ from chap_core.assessment.thresholds.percentile import filter_to_baseline
 from chap_core.database.signal_tables import SignalLevel
 
 from chap_llm.contracts.evaluation import (
+    BaselineComparison,
     AlertPolicyInfo,
     EvaluationResult,
     HorizonResult,
@@ -191,11 +193,23 @@ def _baseline_years_used(
     return min_years
 
 
+def _percentile_params(level: SignalLevel) -> PercentileParams:
+    """The level's threshold rule. Only percentile rules are explained so far: the prompts and the check state
+    and test a quantile. Seasonal and C-SUM levels (as in signal explanations) come later."""
+    params = level.threshold_params
+    if not isinstance(params, PercentileParams):
+        raise NotImplementedError(
+            f"Evaluation explanations support percentile signal levels only, not {type(params).__name__}."
+        )
+    return params
+
+
 def _outbreak_metrics(
     all_obs: pd.DataFrame,
     fc: pd.DataFrame,
     level: SignalLevel,
     baseline_years_used: int,
+    source: str,
 ) -> OutbreakMetrics:
     labelled = label_cells(all_obs, fc, levels=[level])
     from chap_core.assessment.outbreak_metrics.scoring import score
@@ -207,13 +221,14 @@ def _outbreak_metrics(
     sensitivity = c.tp / (c.tp + c.fn) if (c.tp + c.fn) > 0 else None
     specificity = c.tn / (c.tn + c.fp) if (c.tn + c.fp) > 0 else None
 
+    params = _percentile_params(level)
     policy_info = AlertPolicyInfo(
         strategy="percentile",
-        quantile=_QUANTILE,
-        baseline_years_requested=_BASELINE_YEARS_REQUESTED,
+        quantile=params.quantile,
+        baseline_years_requested=params.baseline_years,
         baseline_years_used=baseline_years_used,
-        exceedance_threshold=_EXCEEDANCE_THRESHOLD,
-        source="local_default",
+        exceedance_threshold=level.alarm_threshold,
+        source=source,
     )
 
     return OutbreakMetrics(
@@ -225,18 +240,48 @@ def _outbreak_metrics(
     )
 
 
+def _baseline_comparison(
+    obs: pd.DataFrame,
+    fc: pd.DataFrame,
+    historical_df: pd.DataFrame | None,
+    baseline_path: str | Path,
+) -> BaselineComparison:
+    """CRPS against a baseline model's evaluation of the same data, with chap-core's own comparison
+    (``Metric.get_comparison``: both scored on the forecast cells they share, then the skill ratio)."""
+    reference = Evaluation.from_file(Path(baseline_path))
+    reference_fc = pd.DataFrame(reference.to_flat().forecasts)
+    metric = available_metrics["crps"](historical_observations=historical_df)
+    compared = metric.get_comparison(obs, fc, reference_fc)
+    value = float(compared["comparison"].iloc[0]) if not compared.empty else None
+    if value is not None and not np.isfinite(value):
+        value = None
+    import xarray as xr
+    with xr.open_dataset(baseline_path) as ds:
+        baseline_model = ds.attrs.get("model_name", "") or Path(baseline_path).stem
+    return BaselineComparison(baseline_model=baseline_model, metric="crps", skill_ratio=value)
+
+
 # ── public API ─────────────────────────────────────────────────────────────────
 
-def load_evaluation(nc_path: str | Path) -> EvaluationResult:
+def load_evaluation(
+    nc_path: str | Path,
+    *,
+    baseline: str | Path | None = None,
+    signal_level: SignalLevel | None = None,
+) -> EvaluationResult:
     """Read a chap eval .nc file and return an EvaluationResult contract.
 
     Args:
         nc_path: Path to the NetCDF evaluation file produced by ``chap eval``.
+        baseline: Path to a baseline model's evaluation of the same data and backtest, such as
+            the seasonal median Chap evaluates next to a model. Gives ``baseline_comparison``,
+            the value the Modeling App's baseline check shows. None leaves it out.
+        signal_level: The signal policy the user chose (one percentile level). None uses
+            chap-llm's local default (75th-percentile threshold, 5 years, exceedance 0.5).
 
     Returns:
-        EvaluationResult with global, per-location and per-horizon metrics,
-        plus outbreak counts using a local-default alert policy
-        (75th-percentile threshold, exceedance 0.5).
+        EvaluationResult with global, per-location and per-horizon metrics, outbreak
+        counts under the signal level, and the baseline comparison when one was asked for.
     """
     evaluation = Evaluation.from_file(Path(nc_path))
     flat = evaluation.to_flat()
@@ -274,10 +319,14 @@ def load_evaluation(nc_path: str | Path) -> EvaluationResult:
 
     all_obs = pd.concat([hist, obs], ignore_index=True) if not hist.empty else obs.copy()
 
-    level = default_signal_level()
+    level = signal_level or default_signal_level()
+    params = _percentile_params(level)
 
-    baseline_yrs = _baseline_years_used(all_obs, fc, _BASELINE_YEARS_REQUESTED)
-    outbreak_metrics = _outbreak_metrics(all_obs, fc, level, baseline_yrs)
+    baseline_yrs = _baseline_years_used(all_obs, fc, params.baseline_years)
+    outbreak_metrics = _outbreak_metrics(
+        all_obs, fc, level, baseline_yrs, source="chosen" if signal_level is not None else "local_default"
+    )
+    comparison = _baseline_comparison(obs, fc, historical_df, baseline) if baseline is not None else None
 
     return EvaluationResult(
         model_name=attrs.get("model_name", ""),
@@ -289,4 +338,5 @@ def load_evaluation(nc_path: str | Path) -> EvaluationResult:
         per_location=per_location,
         per_horizon=per_horizon,
         outbreak_metrics=outbreak_metrics,
+        baseline_comparison=comparison,
     )

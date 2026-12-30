@@ -304,6 +304,35 @@ def _caveats(r: EvaluationResult) -> list[str]:
 # ── Public entry point ────────────────────────────────────────────────────────
 
 
+def classify_baseline_comparison(skill_ratio: Optional[float]) -> str:
+    """The Modeling App's baseline check, in words: better above 0, the same at exactly 0, worse below 0
+    (chap-blocks' ``baselineCheckStatus``), so the text and the check on the page always agree."""
+    if _missing(skill_ratio):
+        return "unknown"
+    if skill_ratio > 0:
+        return "better_than_baseline"
+    if skill_ratio == 0:
+        return "same_as_baseline"
+    return "worse_than_baseline"
+
+
+def _baseline_comparison(result: EvaluationResult, audience: str) -> Optional[dict[str, Any]]:
+    """The comparison with a baseline model, or None when the caller gave no baseline evaluation.
+
+    ``difference_percent`` is how much better or worse, as a positive percentage (the status says
+    which), the way the app writes it: "11% worse than the seasonal median"."""
+    c = result.baseline_comparison
+    if c is None:
+        return None
+    out: dict[str, Any] = {"baseline_model": c.baseline_model, "status": classify_baseline_comparison(c.skill_ratio)}
+    if audience in ("epidemiologist", "district_health_officer"):
+        out["difference_percent"] = None if _missing(c.skill_ratio) else as_percent(abs(c.skill_ratio))
+    if audience == "epidemiologist":
+        out = {"baseline_model": c.baseline_model, "metric": c.metric.upper(), **{k: v for k, v in out.items() if k != "baseline_model"}}
+        out["skill_ratio"] = _r(c.skill_ratio)
+    return out
+
+
 def build_evaluation_facts(result: EvaluationResult, audience: str) -> dict[str, Any]:
     """Classify an evaluation and select the facts the given audience needs.
 
@@ -345,5 +374,8 @@ def build_evaluation_facts(result: EvaluationResult, audience: str) -> dict[str,
             result.outbreak_metrics, with_counts=False, with_rates=False, full_policy=False
         )
 
+    comparison = _baseline_comparison(result, aud)
+    if comparison is not None:  # only when a baseline evaluation was given: no key means nothing to say
+        facts["baseline_comparison"] = comparison
     facts["caveats"] = _caveats(result)
     return facts

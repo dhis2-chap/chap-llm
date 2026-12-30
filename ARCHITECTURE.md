@@ -111,7 +111,7 @@ sequenceDiagram
 
 ```
 chap_llm/adapter/
-    evaluation.py    load_evaluation(nc_path) → EvaluationResult    done
+    evaluation.py    load_evaluation(nc_path, baseline=, signal_level=) → EvaluationResult    done
     signal.py        load_signal(nc_path, …)   → SignalResult        done (see "Signals"); load_signals(...) judges many forecasts at once
     xai.py           load_xai(results_dir, …)  → LimeResult          done (see "XAI (LIME)")
                      segment_periods(dataset, location, inputs, settings) → per-input spans
@@ -119,7 +119,9 @@ chap_llm/adapter/
 
 Both a CLI adapter (reads `.nc` files) and an API adapter (reads live `AlertPolicy` from chap-core REST API) share the same contracts. API adapter is deferred until the CLI slice works end to end.
 
-`load_evaluation()` steps: open and validate the `.nc` file → `calculate_metrics()` (global, per location, per horizon) → thresholds and signals via `label_cells()` / `score()` with an in-memory `SignalLevel` → metadata → contract.
+`load_evaluation()` steps: open and validate the `.nc` file → `calculate_metrics()` (global, per location, per horizon) → thresholds and signals via `label_cells()` / `score()` with an in-memory `SignalLevel` (the chosen one, or the local default) → optionally the comparison with a baseline model's evaluation of the same data (chap-core's `Metric.get_comparison`, the skill ratio on CRPS) → metadata → contract.
+
+**Baseline comparison and chosen policy (for the decision support setup):** the Modeling App shows "Does it beat a simple baseline?" and the signal policy the user chose next to the explanation. `load_evaluation(nc, baseline=<baseline .nc>, signal_level=<SignalLevel>)` puts both in the contract; the facts get `baseline_comparison` (`baseline_model`, `status` better/same/worse than baseline or unknown, as chap-blocks' `baselineCheckStatus`; `difference_percent` for the epidemiologist and district health officer; `metric` and `skill_ratio` for the epidemiologist), only when a baseline was given. The prompt says that a low error and worse than the baseline can both hold and must both be stated; the check step `baseline` rejects a comparison that disagrees with the status, or one without a baseline in the facts. Only percentile signal levels so far.
 
 Chap imports used:
 
@@ -210,7 +212,7 @@ chap_llm/check/
     schema.py             explanation_json_schema(audience, *, result_type="evaluation"): the reply schema for the LLM server
     statuses.py, names.py steps that work for any result type: status words and place names
     evaluation/
-        steps.py          the evaluation steps: numbers, counts, statuses, names, policy
+        steps.py          the evaluation steps: numbers, counts, statuses, names, policy, baseline
         numbers.py, counts.py, policy.py   steps that read evaluation fields (bands, outbreak counts, signal policy)
     xai/, signal/         the steps of the other result types, each with its own steps.py
 ```
@@ -336,7 +338,7 @@ Caveat codes: `signal_not_outbreak` (with a signal: a warning, not a confirmed o
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Build against chap-core v2.7.0.dev0 (editable install)                                | Code read = code run                                                                                                                |
 | Do not use `outbreak_detection.py` (mean + 2×std)                                  | Removed from dev; current Chap uses `AlertPolicy`                                                                                 |
-| Alerts use `local_default` policy (percentile 75, baseline 5 years, exceedance 0.5) | No DB/API yet; recorded explicitly in the contract via `AlertPolicyInfo.source`                                                   |
+| Signals use the `local_default` policy (percentile 75, baseline 5 years, exceedance 0.5) unless the caller passes the chosen `signal_level` (percentile only) | Recorded in the contract via `AlertPolicyInfo.source` (`local_default` or `chosen`) |
 | Adapter reads `.nc`, not `metrics.csv`                                            | The CSV loses per-location and per-horizon detail                                                                                   |
 | Contract includes `n_outbreaks`, `n_alerts`, `n_evaluated`                      | Rates on few events are misleading without counts                                                                                   |
 | `baseline_years_used` computed from actual data, not header                         | Header `historical_context_periods` overstates the data available                                                                 |

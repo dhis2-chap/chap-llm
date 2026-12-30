@@ -92,7 +92,18 @@ How to read the facts (these are definitions of the codes, not facts themselves)
   strategy = the method; quantile = the share of past values the threshold sits
   above; baseline_years_* = how many years of past data the threshold is based on
   (this has nothing to do with a baseline model); source = where the policy comes
-  from.
+  from (local_default = a default; chosen = the policy the user chose).
+- baseline_comparison (only when given): whether the model forecasts better than a
+  simple baseline model (baseline_model, which follows a simple rule from past
+  cases only) on the same data. status: better_than_baseline / same_as_baseline /
+  worse_than_baseline / unknown. difference_percent = how much better or worse, as
+  a percentage (always positive: status says which way). This is the answer to
+  "Does it beat a simple baseline?" that the reader sees next to your text.
+  error_level measures something else: the error against the range of reported
+  cases. Both can be true at once: a low error and worse than the baseline means
+  the forecasts are close, but the simple rule is closer. When both are given,
+  state both, and never use one to deny the other. A model that does not beat its
+  baseline adds little: say so plainly, without calling the model bad overall.
 - caveats: backtest_only; thresholds_unvalidated (the cut-offs behind labels such as
   low_error or high are provisional and not yet validated by experts, so treat the
   labels as indicative); short_baseline (fewer years of past data than requested,

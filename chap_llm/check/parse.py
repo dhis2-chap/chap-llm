@@ -47,7 +47,7 @@ class CheckResult(BaseModel):
     caveats: list[Caveat] = Field(default_factory=list)  # written by code, set only when status is "ok"
     problems: list[str] = Field(default_factory=list)  # why it failed; empty when ok
     # The check steps that found a problem, in check order, each once. Evaluation: "parse",
-    # "numbers", "counts", "statuses", "names", "policy". XAI: "parse", "numbers",
+    # "numbers", "counts", "statuses", "names", "policy", "baseline". XAI: "parse", "numbers",
     # "raw_names", "statuses", "names", "drivers", "directions", "causal",
     # "certainty". Signal: "parse", "numbers", "statuses", "names", "place_and_period",
     # "signal", "margin", "certainty", "threshold_rule", "caveats", "additions". For

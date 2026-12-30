@@ -34,6 +34,12 @@ TERM_FOR_FIELD: dict[str, str | None] = {
     "model_version": None,
     # the model and the backtest
     "model_name": "model",
+    "baseline_comparison": "baseline-model",
+    "baseline_model": "baseline-model",
+    "difference_percent": "baseline-model",
+    "skill_ratio": "baseline-model",
+    "metric": None,  # the metric of the baseline comparison (CRPS): no team term yet
+    "status": "baseline-model",  # baseline_comparison.status
     "n_splits": "backtest-parameters",
     # forecast accuracy: no team term yet
     "accuracy": None,
