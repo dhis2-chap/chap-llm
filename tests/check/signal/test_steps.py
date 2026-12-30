@@ -238,6 +238,10 @@ CORRECT_SENTENCES += [
     ("not_judged", DHO, "The method the signal policy uses for an outbreak threshold is the percentile method, which needs cases from past years."),
     ("clear_signal", DHO, "The forecast clearly shows that the chance was higher than the chance needed."),
     ("clearly_no_signal", DHO, "It is clear that the chance stayed below the chance needed."),
+    ("just_no_signal", DHO, "It is clear that the result is uncertain."),
+    ("just_no_signal", DHO, "It is clear that the chance only just missed the chance needed."),
+    ("just_no_signal", DHO, "The forecast clearly shows a chance just below the chance needed."),
+    ("clearly_no_signal", DM, "No signal was raised, with the chance of cases going above the threshold being below the needed level."),
     ("just_no_signal", DHO, "The result is uncertain, so it is not clear that the chance would stay below the chance needed."),
 ]
 
@@ -569,7 +573,12 @@ WRONG_SENTENCES += [
     ("margin", "just_no_signal", EPI, "The result is uncertain but clear that the chance stayed below the chance needed."),
     ("margin", "just_no_signal", DHO, "The result is uncertain but clearly shows the chance was not high enough."),
     ("margin", "just_signal", DHO, "It is clear that the chance reached the chance needed."),
+    ("margin", "just_no_signal", DHO, "It is clear that the chance was not high enough but the result is uncertain."),
+    ("margin", "just_no_signal", DHO, "It is clear that the chance stayed below the chance needed and the result is uncertain."),
     ("certainty", "clearly_no_signal", DM, "The chance of cases being below the threshold is 4%."),
+    ("certainty", "clearly_no_signal", DM, "There is only a small chance of cases being below the required outbreak threshold."),
+    ("certainty", "clearly_no_signal", DM, "The model gives a 4% chance of cases being below the needed level."),
+    ("certainty", "clearly_no_signal", DM, "There is a 4% chance of the number of cases in Bokeo being under the required level."),
     ("threshold_rule", "not_judged", DHO, "The outbreak threshold is the average of past cases."),
     ("threshold_rule", "not_judged", DHO, "The outbreak threshold was set with the percentile method."),
     ("additions", "not_judged", EPI, "The other limitations are added separately in fixed wording, so do not list them here."),

@@ -89,8 +89,10 @@ _CHANCE_OF_NONE = re.compile(
 
 # "the chance of an outbreak was clearly below the chance needed": here the chance itself is below
 _CHANCE_IS_BELOW = re.compile(r"\w+\s+of\b(?!.*\b(?:that|which|where|when)\b).*\b(?:is|was|(?P<being>being))\s+(?:\w+\s+)?(?:below|under)\s$", re.IGNORECASE)
-# "the chance of an outbreak being below the required level"; of "cases being below ..." only this makes sense of the chance
-_THE_NEEDED = re.compile(r"(?:the\s+)?(?:required|needed|chance needed|\d+(?:\.\d+)?%)", re.IGNORECASE)
+# "the chance of exceeding the threshold being below the required level"; not "cases being below", which turns the chance around
+_OF_AN_OUTBREAK = re.compile(r"\b(?:outbreak|exceed\w*|above|reach\w*|pass(?:es|ing)|cross(?:es|ing)|surpass\w*)\b", re.IGNORECASE)
+_THE_NEEDED = re.compile(
+    r"(?:the\s+)?(?:required|needed|chance needed|\d+(?:\.\d+)?%)(?!\s+(?:outbreak threshold|(?:number|level|count) of cases|numbers?|cases|counts?|of)\b)", re.IGNORECASE)
 _NOT_THE_NEEDED = re.compile(r"(?:the\s+|its\s+)?(?:normal|usual|average|expected|outbreak threshold)\b", re.IGNORECASE)
 
 _SURE = re.compile(r"\b(?:surely|certainly|definitely|undoubtedly|(?<!makes )(?<!make )sure|(?<!\ba )certain|with certainty)\b", re.IGNORECASE)
@@ -207,7 +209,7 @@ def _the_chance_is_below(text: str, match: re.Match[str]) -> bool:
     """Whether the chance itself is below the chance needed, and not the cases below the threshold."""
     below, target = _CHANCE_IS_BELOW.match(match.group()), text[match.end():]
     if below and below["being"]:
-        return bool(_THE_NEEDED.match(target))
+        return bool(_OF_AN_OUTBREAK.search(match.group()) and _THE_NEEDED.match(target))
     return bool(below) and not _NOT_THE_NEEDED.match(target)
 
 
