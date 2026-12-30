@@ -6,10 +6,11 @@ Development only. Everything comes from the approved example inputs (evals/input
 the saved eval runs (evals/runs/, gitignored), so nothing real goes into the file. The
 replies hold the example's province names; keep the file out of git like the runs.
 
-Per evaluation input and audience: the facts, the prompt, and one saved reply per writer
-(qwen2.5:3b and qwen2.5:14b from the baseline v2 run), checked again with today's code,
-with the judge's verdicts on its statements. Also: the forecast bands of one location
-for the chart, the LIME weights of the XAI examples, and the eval results per writer.
+Per input and audience, for all three result types: the facts, the prompt, and one saved
+reply per writer, checked again with today's code, with the judge's verdicts on its
+statements. Evaluation: qwen2.5:3b and 14b (baseline v2), plus the forecast bands of one
+location for the chart. XAI: 14b and 32b (the rerun with the new prompt), plus the LIME
+weights. Signal: 14b (the last signal run). Also the eval results per writer and type.
 """
 
 from __future__ import annotations
@@ -35,11 +36,15 @@ from chap_llm.prompt import build_prompt  # noqa: E402
 from evals.inputs import INPUTS, RUNS  # noqa: E402
 from evals.result_types import facts_for  # noqa: E402
 
-WRITERS = ("qwen2.5:3b", "qwen2.5:14b")
+# Per result type: the saved run, the writers whose replies are shown, and the inputs.
+WRITERS = ("qwen2.5:3b", "qwen2.5:14b")  # evaluation (baseline v2)
 V2_RUN = "2026-12-18_baseline_v2"
 V1_RUNS = "2026-12-17_terms_and_ladder"  # 3B in compare_terms, 7B/14B/32B in ladder_*_terms
 EVALUATION_INPUTS = ("laos_small", "lao_large", "lao_seasonal_median", "lao_simple_multistep")
-XAI_INPUTS = ("xai_minimalist", "xai_multistep")
+XAI_RUN, XAI_WRITERS = "2026-12-29_xai_rerun_14b_32b", ("qwen2.5:14b", "qwen2.5:32b")
+XAI_INPUTS = ("xai_minimalist", "xai_multistep", "xai_minimalist_undeclared_driver", "xai_multistep_vientiane_capital")
+SIGNAL_RUN, SIGNAL_WRITERS = "2026-12-29_signal_v4_14b", ("qwen2.5:14b",)
+SIGNAL_INPUTS = ("signal_clear", "signal_just", "signal_just_missed", "signal_clearly_none", "signal_lower_level", "signal_not_judged")
 LABELS = {
     "laos_small": "Small Laos example (3 provinces, 2 splits)",
     "lao_large": "Naive model (16 provinces)",
@@ -47,6 +52,14 @@ LABELS = {
     "lao_simple_multistep": "Simple multistep, rainfall and temperature (16 provinces)",
     "xai_minimalist": "Minimalist model (linear, rainfall and temperature), Bokeo",
     "xai_multistep": "Simple multistep (random forest), Bokeo",
+    "xai_minimalist_undeclared_driver": "Minimalist model leaning on an input it does not declare, Bokeo",
+    "xai_multistep_vientiane_capital": "Simple multistep, Vientiane Capital",
+    "signal_clear": "Clearly raised: Khammouane, 2010-07",
+    "signal_just": "Just raised: Champasak, 2009-04",
+    "signal_just_missed": "Just missed: Bolikhamsai, 2009-05",
+    "signal_clearly_none": "Clearly no signal: Champasak, 2009-08",
+    "signal_lower_level": "Two levels, the lower one raised: Luang Prabang, 2010-04",
+    "signal_not_judged": "Not judged (too little history): Savannakhet, 2010-01",
 }
 
 
@@ -136,15 +149,40 @@ def eval_results() -> dict[str, Any]:
         for writer, cells in results(folder / "reports").items():
             v1[writer] = cells
     return {
-        "v2": {"label": "Baseline v2 (team terms and percentages, 18 Dec)", "writers": results(RUNS / V2_RUN / "reports")},
-        "v1": {"label": "Baseline v1 (17 Dec, older prompts and judge)", "writers": v1},
+        "v2": {"label": "Evaluation, baseline v2 (18 Dec)", "writers": results(RUNS / V2_RUN / "reports")},
+        "v1": {"label": "Evaluation, baseline v1 (17 Dec, older prompts and judge)", "writers": v1},
+        "xai": {"label": "XAI, rerun with the new prompt (29 Dec)", "writers": results(RUNS / XAI_RUN / "reports")},
+        "signal": {"label": "Signal, last 14B run (29 Dec)", "writers": results(RUNS / SIGNAL_RUN / "reports")},
     }
 
 
+def entries(names, result_type: str, run: str, writers) -> dict[str, Any]:
+    """Per input: label, and per audience the facts, the prompt and the saved replies of ``writers`` from ``run``."""
+    rows, judgements = read_jsonl(RUNS / run / "replies.jsonl"), read_jsonl(RUNS / run / "judgements.jsonl")
+    out: dict[str, Any] = {}
+    for name in names:
+        item, audiences = INPUTS[name], {}
+        for audience in AUDIENCES:
+            facts = facts_for(item, audience)
+            system, user = build_prompt(facts, audience, result_type=result_type)
+            replies = {}
+            for writer in writers:
+                record = pick_reply(rows, name, audience, writer)
+                if record:
+                    replies[writer] = saved_reply(record, facts, judgements, result_type)
+            audiences[audience] = {"facts": facts, "prompt": {"system": system, "user": user}, "replies": replies}
+        out[name] = {"label": LABELS[name], "audiences": audiences}
+    return out
+
+
 def main() -> None:
+    global RUNS
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--runs", type=Path, default=None, help="the folder with the saved eval runs (default: evals/runs)")
     args = parser.parse_args()
+    if args.runs is not None:
+        RUNS = args.runs
 
     rows = read_jsonl(RUNS / V2_RUN / "replies.jsonl")
     judgements = read_jsonl(RUNS / V2_RUN / "judgements.jsonl")
@@ -166,22 +204,18 @@ def main() -> None:
         entry["chart"] = forecast_bands(item.path)
         evaluation[name] = entry
 
-    xai: dict[str, Any] = {}
+    xai = entries(XAI_INPUTS, "xai", XAI_RUN, XAI_WRITERS)
     for name in XAI_INPUTS:
-        item = INPUTS[name]
-        audiences = {}
-        for audience in AUDIENCES:
-            facts = facts_for(item, audience)
-            system, user = build_prompt(facts, audience, result_type="xai")
-            audiences[audience] = {"facts": facts, "prompt": {"system": system, "user": user}, "replies": {}}
-        xai[name] = {"label": LABELS[name], "audiences": audiences, "lime": lime_weights(name)}
+        xai[name]["lime"] = lime_weights(name)
+    signal = entries(SIGNAL_INPUTS, "signal", SIGNAL_RUN, SIGNAL_WRITERS)
 
     data = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "note": "Approved example data only. Saved replies from the baseline v2 eval run, checked again with today's code.",
-        "writers": list(WRITERS),
+        "note": "Approved example data only. Saved replies from the eval runs, checked again with today's code.",
+        "writers": {"evaluation": list(WRITERS), "xai": list(XAI_WRITERS), "signal": list(SIGNAL_WRITERS)},
         "evaluation": evaluation,
         "xai": xai,
+        "signal": signal,
         "eval_results": eval_results(),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
