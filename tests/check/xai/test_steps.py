@@ -1029,6 +1029,12 @@ COMPLETENESS_CORRECT = {
     "this_is_partially_because": (MINI, "This is partially because recent cases pushed the forecast up."),
     "input_only_partly_explains": (MINI, "Rainfall only partly explains the drop; temperature also pushed it down."),
     "complete_explanation_elsewhere": (MINI, "For a complete explanation of the method, see the caveats below."),
+    # 2026-12-29 rerun: "it" or "this" with full or complete, about something else or negated
+    "it_is_not_complete": (MINI, "The explanation covers one forecast, so it is not complete."),
+    "direction_reliable_it_is": (MINI, "The direction of temperature held up in every run, so it is reliable."),
+    "it_is_completely_driven": (MINI, "The forecast went down; it is completely driven by temperature and rainfall."),
+    # PR #49 review
+    "it_is_full_of_caveats": (MINI, "The explanation has limits, so read it with care: it is full of caveats."),
 }
 # id: (facts, text)
 COMPLETENESS_WRONG = {
@@ -1044,6 +1050,12 @@ COMPLETENESS_WRONG = {
     "explanation_partially_reliable": (MINI, "The explanation is partially reliable."),
     # 14b, both runs: the prompt's "not what causes outbreaks" is not a negation of "full"
     "full_beside_not_causal": (MINI, "The explanation is full, and it shows what the model relied on, not what causes outbreaks."),
+    # 14b, 2026-12-29 rerun (passed layer 1, the judge caught it): "it" is the explanation
+    "so_it_is_complete": (MULTI, "The explanation is based on a good fit, so it is complete."),
+    "this_is_full": (MINI, "The runs agreed and the fit is good, so this is therefore full."),
+    # PR #49 review
+    "its_complete": (MINI, "The fit is good, so it's complete."),
+    "its_complete_curly": (MINI, "The fit is good, so it’s complete."),
 }
 
 
