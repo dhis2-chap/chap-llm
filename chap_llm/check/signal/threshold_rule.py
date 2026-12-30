@@ -43,6 +43,9 @@ _THRESHOLD_SET = re.compile(
 # What an outbreak threshold is, as the prompt says it; not that one was set
 _DEFINITION = re.compile(
     r"threshold (?:is|means) (?:the|a) (?:number|level) of (?:reported )?cases (?:that (?:counts?|would count|is (?:considered|seen))|above which)\b", re.IGNORECASE)
+# "the method the signal policy uses for an outbreak threshold is the C-SUM method" names the method only
+_METHOD_FOR = re.compile(r"\bmethod\b[^.;:,]*\bfor (?:an|the) outbreak $", re.IGNORECASE)
+_IS_A_METHOD = re.compile(r"threshold is (?:the )?(?:c[-\s_]?sum|percentile|seasonal)\b", re.IGNORECASE)
 _NOT_REALLY = re.compile(
     r"\b(?:would|could|should|may|might|if|whether|when|before|normally|usually|to be|needs?|needed|requires?|required|too (?:few|little|short))\b", re.IGNORECASE)
 
@@ -81,6 +84,8 @@ def check_threshold_rule(explanation: Explanation, facts: dict[str, Any], audien
 def _says_it_was_set(sentence: str) -> bool:
     for match in _THRESHOLD_SET.finditer(sentence):
         if _DEFINITION.match(sentence, match.start()):
+            continue
+        if _METHOD_FOR.search(sentence[:match.start()]) and _IS_A_METHOD.match(sentence, match.start()):
             continue
         statement = sentence[statement_start(sentence, match.start()):statement_end(sentence, match.end())]
         if not (NEGATION.search(statement) or _NOT_REALLY.search(statement)):

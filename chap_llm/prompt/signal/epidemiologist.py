@@ -6,6 +6,7 @@ from chap_llm.prompt.signal.shared import (
     ALL_PARTS,
     OUTPUT_RULES,
     OUTPUT_SCHEMA_HEADER,
+    RESULT_IN_WORDS,
     TASK,
     Case,
     case_of,
@@ -37,7 +38,7 @@ def epidemiologist_glossary(case: Case) -> str:
 def _rules(case: Case) -> str:
     return case.lines(
         ("levels", """\
-- Go through every level by its name: whether it was reached, and its own chance against its
+- Go through every level by its name, followed by the word level: whether it was reached, and its own chance against its
   own chance needed, and how clear that was (its own margin). Never mix the numbers of two levels."""),
         ("one_level_not_judged", """\
 - A level whose reached is null was not judged. Say so by its name, and that it has no
@@ -55,12 +56,14 @@ def _rules(case: Case) -> str:
 def _prompt(case: Case) -> str:
     summary = case.sentence(
         "One or two plain sentences:",
-        ("signal", "that a signal was raised, for which place and period, and how clear it was that the chance reached the chance needed."),
-        ("no_signal", "that no signal was raised, for which place and period, and how clear it was that the chance stayed below the chance needed."),
+        ("signal", "that a signal was raised, for which place and period."),
+        ("no_signal", "that no signal was raised, for which place and period."),
+        *RESULT_IN_WORDS,
         ("not_judged", "that it could not be judged whether there is a signal, and for which place and period."),
     )
     decision = case.sentence(
-        ("judged", "The chance the model gives, the chance needed for a signal, and how clear the result was."),
+        ("judged", "The chance the model gives and the chance needed for a signal."),
+        *RESULT_IN_WORDS,
         ("level_reached", "The level the signal was raised at."),
         ("levels", "Every level: whether it was reached, with its chance and chance needed."),
         ("one_level_not_judged", "Which level could not be judged."),

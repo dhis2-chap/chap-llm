@@ -88,7 +88,11 @@ _CHANCE_OF_NONE = re.compile(
     r"(?!(?:very |so |that )?(?:high|large|great|big|low|small|0)\b)", re.IGNORECASE)
 
 # "the chance of an outbreak was clearly below the chance needed": here the chance itself is below
-_CHANCE_IS_BELOW = re.compile(r"\w+\s+of\b(?!.*\b(?:that|which|where|when)\b).*\b(?:is|was)\s+(?:\w+\s+)?(?:below|under)\s$", re.IGNORECASE)
+_CHANCE_IS_BELOW = re.compile(r"\w+\s+of\b(?!.*\b(?:that|which|where|when)\b).*\b(?:is|was|(?P<being>being))\s+(?:\w+\s+)?(?:below|under)\s$", re.IGNORECASE)
+# "the chance of exceeding the threshold being below the required level"; not "cases being below", which turns the chance around
+_OF_AN_OUTBREAK = re.compile(r"\b(?:outbreak|exceed\w*|above|reach\w*|pass(?:es|ing)|cross(?:es|ing)|surpass\w*)\b", re.IGNORECASE)
+_THE_NEEDED = re.compile(
+    r"(?:the\s+)?(?:required|needed|chance needed|\d+(?:\.\d+)?%)(?!\s+(?:outbreak threshold|(?:number|level|count) of cases|numbers?|cases|counts?|of)\b)", re.IGNORECASE)
 _NOT_THE_NEEDED = re.compile(r"(?:the\s+|its\s+)?(?:normal|usual|average|expected|outbreak threshold)\b", re.IGNORECASE)
 
 _SURE = re.compile(r"\b(?:surely|certainly|definitely|undoubtedly|(?<!makes )(?<!make )sure|(?<!\ba )certain|with certainty)\b", re.IGNORECASE)
@@ -168,7 +172,7 @@ def check_certainty(explanation: Explanation, facts: dict[str, Any]) -> list[str
         claims = [m for m in _CASES_CLAIM.finditer(text) if not _allowed(text, m)]
         if any(not _cases_in_doubt(text, m) for m in claims):
             problems.append(f"{sentence.where}: more or fewer cases are stated as a fact; the forecast gives only a chance.")
-        if any(not _CHANCE_IS_BELOW.match(m.group()) or _NOT_THE_NEEDED.match(text[m.end():]) for m in _CHANCE_OF_NONE.finditer(text)):
+        if any(not _the_chance_is_below(text, m) for m in _CHANCE_OF_NONE.finditer(text)):
             problems.append(f"{sentence.where}: the chance is given for no outbreak; in the facts it is the chance of one.")
         if any(not _allowed(text, m) for m in _SAFE.finditer(text)):
             problems.append(f"{sentence.where}: the text says there is no risk or no outbreak; the facts do not.")
@@ -199,6 +203,14 @@ def _wrong_size(sentence: Sentence, match: re.Match[str], signal: Facts) -> bool
     if high:
         return level.percent < min(50, level.needed)
     return level.percent >= max(50, level.needed)
+
+
+def _the_chance_is_below(text: str, match: re.Match[str]) -> bool:
+    """Whether the chance itself is below the chance needed, and not the cases below the threshold."""
+    below, target = _CHANCE_IS_BELOW.match(match.group()), text[match.end():]
+    if below and below["being"]:
+        return bool(_OF_AN_OUTBREAK.search(match.group()) and _THE_NEEDED.match(target))
+    return bool(below) and not _NOT_THE_NEEDED.match(target)
 
 
 def _statement(text: str, match: re.Match[str]) -> str:

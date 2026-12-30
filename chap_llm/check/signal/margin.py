@@ -52,6 +52,9 @@ _RULE_AFTER = re.compile(r"\s*(?:only\s+)?(?:when|if|once|by default)\b", re.IGN
 _CLOSE_WORD = r"(?:just|narrowly|barely|slightly|marginally|a little|a bit|almost|nearly|closely)"
 _FAR_WORD = r"(?:clearly|well|far|comfortably|easily|substantially|significantly|considerably|much|greatly|strongly|decisively|markedly|way|a long way)"
 _CLEAR_RESULT = r"(?:clear(?!\s+that)|firm|robust|strong|solid|decisive|unambiguous|convincing)"
+# after "it is clear that the chance ...": "only just missed", "is uncertain", before any word for the side
+_THEN_CLOSE = (r"(?:\s+(?!(?:but|and|yet|though|although|while|not|below|above|under|over|reached|high|enough)\b)[\w(%)]+){0,6}?"
+               rf"\s+(?:{_CLOSE_WORD}|only|close|uncertain|not (?:\w+ )?certain)\b")
 _RESULT = (rf"(?:{_ABOVE}|{_AT}|{_BELOW}|raise[ds]?|raising|triggered|enough|short|fell|falls|no signal|"
            r"not (?:reach(?:ed)?|met|enough|raised))\b")
 _CLOSE = re.compile(
@@ -66,6 +69,8 @@ _FAR = re.compile(
     # "a clear result", "the result is firm"
     rf"|\b{_CLEAR_RESULT}\s+(?:signal|result|warning|outcome|answer|decision)\b"
     rf"|\b(?:signal|result|warning|outcome|answer|decision)\s+(?:is|was)\s+(?:(?:very|quite|therefore|also)\s+)?{_CLEAR_RESULT}\b"
+    # "it is clear that the chance stayed below", "clearly shows the chance was not high enough"
+    rf"|\b(?:clear that (?:the|this)|clearly (?:show(?:s|ed|n|ing)?|indicat(?:es?|ed|ing))\s+(?:that\s+)?(?:the|a)) (?:chance|result)\b(?!{_THEN_CLOSE})"
     r"|\b(?:wide|large|good|huge|solid|big|clear|comfortable|considerable|substantial|significant) (?:margin|gap|difference)\b", re.IGNORECASE)
 _THE_RESULT = r"\b(?:result|outcome|decision|answer)\s+(?:is|was|remains?)\s+(?:(?:therefore|also|still|very|quite|somewhat|rather|however)\s+)*"
 _UNCERTAIN = re.compile(

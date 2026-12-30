@@ -68,6 +68,11 @@ PARTS = {
     "clearly_reached": lambda f: "clearly_reached" in _margins(f),
     "just_below": lambda f: "just_below" in _margins(f),
     "clearly_below": lambda f: "clearly_below" in _margins(f),
+    # two of them in one prompt would contradict each other
+    "The chance was high enough, but the result is uncertain": lambda f: f["audience"] != "decision_maker" and _margin(f) == "just_reached",
+    "The chance was not high enough, but the result is uncertain": lambda f: f["audience"] != "decision_maker" and _margin(f) == "just_below",
+    "The chance was clearly above the chance needed": lambda f: f["audience"] != "decision_maker" and _margin(f) == "clearly_reached",
+    "The chance was clearly below the chance needed": lambda f: f["audience"] != "decision_maker" and _margin(f) == "clearly_below",
     "that week number": lambda f: "W" in f["forecast"]["period"],
 }
 # The same, for the audiences that are told about the threshold rule or about every level.
@@ -100,6 +105,10 @@ SOME_AUDIENCES_PARTS = {
 
 def _rule(facts, key):
     return (facts["threshold_rule"] or {}).get(key)
+
+
+def _margin(facts):
+    return (facts["chance"] or {}).get("margin")
 
 
 def _entries(facts):
