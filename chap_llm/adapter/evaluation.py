@@ -20,7 +20,7 @@ from chap_core.assessment.outbreak_metrics.scoring import (
 )
 from chap_core.assessment.thresholds.params import PercentileParams
 from chap_core.assessment.thresholds.percentile import filter_to_baseline
-from chap_core.database.alert_tables import AlertLevel
+from chap_core.database.signal_tables import SignalLevel
 
 from chap_llm.contracts.evaluation import (
     AlertPolicyInfo,
@@ -155,6 +155,20 @@ def _per_horizon(
     ]
 
 
+def default_signal_level() -> SignalLevel:
+    """chap-llm's default signal policy: one level. The signal adapter uses it too."""
+    return SignalLevel(
+        name="signal",
+        output_code="1",
+        threshold_params=PercentileParams(
+            type="percentile",
+            quantile=_QUANTILE,
+            baseline_years=_BASELINE_YEARS_REQUESTED,
+        ),
+        alarm_threshold=_EXCEEDANCE_THRESHOLD,
+    )
+
+
 def _baseline_years_used(
     all_obs: pd.DataFrame,
     fc: pd.DataFrame,
@@ -180,7 +194,7 @@ def _baseline_years_used(
 def _outbreak_metrics(
     all_obs: pd.DataFrame,
     fc: pd.DataFrame,
-    level: AlertLevel,
+    level: SignalLevel,
     baseline_years_used: int,
 ) -> OutbreakMetrics:
     labelled = label_cells(all_obs, fc, levels=[level])
@@ -260,16 +274,7 @@ def load_evaluation(nc_path: str | Path) -> EvaluationResult:
 
     all_obs = pd.concat([hist, obs], ignore_index=True) if not hist.empty else obs.copy()
 
-    level = AlertLevel(
-        name="alert",
-        output_code="1",
-        threshold_params=PercentileParams(
-            type="percentile",
-            quantile=_QUANTILE,
-            baseline_years=_BASELINE_YEARS_REQUESTED,
-        ),
-        exceedance_threshold=_EXCEEDANCE_THRESHOLD,
-    )
+    level = default_signal_level()
 
     baseline_yrs = _baseline_years_used(all_obs, fc, _BASELINE_YEARS_REQUESTED)
     outbreak_metrics = _outbreak_metrics(all_obs, fc, level, baseline_yrs)

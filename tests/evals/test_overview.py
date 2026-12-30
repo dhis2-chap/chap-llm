@@ -40,6 +40,15 @@ def test_each_run_is_a_column_in_date_order(tmp_path):
     assert "schema on" in text and "schema off" in text
 
 
+def test_a_run_shows_its_writer_prompt_version_when_it_recorded_one(tmp_path):
+    make_run(tmp_path, "2026-12-12_naive_model", [reply()])
+    make_run(tmp_path, "2026-12-26_prompt_v2", [reply()], settings={"temperature": 0.0, "constrained_json": False,
+                                                                     "writer_prompt": "a1b2c3d4"})
+    text = build_overview(tmp_path)
+    assert "reply schema off, writer prompt a1b2c3d4" in text
+    assert text.count("writer prompt") == 1  # the older run recorded none
+
+
 def test_layer2_has_one_table_per_judge_and_prompt_version(tmp_path):
     make_run(tmp_path, "2026-12-12_naive_model", [reply()], [
         judgement(), judgement(prompt="0ldv3rsn", verdicts=("contradicted", "contradicted")),

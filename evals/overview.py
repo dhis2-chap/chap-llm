@@ -28,7 +28,7 @@ OVERVIEW = "OVERVIEW.md"
 HOW_TO_READ = """\
 ## How to read this
 
-- **One section per result type** (evaluation, xai): their numbers are never mixed.
+- **One section per result type** (evaluation, xai, signal): their numbers are never mixed.
 - **One column per run folder**, sorted by name (date first). A dash means the writer,
   audience or input was not in that run.
 - **By input**: each input comes from a different forecast model or dataset, and the main

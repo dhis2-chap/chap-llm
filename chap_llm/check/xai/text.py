@@ -88,6 +88,11 @@ HEDGE = re.compile(
     r"unproven|speculative|cannot)\b",
     re.IGNORECASE,
 )
+# The prompt's own "..., not what causes outbreaks" at the end of a sentence: it denies a
+# cause, not the rest of the sentence ("the explanation is full, and it shows what the model
+# relied on, not what causes outbreaks"). Removed before a sentence is tested for NEGATION.
+# Only after a comma or dash: "X is not what causes outbreaks" keeps its negation.
+NOT_WHAT_CAUSES = re.compile(r"\s*[,–—-]\s*(?:and\s+)?not\s+what\s+caus\w*\b[^.;]*", re.IGNORECASE)
 NEGATION = re.compile(r"\b(?:not|no|never|neither|nor|without|cannot|none)\b|n't\b", re.IGNORECASE)
 
 
@@ -139,6 +144,11 @@ def clauses(text: str) -> list[str]:
     return [c for s in sentences(text) for c in _CLAUSE_SPLIT.split(s) if c.strip()]
 
 
+# "past cases", "earlier rainfall": the name of a driver without its period
+_PAST_WORD = re.compile(r"\b(?:past|previous|prior|earlier|recent|historical|lagged)\s+", re.IGNORECASE)
+_IN_PAST_CASES = re.compile(r"\bin\s+$", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class Input:
     """An input named in the facts: a main driver (with its direction) or a not-reliable input."""
@@ -178,6 +188,20 @@ class Input:
             return False
         return (self.key_words <= words(text) and self.periods <= periods(text)
                 and self.ordinals <= ordinals(text) and self.steps <= forecast_steps(text))
+
+    def named_loosely_in(self, text: str) -> bool:
+        """The name without its period, forecast period, ordinal or number, right after a word
+        for the past: "past cases" for "cases in 2009-04 to 2010-12". Looser than
+        ``named_in``, so it may find a mention that is not this input: used only to skip a
+        clause, never to fail a reply. A bare word ("cases" in "the predicted cases") is not
+        a mention, nor is a longer name ("past mean temperature")."""
+        for past in _PAST_WORD.finditer(text):
+            if _IN_PAST_CASES.search(text[:past.start()]):
+                continue  # "in previous cases": instances, not the input
+            after = re.findall(r"[^\W_]+", text[past.end():])[:len(self.key_words)]
+            if self.key_words and words(" ".join(after)) == self.key_words:
+                return True
+        return False
 
     def named_closely_in(self, text: str) -> bool:
         """``named_in``, and a name with a period, forecast period, ordinal or more than one

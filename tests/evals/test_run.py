@@ -8,9 +8,11 @@ import pytest
 
 from chap_llm.llm.client import EmptyReply, LLMError, ReplyCutOff
 from evals.inputs import INPUTS
-from evals.result_types import Input
-from evals.run import main, read_records, run
+from evals.result_types import Input, facts_for
+from chap_llm.prompt.builder import SYSTEM_PROMPTS
+from evals.run import main, read_records, run, writer_prompt_version
 from tests.check.xai.replies import GOOD
+from tests.test_signal_pipeline import correct_reply
 from evals.writers import Writer, parse_writers, writer_config
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -125,6 +127,9 @@ def test_resuming_with_other_settings_stops_before_any_call(tmp_path):
         with pytest.raises(SystemExit, match="other settings"):
             run(tmp_path, SMALL, ["decision_maker"], [Writer("fake")], 2,
                 make_client=lambda writer, audience: client, **settings)
+    with pytest.raises(SystemExit, match="other settings"):  # another result type
+        run(tmp_path, XAI_MINIMALIST, ["decision_maker"], [Writer("fake")], 1,
+            make_client=lambda writer, audience: client)
     assert client.calls == 0
     assert len(read_records(tmp_path)) == 1
 
@@ -264,11 +269,29 @@ def test_one_run_takes_one_result_type(tmp_path):
         run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), inputs={**SMALL, **XAI_MINIMALIST})
 
 
-def test_an_old_evaluation_run_without_a_result_type_resumes_but_takes_no_xai(tmp_path):
-    (tmp_path / "settings.json").write_text(json.dumps({"temperature": 0.0, "constrained_json": False}))
-    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))  # no "other settings" stop
+def test_the_settings_record_the_writer_prompt_version(tmp_path):
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))
+    saved = json.loads((tmp_path / "settings.json").read_text())
+    assert saved["writer_prompt"] == writer_prompt_version("evaluation")
+    assert writer_prompt_version("evaluation") != writer_prompt_version("xai")
+
+
+def test_resuming_after_a_writer_prompt_changed_stops_before_any_call(tmp_path, monkeypatch):
+    run_with(tmp_path, FakeClient([OK_DECISION_MAKER]))
+    monkeypatch.setitem(SYSTEM_PROMPTS, ("evaluation", "epidemiologist"), "another prompt")
+    client = FakeClient([OK_DECISION_MAKER])
     with pytest.raises(SystemExit, match="other settings"):
-        run_with(tmp_path, FakeClient([OK_DECISION_MAKER]), inputs=XAI_MINIMALIST)
+        run(tmp_path, SMALL, ["decision_maker"], [Writer("fake")], 2, make_client=lambda writer, audience: client)
+    assert client.calls == 0
+
+
+def test_an_old_run_without_a_writer_prompt_version_stops_before_any_call(tmp_path):
+    (tmp_path / "settings.json").write_text(json.dumps({"result_type": "xai", "temperature": 0.0,
+                                                        "constrained_json": False}))
+    client = FakeClient([OK_DECISION_MAKER])
+    with pytest.raises(SystemExit, match="no writer prompt version"):
+        run(tmp_path, XAI_MINIMALIST, ["decision_maker"], [Writer("fake")], 1, make_client=lambda writer, audience: client)
+    assert client.calls == 0
 
 
 def test_a_claude_writer_stops_when_one_file_of_an_xai_input_is_not_approved(tmp_path):
@@ -287,3 +310,13 @@ def test_the_inputs_must_be_of_the_chosen_result_type(capsys):
     with pytest.raises(SystemExit):
         main(["--writers", "phi4-mini", "--name", "x", "--result-type", "xai", "--inputs", "laos_small"])
     assert "unknown input(s) for xai" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["signal_clear", "signal_just_missed", "signal_not_judged", "signal_c_sum_january"])
+def test_a_signal_reply_is_checked_with_the_signal_steps(tmp_path, name):
+    inputs = {name: INPUTS[name]}
+    good = correct_reply(facts_for(INPUTS[name], "decision_maker"), "decision_maker")
+    record, = run_with(tmp_path / "good", FakeClient([good]), inputs=inputs)
+    assert (record["result_type"], record["status"], record["problems"]) == ("signal", "ok", [])
+    wrong = good.replace(INPUTS[name].cell[0], "Bokeo")
+    assert run_with(tmp_path / "wrong", FakeClient([wrong]), inputs=inputs)[0]["status"] == "failed"

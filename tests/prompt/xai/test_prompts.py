@@ -65,6 +65,44 @@ def test_the_prompt_states_the_core_rules(audience):
     assert '"caveats":' not in text  # code writes the caveats, the schema has no such key
 
 
+# The first XAI run (2026-12-25) found writers copying prompt text where it did not apply.
+COPY_ERROR_RULES = [
+    "A count (n_unreliable_inputs, n_unreliable) that is null means not judged, never zero or none",
+    "do not mention inputs without a reliable effect at all",
+    "Do not say that the model relied on no input, or on several inputs",
+    "Call the explanation partial only when surrogate_fit.status is weak, never for another reason",
+    "never call the explanation reliable, trustworthy, accurate, full or complete, whatever the fit",
+    "If the fit is good, all it means is that the simple summary closely matched what the model did around this forecast",
+    "Never put a level word such as higher, lower, more, less, warmer or wetter before an input",
+    "Do not say whether the forecast is an increase or a decrease",
+    "if main_drivers is empty, say instead that no input clearly drove this forecast",
+    "if it is null, that the explanation cannot say which inputs mattered most",
+]
+
+
+@pytest.mark.parametrize("rule", COPY_ERROR_RULES)
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_prompt_states_the_rules_against_copied_text(audience, rule):
+    assert rule in flat(system(audience))
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_prompt_holds_no_example_period(audience):
+    # A writer copied the example period "cases in 2001-01 to 2002-06" as a driver.
+    assert not re.search(r"\b\d{4}-\d{2}\b", system(audience))
+
+
+@pytest.mark.parametrize("audience", AUDIENCES)
+def test_the_prompt_asks_for_partial_and_directions_only_when_they_apply(audience):
+    text = flat(system(audience))
+    assert "full or only partial" not in text
+    assert "null or empty" not in text  # an empty list was judged, null was not: never one wording for both
+    for match in re.finditer(r"[^;]*explanation is (?:only )?partial", text):
+        assert re.search(r"weak", match.group(0)), match.group(0)
+    for match in re.finditer(r"[^;]*directions, not (?:their )?sizes", text):
+        assert "only if there are main drivers" in match.group(0), match.group(0)
+
+
 @pytest.mark.parametrize("audience", AUDIENCES)
 def test_every_caveat_code_is_defined_in_the_prompt(audience):
     assert [code for code in CAVEAT_CODES if code not in system(audience)] == []

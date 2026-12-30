@@ -1,0 +1,161 @@
+{
+  "model": null,
+  "model_name": "chapkit_simple_multistep_model",
+  "model_config": {
+    "user_option_values": {},
+    "additional_continuous_covariates": [
+      "rainfall",
+      "mean_temperature"
+    ]
+  },
+  "location": "Savannakhet",
+  "horizon": 1,
+  "params": {
+    "granularity": 10,
+    "num_perturbations": 300,
+    "surrogate_name": "ridge",
+    "segmenter_name": "uniform",
+    "sampler_name": "background",
+    "weighter_name": "pairwise",
+    "last_n": null
+  },
+  "csv": "lao_admin1_monthly_names.csv",
+  "history": {
+    "first_period": "1998-01",
+    "last_period": "2010-12",
+    "n_periods": 156
+  },
+  "model_version": "0.1.5",
+  "training_id": "277b722f4dc2455ab72bfb28dbe96193",
+  "seed": 2,
+  "seconds": 697.1,
+  "metrics": {
+    "r2": 0.47507510525588736,
+    "n_eff": 298.3541181917291,
+    "delta_eloss": 187.8360538767605,
+    "auc_top_k": 212.1769877675185,
+    "auc_bottom_k": 24.340933890758013
+  },
+  "coefficients": [
+    [
+      "disease_cases_lag_0",
+      1.0048407159501758
+    ],
+    [
+      "mean_temperature",
+      -0.24295519367166976
+    ],
+    [
+      "rainfall",
+      -0.18567566220710868
+    ],
+    [
+      "disease_cases_lag_1",
+      -0.07310876129240942
+    ],
+    [
+      "disease_cases_lag_4",
+      -0.06465924390801088
+    ],
+    [
+      "disease_cases_lag_7",
+      0.03267286140561478
+    ],
+    [
+      "mean_relative_humidity",
+      -0.03234753967288444
+    ],
+    [
+      "disease_cases_lag_2",
+      -0.029931398595630262
+    ],
+    [
+      "disease_cases_lag_3",
+      -0.02941980386313954
+    ],
+    [
+      "disease_cases_lag_9",
+      -0.026150121538306998
+    ],
+    [
+      "disease_cases_lag_8",
+      -0.026021200578027617
+    ],
+    [
+      "disease_cases_lag_6",
+      -0.022899819156342406
+    ],
+    [
+      "disease_cases_lag_5",
+      -0.02206069639748315
+    ],
+    [
+      "population",
+      -0.012266698383410504
+    ]
+  ],
+  "segment_periods": {
+    "disease_cases": [
+      [
+        0,
+        "2009-04",
+        "2010-12"
+      ],
+      [
+        1,
+        "2008-01",
+        "2009-03"
+      ],
+      [
+        2,
+        "2006-10",
+        "2007-12"
+      ],
+      [
+        3,
+        "2005-07",
+        "2006-09"
+      ],
+      [
+        4,
+        "2004-04",
+        "2005-06"
+      ],
+      [
+        5,
+        "2003-01",
+        "2004-03"
+      ],
+      [
+        6,
+        "2001-10",
+        "2002-12"
+      ],
+      [
+        7,
+        "2000-07",
+        "2001-09"
+      ],
+      [
+        8,
+        "1999-04",
+        "2000-06"
+      ],
+      [
+        9,
+        "1998-01",
+        "1999-03"
+      ]
+    ]
+  },
+  "model_declares": {
+    "target": "disease_cases",
+    "required_covariates": [],
+    "allow_free_additional_continuous_covariates": true,
+    "additional_continuous_covariates": [
+      "rainfall",
+      "mean_temperature"
+    ]
+  },
+  "chap_core_version": "2.11.0.dev0"
+}

@@ -13,10 +13,12 @@ from chap_llm.contracts.audience import AUDIENCES
 from chap_llm.facts import build_evaluation_facts
 from chap_llm.facts.caveats import CAVEAT_MODULES, POLICY_STATED_BY_CODE, build_caveats
 from chap_llm.facts.terms import TERM_MODULES, WAITING_FOR_CHAP_CORE_SYNC, term_ids
+from chap_llm.facts.signal import build_signal_facts
 from chap_llm.facts.xai import build_xai_facts
 from chap_llm.prompt import build_prompt
 from chap_llm.prompt.builder import SYSTEM_PROMPTS
 from tests.factories import make_result
+from tests.factories_signal import CASES as SIGNAL_CASES
 from tests.factories_xai import make_lime_result
 
 TERMS = load_terminology().terms
@@ -27,6 +29,7 @@ TERM_IDS = {term["id"] for term in TERMS}
 SAMPLE_FACTS = {
     "evaluation": lambda audience: build_evaluation_facts(make_result(), audience),
     "xai": lambda audience: build_xai_facts(make_lime_result("multistep"), audience),
+    "signal": lambda audience: build_signal_facts(SIGNAL_CASES["two levels, both reached"], audience),
 }
 
 
@@ -106,6 +109,8 @@ def _texts():
         for audience in AUDIENCES:  # then every audience, so a missing one fails here
             system_prompt, _ = build_prompt(sample_facts(audience), audience, result_type=result_type)
             yield f"{result_type} system prompt ({audience})", system_prompt
+            # signal prompts leave out the parts for other cases, so check the one with every part too
+            yield f"{result_type} system prompt, all parts ({audience})", SYSTEM_PROMPTS[(result_type, audience)]
     for result_type, module in CAVEAT_MODULES.items():
         for code, by_audience in module.CAVEAT_TEXTS.items():
             for audience, sentence in by_audience.items():

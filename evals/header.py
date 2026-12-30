@@ -45,8 +45,9 @@ def run_settings(run_dir: Path) -> str:
         return "unknown (no settings.json)"
     settings = json.loads(path.read_text())
     schema = "on" if settings.get("constrained_json") else "off"
+    prompt = f", writer prompt {settings['writer_prompt']}" if settings.get("writer_prompt") else ""
     return (f"{settings.get('result_type') or 'evaluation'}, temperature {settings.get('temperature')} "
-            f"(local writers; Claude uses its own), reply schema {schema}")
+            f"(local writers; Claude uses its own), reply schema {schema}{prompt}")
 
 
 def replies_written(run_dir: Path) -> str:

@@ -5,7 +5,7 @@ the real pipeline (adapter, facts, prompt, LLM, output check) on fixed inputs, s
 reply, and counts the results. It is a development tool: it is not part of the installed
 `chap_llm` package.
 
-It works for every result type (evaluation, xai; alarm later). The run, check, judge,
+It works for every result type (evaluation, xai, signal). The run, check, judge,
 report and resume code is the same for all. What differs per result type is in
 `result_types.py` (how an input becomes facts, which files it reads, and what the judge
 looks for) and in `inputs.py` (its inputs). A new result type adds an entry to each.
@@ -24,8 +24,8 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
   `anthropic:claude-sonnet-5-5`) goes to Claude and needs `ANTHROPIC_API_KEY`; every
   other name goes to the local Ollama server. The prefix is explicit so that a local
   model's name can never send data off the machine.
-- `--result-type`: `evaluation` (default) or `xai`. One run folder holds one result type,
-  so its reports never mix evaluation and XAI numbers.
+- `--result-type`: `evaluation` (default), `xai` or `signal`. One run folder holds one result type,
+  so its reports never mix their numbers.
 - `--inputs`: comma-separated; the default is every input of the result type (`inputs.py`).
   The evaluation inputs are chap-core evaluations; the name does not always say which
   forecast model made it:
@@ -39,9 +39,10 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
 
   `lao_large` keeps its name, because earlier runs are recorded under it.
 
-  The XAI inputs are LIME results for one forecast (Bokeo, 1 month ahead): a folder of
-  seed files plus the CSV the run used (`tests/data/xai/README.md`). The edge cases read
-  fewer seeds of the same real files:
+  The XAI inputs are LIME results for one forecast (one place, 1 or 2 months ahead): a folder of
+  seed files, plus the CSV the run used for the two oldest runs (`tests/data/xai/README.md`). The edge cases read
+  fewer seeds of the same real files, give them a declared input list, or are synthetic
+  copies (`scripts/make_synthetic_xai.py`):
 
   | Input | Forecast model (Chap) | What it shows |
   |---|---|---|
@@ -49,6 +50,35 @@ uv run python -m evals.run --result-type xai --writers qwen2.5:7b --repeats 3 --
   | `xai_multistep` | Simple Multistep | 5 seeds, weak fit, 3 main drivers |
   | `xai_multistep_1seed` | Simple Multistep | 1 seed: no main driver (`single_run`) |
   | `xai_multistep_2seeds` | Simple Multistep | 2 seeds: no main driver (`too_few_runs`) |
+  | `xai_minimalist_undeclared_driver` | `minimalist_example_uv` | declared inputs: temperature only, so rainfall is a main driver the model does not declare (`unused_inputs_weighted`) |
+  | `xai_minimalist_declared_not_covered` | `minimalist_example_uv` | declared inputs add humidity, which the explanation gives no weight (`declared_inputs_not_explained`) |
+  | `xai_synthetic_no_main_driver` | `minimalist_example_uv` | synthetic: drivers judged, none qualifies (empty list, `no_main_driver`) |
+  | `xai_synthetic_too_few_features` | `minimalist_example_uv` | synthetic: 4 features with weight, nothing judged (`too_few_features`) |
+  | `xai_minimalist_savannakhet` | `minimalist_example_uv` | another place: good fit, 2 main drivers, both down |
+  | `xai_minimalist_vientiane` | `minimalist_example_uv` | another place: good fit, 2 main drivers, both down |
+  | `xai_minimalist_bokeo_h2` | `minimalist_example_uv` | 2 months ahead: 1 main driver, forecast-period temperature, up |
+  | `xai_multistep_savannakhet` | Simple Multistep | another place: weak fit, past cases up, temperature down |
+  | `xai_multistep_vientiane_capital` | Simple Multistep | another place: good fit, past cases up, rainfall down |
+  | `xai_multistep_bokeo_h2` | Simple Multistep | 2 months ahead: weak fit, 1 main driver |
+
+  The signal inputs are one forecast each (place, period, horizon) from the same Lao backtest
+  files, judged against a signal policy from `signal_policies.py`. The forecast and the policy
+  are part of the input's hash:
+
+  | Input | Policy | What it shows |
+  |---|---|---|
+  | `signal_clear` | default | A clear signal, 78% against 50% needed |
+  | `signal_just` | default | A signal, but the result is uncertain (56%) |
+  | `signal_just_missed` | default | No signal, but the result is uncertain (42%), in May |
+  | `signal_clearly_none` | default | Clearly no signal (7%) |
+  | `signal_all_samples` | default | 100%: an outbreak is still not certain |
+  | `signal_no_samples` | default | 0%: an outbreak is still possible |
+  | `signal_short_history` | default | 4 of 5 years, and a threshold of 0 cases, which no LLM may see |
+  | `signal_not_judged` | C-SUM, 1 year | No threshold for January, so no answer |
+  | `signal_lower_level` | two levels | The lower level reached, the higher just missed |
+  | `signal_two_levels_none` | two levels | Neither level reached |
+  | `signal_seasonal` | seasonal | A clear signal with the seasonal method |
+  | `signal_c_sum_january` | C-SUM | 4 of 5 years, which is all C-SUM can use in January |
 - `--audiences`: default all three.
 - `--repeats`: replies per case (default 5).
 - `--temperature`: for local writers (default 0, the production setting). Claude rejects
@@ -59,8 +89,10 @@ A stopped run continues where it stopped: run the same command again. Calls that
 in an `error` are tried again, and the report counts only their last result. A half-written last
 line (the run was killed while writing) is dropped with a warning, and a last line without
 its newline gets one before the next record. One run folder takes
-one setting: resuming with another result type, `--temperature` or `--constrained-json` stops, so the
-report never mixes them (the settings are in `runs/<name>/settings.json`). Running on another
+one setting: resuming with another result type, `--temperature`, `--constrained-json` or a changed
+writer prompt stops, so the report never mixes them (the settings, with the writer prompt version,
+are in `runs/<name>/settings.json`). Runs before 2026-12-26 have no prompt version and do not
+resume. Running on another
 machine (for example a desktop for a medium model): run there, then copy the run folder
 back and run the report anywhere.
 
@@ -70,6 +102,7 @@ back and run the report anywhere.
 |---|---|
 | `inputs.py` | The inputs (chap-core results in `tests/data/`), each with its result type, and the results folder. |
 | `result_types.py` | Per result type: how an input becomes facts, which files it reads, and the judge's glossary and error types. |
+| `signal_policies.py` | The signal policies the signal inputs are judged against. |
 | `writers.py` | Writer model name to `LLMConfig`, with the same settings as `scripts/explain_evaluation.py`. |
 | `run.py` | Step 1: input × audience × writer × repeat → prompt → reply → output check → one JSON line. |
 | `report.py` | Layer 1 report (output check): counts per writer and audience. |
@@ -111,7 +144,7 @@ inputs with their hash) and ends with a "How to read this" section.
 
 Each line of `replies.jsonl` has: the result type (lines from before XAI have none: they
 are evaluation), the input and its SHA-256 (for an input of several files, the SHA-256 of
-their names and hashes), the audience, the writer and
+their names and hashes, and for a signal input also of the forecast and the policy), the audience, the writer and
 backend, the repeat number, the temperature, whether the schema was sent, the status, the
 raw reply, the check problems and the failed check steps, the error message, and the
 time taken. The status is one of:
@@ -159,8 +192,11 @@ or `other` with a description. Evaluation: `status`, `direction`, `reason`, `uns
 `judged_unknown`, `overgeneralised` (true for a part, said of the whole; found in the first
 discovery run). XAI: `causal`, `driver` (a non-driver called a driver), `direction`,
 `size` (an effect size the facts do not give), `certainty` (more or less trust than the
-facts give), `unsupported`. The list stays open on purpose, to find kinds of error we have
-not defined. Each result type has its own judge prompt (its fact glossary and types). Numbers are left to layer 1, and the audience is not given to
+facts give), `unsupported`. Signal: `outcome`, `level`, `chance`, `closeness`, `certainty`
+(an outbreak called certain, or a place called safe), `threshold_rule`, `cause_or_advice`,
+`unsupported`. The list stays open on purpose, to find kinds of error we have
+not defined. Each result type has its own judge prompt (its fact glossary and types); for a
+signal, the glossary has only the parts for that forecast, as in the writer's prompt. Numbers are left to layer 1, and the audience is not given to
 the judge (layer 1 checks the audience rules).
 
 - A model never judges its own replies.
@@ -181,6 +217,23 @@ report, so a report never mixes two prompts; the header names the version.
 The reports: errors per reply per writer and audience, errors by type, and (full report
 only) an example per type and every `other` and `not_in_facts` statement to read by
 hand. `--report-only` rewrites the reports without calling the judge.
+
+## Checking the judge without people (XAI)
+
+```
+uv run python -m evals.judge_check evals/runs/2026-12-29_xai_bigger --judge anthropic:claude-sonnet-5-5
+```
+
+Measures the judge on errors whose answer code knows, from a judged run folder: errors planted
+by code into replies that passed both layers (in wordings the writers really used; numbers are
+left out, since layer 1 owns them), the same replies unchanged (false alarms), and a sample
+judged again (stability). A planted error counts as found only when the judge flags that
+sentence. It also gives, with no judge call, how often the judge flagged a reply the output
+check failed. Limits (bigger-eval plan, FINDINGS section 27): at least 90% of planted wrong
+meanings found, at most 5% false alarms, at least 90% the same answer. It cannot measure what
+code cannot plant ("overstates trust" in new words, "not in the facts"): that still needs
+people's labels. Writes `<run>/judge_check/calls.jsonl` (resumable) and `report.md` (holds
+reply text: keep it in runs/). About 190 judge calls with the defaults.
 
 ## The overview of all runs
 

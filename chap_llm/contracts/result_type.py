@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, TypeVar, get_args
 
-# The kind of Chap result being explained. Only "evaluation" is built so far.
+# The kind of Chap result being explained.
 # This is the single place the value is defined.
-ResultType = Literal["evaluation", "xai", "alarm"]
+ResultType = Literal["evaluation", "xai", "signal"]
 
 RESULT_TYPES: tuple[str, ...] = get_args(ResultType)
 
