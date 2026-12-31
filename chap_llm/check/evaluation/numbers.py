@@ -95,6 +95,8 @@ def _percents_for(labelled: list[tuple[re.Pattern[str], set[Decimal]]], *texts: 
 # labels allows both their percentages, so a swap inside one sentence ("sensitivity
 # 33.2% and specificity 60%") is not caught.
 _PERCENT_FIELDS = {
+    "difference_percent": re.compile(
+        r"\b(?:baseline|better|worse|beats?|outperform\w*|seasonal\s+median|skill)\b", re.IGNORECASE),
     "interval_coverage": re.compile(
         r"\b(?:coverage|covered|covers?|covering|held|holds?|contain\w*|calibrat\w*)\b", re.IGNORECASE),
     "sensitivity_percent": re.compile(
@@ -115,6 +117,9 @@ def _labelled_percents(facts: dict[str, Any]) -> list[tuple[re.Pattern[str], set
     if isinstance(coverage, dict):
         values = {Decimal(str(v)) for k, v in coverage.items() if k.endswith("_percent") and number(v)}
         found.append((_PERCENT_FIELDS["interval_coverage"], values))
+    comparison = facts.get("baseline_comparison")
+    if isinstance(comparison, dict) and number(comparison.get("difference_percent")):
+        found.append((_PERCENT_FIELDS["difference_percent"], {Decimal(str(comparison["difference_percent"]))}))
     detection = facts.get("outbreak_detection")
     if isinstance(detection, dict):
         for key in ("sensitivity_percent", "specificity_percent"):

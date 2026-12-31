@@ -28,7 +28,7 @@ def check_reply(reply: str, audience: str, facts: dict[str, Any], *, result_type
     Step 1 (always): valid JSON in the agreed shape. If this fails, nothing else runs.
     Then the check steps for the result type (``facts`` is required, so none is skipped),
     all run so the reader sees every problem at once. For evaluation: numbers, counts,
-    statuses, names and policy (see ``chap_llm/check/evaluation/steps.py``); for xai, see
+    statuses, names, policy and baseline (see ``chap_llm/check/evaluation/steps.py``); for xai, see
     ``chap_llm/check/xai/steps.py``; for signal, see ``chap_llm/check/signal/steps.py``.
     The reply has no caveats: code writes them. When the reply is ok, the caveats for the
     codes in ``facts["caveats"]`` and ``facts["caveats_code_only"]`` (in the audience's
